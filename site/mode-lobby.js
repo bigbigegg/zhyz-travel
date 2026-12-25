@@ -230,7 +230,7 @@
   function paint() {
     const allowed = supported();
     if (!promo.hidden) {
-      promoEscape.hidden = promoGo.hidden = !allowed;
+      promoEscape.disabled = promoGo.disabled = !allowed;
       promoCopy.hidden = allowed;
       if (allowed) {
         promoLink.hidden = true;
@@ -544,7 +544,7 @@
     trip.hidden = lobby.hidden = modes.hidden = true;
     modal.setAttribute("aria-labelledby", "dfPromoTitle");
     paint();
-    (supported() ? promoEscape : promoCopy).focus({preventScroll:true});
+    (supported() ? promoEscape : $("promoSkip")).focus({preventScroll:true});
   }
   function dismissPromo() {
     if (!supported()) selected = 0;
@@ -552,7 +552,11 @@
     modes.querySelector(".selected").focus({preventScroll:true});
   }
   $("posterLink").onclick = showPromo;
-  $("promoClose").onclick = $("promoSkip").onclick = dismissPromo;
+  $("promoClose").onclick = dismissPromo;
+  $("promoSkip").onclick = () => {
+    selected = 0;
+    dismissPromo();
+  };
   function enterCoop(mode) {
     if (!supported()) return;
     selected = mode;
@@ -562,15 +566,16 @@
   promoEscape.onclick = () => enterCoop(3);
   promoGo.onclick = () => enterCoop(2);
   promoCopy.onclick = async () => {
-    // Share only the mode, never an invitation or other page parameters.
-    const url = new URL(selected === 3 ? "?room=3" : "?room=2", location.href).href;
+    // Preserve explicit mode links. The homepage advertises both choices.
+    const url = new URL(location.pathname, location.origin);
+    if (query === 2 || query === 3) url.searchParams.set("room", query);
     let copied = false;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(url.href);
       copied = true;
     } catch {
       if (promo.hidden || supported()) return;
-      promoLink.value = url;
+      promoLink.value = url.href;
       promoLink.hidden = false;
       promoLink.focus();
       promoLink.select();
@@ -588,7 +593,8 @@
   window.__campusModeShow = () => {
     let kicked=false;
     try { kicked=sessionStorage.getItem("dfRemoved")==="1";sessionStorage.removeItem("dfRemoved"); } catch {}
-    const promote = firstVisit && !kicked && !invite && (location.hash === "#poster" || (roomParam !== null && selected >= 2 && !supported()));
+    const promote = firstVisit && !kicked && !invite &&
+      (roomParam === null || location.hash === "#poster" || (selected >= 2 && !supported()));
     firstVisit = false;
     let resume = false;
     try {

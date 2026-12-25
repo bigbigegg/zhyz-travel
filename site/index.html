@@ -889,14 +889,14 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
       <p>生化大逃亡，躲过追击，带队撑过五分钟。<br>校园防线 2126，架起炮塔，守住水晶。</p>
       <div class="promo-device">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-6 0h12"/></svg>
-        <span>建议使用<strong>电脑横屏</strong>打开，畅玩 3D 校园合作模式</span>
+        <span>两种合作模式仅支持<strong>电脑横屏</strong></span>
       </div>
       <small data-pack-info hidden></small>
       <div class="promo-actions">
         <button type="button" id="promoEscape" class="promo-mode"><span class="mode-hot">推荐</span>生化大逃亡</button>
-        <button type="button" id="promoGo" class="promo-mode">校园防线 2126</button>
+        <button type="button" id="promoGo" class="promo-mode"><span class="mode-hot">推荐</span>校园防线 2126</button>
+        <button type="button" id="promoSkip">其他模式 <span>自由漫游 / 僵尸</span></button>
         <button type="button" id="promoCopy" hidden>复制电脑端链接</button>
-        <button type="button" id="promoSkip">选择游戏模式</button>
       </div>
       <div class="mapThanks" aria-label="校园地图贡献项目"></div>
       <div id="promoResult" role="status"></div>
@@ -950,7 +950,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
       <span class="mode-desc">每波坚持 5 分钟，带队逃出生天。</span>
     </button>
     <button class="mode-opt" type="button" data-room="2">
-      <span class="mode-opt-head"><b>校园防线 2126</b><span class="mode-online" data-online="2"></span></span>
+      <span class="mode-opt-head"><b>校园防线 2126</b><em class="mode-new-tag mode-hot">推荐</em><span class="mode-online" data-online="2"></span></span>
       <span class="mode-desc">架设炮塔，守住三路进攻。</span>
     </button>
     </div>
@@ -1075,18 +1075,24 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
 #dfPromo .promo-device :is(svg,strong),#promoResult{color:#ffca7f}
 #dfPromo .promo-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-top:24px;max-width:450px}
 #dfPromo button{font-weight:700;border:1px solid #aac7de66;background:#0a203699;color:#ecf8ff;font-size:15px;border-radius:7px;padding:14px 20px}
-#dfPromo .promo-mode,#dfPromo #promoCopy{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;padding:15px 4px;
+#dfPromo .promo-mode{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;padding:15px 4px;
  background:linear-gradient(105deg,#ffd489,#ffa743);color:#2b1909;font-size:clamp(14px,1.6vw,18px);border-color:#ffd99a;box-shadow:0 5px 22px #ff9c1921}
 #dfPromo .promo-mode:after{content:"";width:7px;height:7px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
-#dfPromo #promoSkip{grid-column:1/-1;justify-self:center;padding:5px 14px;color:#c9deef;background:#081c30aa;font-size:14px;border-color:transparent}
+#dfPromo #promoSkip{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:12px;padding:11px 8px;background:#0b2439dc;color:#e5fcff}
+#dfPromo #promoSkip span{font-size:13px;color:#a7dcdf;font-weight:500}
+#dfPromo #promoSkip:after{content:"";width:6px;height:6px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
+#dfPromo #promoCopy{grid-column:1/-1;justify-self:center;color:#b4d0e2;font-size:13px;background:none;border:0;padding:6px 12px;text-decoration:underline;text-underline-offset:3px}
+#dfPromo .promo-mode:disabled{opacity:1;cursor:not-allowed;background:#344958;color:#cedce5;border-color:#678093;box-shadow:none}
+#dfPromo .promo-mode:disabled:after{display:none}
+#dfPromo .promo-actions:has(.promo-mode:disabled) #promoSkip{color:#072f37;background:#8eeee0;border-color:#9effea}
+#dfPromo .promo-actions:has(.promo-mode:disabled) #promoSkip span{color:#205659}
 #dfPromo .mode-hot{position:absolute;top:-13px;left:10px;font-size:12px;line-height:14px;box-shadow:0 2px 5px #4e220629}
-#dfPromo #promoCopy:not([hidden])+#promoSkip{grid-column:auto;justify-self:stretch;border-color:#aac7de66}
 #dfPromo #promoSupport{position:absolute;top:13px;right:64px;display:flex;gap:6px;align-items:center;justify-content:center;
  height:40px;padding:0 15px;border-radius:22px;background:#071928e6;border-color:#ffb5ad99;color:#ffdfd3;font-size:14px}
 #dfPromo #promoSupport svg{color:#ff817c}
 #dfPromo #promoSupport:hover{background:#732c3d}
 #dfPromo #promoClose{position:absolute;top:12px;right:12px;width:42px;height:42px;padding:0;font:26px/1 Arial;border-radius:50%}
-#dfPromo button:hover{filter:brightness(1.15);border-color:white}
+#dfPromo button:enabled:hover{filter:brightness(1.15);border-color:white}
 #dfPromo button:focus-visible{outline:3px solid #80faff;outline-offset:3px}
 #promoResult:not(:empty){margin-top:10px;font-size:13px}
 #promoLink{width:100%;margin-top:6px;padding:8px;border:0;border-radius:4px;font-size:16px;user-select:text}
@@ -1109,15 +1115,29 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
  #dfPromo .promo-features{letter-spacing:0;font-size:clamp(12px,3.45vw,14px)}
  #dfPromo p{margin:16px 0;font-size:clamp(13px,3.6vw,15px);line-height:1.65}
  #dfPromo .promo-device{font-size:14px;align-items:flex-start;text-wrap:balance}
- #dfPromo #promoCopy,#dfPromo #promoSkip{padding:12px 3px;font-size:13px}
+ #dfPromo #promoSkip{padding:12px 3px;font-size:14px}
+ #dfPromo .promo-mode{font-size:clamp(12px,3.55vw,15px)}
+ #dfPromo .promo-copy{padding-inline:5%}
 }
 #modeSelectModal #dfPromoTitle em{font:900 .72em/1 system-ui;color:#82ffef;letter-spacing:-.05em}
 #modeSelectModal #dfPromoTitle{white-space:nowrap;font-size:min(5.85vw,9.4vh,62px)}
 @media(max-width:640px){
  #modeSelectModal #dfPromoTitle{font-size:min(8.7vw,43px)}
  #dfPromo .promo-copy{box-sizing:border-box}
- #dfPromo .promo-scene{height:min(35vh,76vw,324px)}
+ #dfPromo .promo-scene{height:clamp(118px,calc(100dvh - 525px),min(68vw,285px))}
  #modeSelectModal #modeTitle{font-size:clamp(15px,4.3vw,20px)}
+}
+@media(max-height:700px) and (max-width:640px),(max-height:450px) and (orientation:landscape){
+ #dfPromo .promo-copy p,#dfPromo [data-pack-info]{display:none}
+ #dfPromo .promo-device{margin-top:10px;font-size:12px}
+ #dfPromo .promo-actions{margin-top:20px}
+ #dfPromo .promo-copy{padding-bottom:14px}
+}
+@media(max-width:640px){
+ #dfPromo #promoSupport{left:12px;right:auto}
+}
+@media(max-height:450px) and (min-width:641px){
+ #dfPromo .promo-scene{background-position:center 25%}
 }
 #defenseLobby #roomList .roomRow.invite{border-color:var(--teal);background:#174550}
 #defenseLobby :is(header,form,.roomRow),#campusLive #roomActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
