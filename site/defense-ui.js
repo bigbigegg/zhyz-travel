@@ -63,7 +63,7 @@
   const hud=document.createElement("div");
   hud.id="df";
   hud.innerHTML=`
-    <div id="dfLocator"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1116 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><b id="dfArea"></b><span id="dfRoom"></span><b id="dfHealth" title="个人生命值">100</b></div>
+    <div id="dfLocator"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1116 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><b id="dfArea"></b><span id="dfRoomLabel"><b id="dfRoomName"></b><span id="dfRoom"></span></span><b id="dfHealth" title="个人生命值">100</b></div>
     <div id="dfThreat" hidden role="status"></div>
     <div id="dfScore">
       <b id="dfLife"></b><b id="dfWave"></b><b id="dfCash"></b><i></i>
@@ -71,6 +71,7 @@
     <div id="dfDanger"></div><div id="dfCount" hidden role="status"><span>敌袭倒计时</span><strong></strong></div>
     <div id="dfTools">
       <button id="dfBuild"><svg viewBox="0 0 24 24"><path d="M3 4h4v4h3V4h4v4h3V4h4v8l-3 2 2 7H4l2-7-3-2Z M10 21v-5h4v5"/></svg>商店<kbd data-code="KeyB"></kbd></button>
+      <button id="dfGuard" title="正面护盾 · 最长 5 秒，再按收盾 · 冷却 12 秒"><svg viewBox="0 0 24 24"><path d="M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z M12 6l5 2v3q0 4-5 6-5-2-5-6V8Z"/></svg><b>护盾</b><kbd data-code="KeyE"></kbd></button>
       <button id="dfFront"><svg viewBox="0 0 24 24"><path d="M4 12l8-8 8 8M4 20l8-8 8 8"/></svg>前线<kbd data-code="KeyF"></kbd></button>
       <button id="dfHome"><svg viewBox="0 0 24 24"><path d="M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z M12 6v12"/></svg>回防<kbd data-code="KeyH"></kbd></button>
     </div>
@@ -151,9 +152,14 @@
   #df :is(#dfScore,#dfPrompt,#dfNotice,#dfDanger,#dfPlace,#dfShop,#dfTools,#dfLocator){
     background:var(--dfPanel);border:1px solid #e2f5ff30;border-radius:8px;box-shadow:0 4px 18px #00112132;overflow:hidden}
   #dfLocator,#dfScore,#dfTools{display:flex;align-items:center}
-  #dfLocator{left:20px;top:18px;gap:8px;padding:8px 13px;min-height:20px}
+  #dfLocator{left:20px;top:17px;gap:8px;padding:4px 12px;height:40px;box-sizing:border-box;
+    max-width:calc(50vw - 202px);white-space:nowrap}
+  #dfLocator :is(svg,#dfHealth){flex:none}
+  #dfArea{overflow:hidden;text-overflow:ellipsis;flex-shrink:0;max-width:7em}
   #dfLocator svg,#dfLife{color:var(--dfMint)}
-  #dfRoom{padding-left:9px;margin-left:4px;border-left:1px solid #ffffff36;color:#b4ccdc;font:600 12px monospace}
+  #dfRoomLabel{display:grid;min-width:0;gap:1px;padding-left:10px;margin-left:2px;border-left:1px solid #ffffff36}
+  #dfRoomName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:650 12px/15px system-ui;color:#e0f4ff}
+  #dfRoom{color:#a9c5d8;font:600 11px/12px monospace}
   #dfHealth{display:flex;align-items:center;gap:5px;color:#90f9d3;font-variant-numeric:tabular-nums}
   #dfHealth:before{content:"";width:11px;height:11px;background:currentColor;clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%)}
   #dfHealth.low{color:#ff9177}
@@ -161,7 +167,15 @@
     padding:6px 22px;background:linear-gradient(90deg,transparent,#481709e0 20% 80%,transparent);
     color:#ffde97;text-shadow:0 1px 3px #280800;border-top:2px solid #ff9b53}
   #dfThreat.hurt{color:#fff;border-color:#ff6040}
-  @media(max-width:900px){#dfRoom{display:none}}
+  @media(max-width:1000px){
+    #dfLocator{max-width:calc(50vw - 165px);gap:5px;padding-inline:8px}
+    #dfRoomLabel{padding-left:6px}
+  }
+  @media(max-width:820px){
+    #dfLocator svg{display:none}
+    #dfArea{max-width:4em}
+  }
+  @media(max-width:680px){#dfArea{display:none}#dfRoomLabel{border:0;padding:0}}
   #dfScore,#dfPrompt,#dfNotice,#dfDanger,#dfPlace{left:50%;transform:translateX(-50%);white-space:nowrap}
   #dfScore{top:18px;gap:17px;padding:10px 21px 13px;font-variant-numeric:tabular-nums}
   #dfScore i,#dfProgress{height:3px;position:absolute;bottom:0;left:0;background:#68efdf;transition:width .2s}
@@ -176,6 +190,15 @@
   #dfDanger{top:69px;font-size:12px;letter-spacing:.4px;padding:5px 14px}
   #dfTools{bottom:26px;left:20px;height:48px}
   #dfTools button{height:100%}
+  #dfTools #dfGuard{position:relative;color:#91defe;background:#2364aa36;font-variant-numeric:tabular-nums}
+  #dfGuard b{min-width:32px}
+  #dfGuard::after{content:"";position:absolute;bottom:0;left:0;background:currentColor;box-shadow:0 0 8px #48baff;width:var(--charge,100%);height:3px}
+  #dfTools #dfGuard[data-state=up]{background:#1562b4;color:#ecffff}
+  #dfTools #dfGuard[data-state=cool]{color:#95aabe}
+  @media(min-width:1150px) and (max-width:1320px){#df #dfTools button{padding-inline:8px;gap:5px}}
+  @media(max-width:1149px){#dfTools button svg{display:none}#df #dfTools button{padding-inline:7px;gap:5px}}
+  @media(max-width:950px){#df #dfTools button{padding-inline:5px;font-size:12px}#df #dfTools kbd{padding-inline:1px}}
+  #df:has(#dfThreat:not([hidden])) #dfTowerFocus{visibility:hidden}
   #dfTools button+button{border-left:1px solid #ffffff23}
   #dfBuild,#dfPlay{color:#112332!important;background:var(--dfGold)!important;font-weight:800!important}
   #dfBuild kbd,#dfPlay kbd{color:inherit;border-color:#5337146b}

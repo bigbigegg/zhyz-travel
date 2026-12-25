@@ -2,7 +2,7 @@
   "use strict";
   const $=id=>document.getElementById(id),world=()=>window.__campusWorld;
   const hud=$("df"),shop=$("dfShop"),prompt=$("dfPrompt"),aim=$("dfAim");
-  const health=$("dfHealth"),threat=$("dfThreat");
+  const health=$("dfHealth"),threat=$("dfThreat"),guard=window.defenseGuard;
   let lastHealth,threatUntil=0;
   const names=["水瓶加特林","墨水霰弹枪","汽水榴弹炮","青霜剑","手雷","突击步枪","狙击步枪","冲锋枪","电浆步枪","磁轨步枪"];
   const store=window.__defenseStore,towers=store.names,gates=["南门","东门","西门"];
@@ -52,7 +52,7 @@
   const send=(...data)=>{if(active&&socket?.readyState===1)socket.send(JSON.stringify(data))};
   const playing=()=>active&&config&&state&&state.phase!=="lost";
   const blocked=()=>window.__campusModeOpen||window.__campusDead||document.hidden||shop.open||
-    document.querySelector("#dfMenu[open],#dfLink:not([hidden]),#name-prompt,#cover,#liveCard:not([hidden]),#tourBox.map-expanded,#roomOrientation:not([hidden]),#keyBindings[open]");
+    document.querySelector("#dfGuide[open],#dfMenu[open],#dfLink:not([hidden]),#name-prompt,#cover,#liveCard:not([hidden]),#tourBox.map-expanded,#roomOrientation:not([hidden]),#keyBindings[open]");
   function notice(msg){
     if(shop.open)return store.notice(msg);
     $("dfNotice").textContent=msg;clearTimeout(noticeTimer);
@@ -177,7 +177,7 @@
   function place(k){
     if(shop.open)shop.close();placing=k;previewAt=0;site=null;
     $("dfPlace").hidden=false;draw(state);
-    if(!window.__campusDesktop?.locked())$("mouseLook")?.click();
+    window.__campusDesktop?.capture();
   }
   function preview(w,pos){
     const ray=w.aimRay(innerWidth*.5,innerHeight*sight());
@@ -238,6 +238,10 @@
       notice("金色宝箱空投 · 三拱内院");sound(7);
     }
     art?.syncCrates(s.crates||[]);
+    if(previous==="fight"&&s.phase!=="fight"){
+      guard.stop();threat.hidden=true;
+    }
+    if(previous!==s.phase&&s.phase==="lost")guard.clear();
     state=s;
     if(s.intel?.wave!==undefined&&s.intel.wave!==stateBeforeWave)nextRift=0;
     window.defenseIntel.update(s,config);
@@ -368,6 +372,9 @@
       if(!pos)return;
       preview(w,pos);
       if(site){
+        // Request pointer lock within the click. A delayed server acknowledgement
+        // must never undo a later Esc or steal focus back from a dialog.
+        window.__campusDesktop?.capture();
         if(moving)send("df_relocate",moving[0],moving[2],moving[3],site);
         else send("df_build",site,placing,0);
       }
@@ -403,9 +410,10 @@
       $("dfPlay").click();
       return;
     }
-    if(blocked()||!["Digit1","Digit2","Digit3","Digit4","Digit5","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ"].includes(e.code))return;
+    if(blocked()||!["Digit1","Digit2","Digit3","Digit4","Digit5","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ","KeyE"].includes(e.code))return;
     e.stopImmediatePropagation();e.preventDefault();
     if(e.repeat)return;
+    if(e.code==="KeyE")return toggleGuard();
     if(e.code==="KeyT"||e.code==="KeyZ")return supplyAction(e.code==="KeyZ");
     if(e.code==="KeyB")return toggleShop();
     if(e.code==="KeyR")return reload();
@@ -414,6 +422,77 @@
     else travel(e.code==="KeyF",e.code==="KeyF"&&e.shiftKey);
   },true);
   window.addEventListener("keyup",e=>{if(active&&e.code==="KeyJ")release()});
+  const board=document.createElement("aside");
+  board.id="dfBoard";board.hidden=true;
+  board.innerHTML=`<header><div><small>守护高三楼　/　本局战绩</small><strong></strong></div><b></b></header>
+    <div><table><thead><tr><th>房间成员</th><th>生命</th><th>击杀</th><th>死亡</th></tr></thead><tbody></tbody></table></div>
+    <footer>击杀含本人建造的炮塔　·　松开 <kbd></kbd> 收起</footer>`;
+  const boardStyle=document.createElement("style");
+  boardStyle.textContent=`
+    #dfBoard{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%);z-index:150;pointer-events:none;
+      width:min(610px,78vw);color:#e3f6ff;font:600 15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+      border:1px solid #a6e5ff52;border-radius:12px;background:linear-gradient(120deg,#081625f5,#142d3ef5);box-shadow:0 18px 70px #02081266;overflow:hidden}
+    #dfBoard header{display:flex;align-items:center;justify-content:space-between;padding:17px 22px;background:#30608038}
+    #dfBoard small,#dfBoard b{color:#88efdf;font-size:13px}
+    #dfBoard strong{display:block;font-size:18px}
+    #dfBoard>div{max-height:55dvh;overflow-y:auto;pointer-events:auto}
+    #dfBoard table{width:100%;border-collapse:collapse;table-layout:fixed;color:inherit;font:inherit}
+    #dfBoard :is(td,th){height:40px;text-align:center;border-bottom:1px solid #d3ffff18}
+    #dfBoard th{position:sticky;top:0;background:#101f30;font-size:12px;color:#a7c3db}
+    #dfBoard :is(td,th):first-child{width:47%;text-align:left;padding-left:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #dfBoard tr.mine{background:#3dd1ce24;color:#92fff2;box-shadow:inset 3px 0 #7de8da}
+    #dfBoard td:nth-child(3){color:#ffda8a;font-size:18px}
+    #dfBoard footer{padding:11px 22px;color:#a9c5da;font-size:12px}
+    #dfBoard kbd{font:inherit;color:white}`;
+  document.head.append(boardStyle);document.body.append(board);
+  let poll;
+  function closeBoard(){
+    clearInterval(poll);poll=null;board.hidden=true;
+  }
+  function resetBoard(){
+    closeBoard();
+    board.querySelector("tbody").replaceChildren();
+    board.querySelector("header b").textContent="";
+  }
+  function showBoard(){
+    if(poll||!active)return;
+    const request=()=>{
+      if(!active||document.hidden||document.querySelector("dialog[open],#liveCard:not([hidden]),#tourBox.map-expanded"))return closeBoard();
+      send("df_scores");
+    };
+    board.querySelector("strong").textContent=$("dfRoomName").textContent+"　"+$("dfRoom").textContent;
+    board.querySelector("kbd").textContent=window.__keyLabel("Tab");
+    board.hidden=false;poll=setInterval(request,850);request();
+  }
+  function scores(host,rows,total){
+    if(board.hidden)return;
+    board.querySelector("header b").textContent=rows.length+" 人在线　/　全队击杀 "+total;
+    const body=board.querySelector("tbody");
+    body.replaceChildren();
+    rows.sort((a,b)=>b[2]-a[2]||a[3]-b[3]||a[0]-b[0]);
+    for(const [id,name,kills,deaths,hp] of rows){
+      const row=body.insertRow();
+      if(id===self)row.className="mine";
+      row.insertCell().textContent=name+(id===self?"  ·  我":"")+(id===host?"  ·  房主":"");
+      for(const v of [hp||"复活中",kills,deaths])row.insertCell().textContent=v;
+    }
+  }
+  window.addEventListener("keyup",e=>{if(e.code==="Tab")closeBoard()},true);
+  window.addEventListener("blur",closeBoard);
+  document.addEventListener("visibilitychange",closeBoard);
+  function toggleGuard(){
+    if(!playing()||blocked())return;
+    if(guard.cooling())return notice("护盾充能中");
+    world()?.syncMovement();
+    send("df_guard");
+  }
+  $("dfGuard").onclick=toggleGuard;
+  function warnShot(delay){
+    threatUntil=performance.now()+delay*1000;
+    threat.textContent="远程锁定 · 横移躲避"+(guard.cooling()?"":guard.active()?"或面向射手":"或按 "+window.__keyLabel("KeyE")+" 迎击");
+    threat.classList.remove("hurt");
+    threat.hidden=false;
+  }
   function attacks(events){
     const w=world(),pos=w?.getPlayer()?.position,now=performance.now();
     if(!pos||!config||$("cover"))return;
@@ -422,6 +501,16 @@
       if(warning){
         const group=w.getRemoteGroup(id);
         if(group)group.userData.strike={at:now+value*1000,delay:value*1000};
+      }
+      if(kind==="block"){
+        guard.block(target);
+        if(target===self){
+          threatUntil=now+520;
+          threat.textContent="护盾格挡 · "+name.split("·")[0];
+          threat.classList.remove("hurt");
+          threat.hidden=false;
+        }
+        continue;
       }
       if(target!==self||window.__campusDead)continue;
       let damage=0;
@@ -485,7 +574,9 @@
     }
     window.defenseIntel.frame(kit,now);
     window.defenseRifts.frame(kit,now,pos);
+    guard.frame(kit,w,now,pos,first,state.towers);
     art.frame(now,pos,state.hp);
+    if(!pending)window.defenseTutorial.frame();
   }
   function report(hits){
     if(!hits.length)return;
@@ -499,6 +590,7 @@
     clearTimeout(hitTimer);hitTimer=setTimeout(()=>{$("dfHit").textContent="";aim.classList.remove("hit")},220);
   }
   function leave(){
+    resetBoard();
     stopMotor(true);motors.clear();inFlight.length=0;release(true);active=false;cancelAnimationFrame(raf);
     window.__defenseRecoil.reset();
     first=false;hud.classList.remove("first");
@@ -514,7 +606,7 @@
     const fog=window.__campusMobKit?.scene.fog;
     if(fog)fog.color.setHex(0xdde9ef);
     window.defenseIntel.clear();
-    window.defenseRifts.clear();
+    window.defenseRifts.clear();guard.clear();window.defenseTutorial.clear();
     window.__defensePlatforms.update([]);
     art?.dispose();art=state=config=pending=null;aimUntil=nextFire=travelAt=0;shop.close();
   }
@@ -533,6 +625,8 @@
         return;
       }
       active=true;window.__campusActionAudio?.loadGuns();keys();
+      const roomName=f || "守护高三楼";
+      $("dfRoomName").textContent=roomName==="守护高三楼 "+a?"守护高三楼":roomName;
       $("dfRoom").textContent="#"+a;
       document.body.classList.add("mode-defense");
       window.__campusHands?.select("empty");
@@ -543,6 +637,13 @@
     if(cmd==="df_restart")window.__defenseRestart.show(a);
     if(cmd==="restart")window.__defenseRestart.show(0);
     if(cmd==="df_attacks")attacks(a);
+    if(cmd==="df_scores")scores(a,b,c);
+    if(cmd==="df_guard")guard.guard(a,b,c);
+    if(cmd==="df_projectiles"){
+      guard.projectiles(a,warnShot);
+      const jam=a.find(e=>e[0]==="jam");
+      if(jam)notice("炮塔受到干扰 · 暂停射击 "+jam[3]+" 秒");
+    }
     if(cmd==="df_supply"){
       const used=!!reward;
       setSupply(a);
@@ -568,7 +669,7 @@
       const legend=document.querySelector("#mapLegend .mob-key");
       if(legend)legend.lastChild.textContent="敌人";
       config=a;guns=c;levels=d||{};loadout=[0,1,2,3,4];owned=[0,1,2];selected=guns[self];ammo=a.capacity.slice();
-      draw(b);paintGun();
+      draw(b);paintGun();window.defenseTutorial.join();
       const home=config.roads[0].at(-1),entry=config.roads[0].at(-2);
       const yaw=Math.atan2(entry[0]-home[0],entry[2]-home[2]);
       pending=b.phase==="ready"?[[home[0]-3.22,home[1],home[2]-5.65],yaw+(innerWidth < innerHeight ? .19 : .04)]:
@@ -576,7 +677,8 @@
     }
     if(cmd==="df_state"){
       if(a.phase==="ready" && state?.phase!=="ready"){
-        window.__campusHealth?.reset();
+        resetBoard();
+        guard.clear();window.__campusHealth?.reset();
         stopMotor(true);motors.clear();
         const home=config.roads[0].at(-1);
         pending=[[home[0]-3.22,home[1],home[2]-5.65],.38];
@@ -642,7 +744,6 @@
     if(cmd==="df_built"){
       if(placing!=null){
         stopPlacing();notice("防御塔已部署");
-        if(state.phase==="ready")window.__campusDesktop?.release();
       }
       else notice("升级完成");
       sound(7);
@@ -716,8 +817,9 @@
         art.view(renderer,camera,world().getActorRoot());
     },
     cancel(){release(true);window.__defenseInteract?.clear()},
+    showBoard,
     get self(){return self},
-    get active(){return active}, get unit(){return config?.unit||1}, get aiming(){return active && (window.__defenseADS?.active||holding||performance.now()<aimUntil)},press,
+    get active(){return active}, get unit(){return config?.unit||1}, get aiming(){return active && (guard.active()||window.__defenseADS?.active||holding||performance.now()<aimUntil)},press,
     mini(ctx,x,y,outline,native,player,yaw){
       if(!state||!config)return false;
       return window.drawDefenseMini(ctx,x,y,outline,native,player,yaw,config,state);

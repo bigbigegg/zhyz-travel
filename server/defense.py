@@ -207,7 +207,7 @@ def fresh(room):
         "hp": 100,
         "cash": 150,
         "unlimited": getattr(room, "unlimited", False),
-        "kills": 0,
+        "kills": 0, "frags": {},
         "left": 0,
         "wait": 0.0,
         "spawn": 0.0,
@@ -217,7 +217,7 @@ def fresh(room):
         "next_tower": room.mode_state.get("next_tower", 0),
         "next_crate": room.mode_state.get("next_crate", 0),
         "crates": {}, "drop_at": None, "last_drop": 0,
-        "shots": [],
+        "shots": [], "bolts": [],
         "sync": 0.0,
         "clock": 0.0,
     }
@@ -346,7 +346,7 @@ def spawn(room):
             "jump_start": 0,
             "speed": speed,
             "damage": damage,
-            "slow": 0,
+            "slow": 0, "scan": s["clock"] + .5,
             "boss": boss,
         }
     )
@@ -431,20 +431,120 @@ def passing_attack(z, targets, clock, walkable, events):
     return True, True
 
 
-def damage_mob(s, z, damage):
+# The guard is personal, with a horizontal arc matching the rendered panel.
+# Use real seconds for player abilities, simulation time for enemy movement.
+GUARD_TIME, GUARD_CD = 5, 12
+RANGED = {"scout": (17, 12, 4.8), "oracle": (23, 19, 4.1)}
+DISRUPTION = 1.2
+
+
+def guarded(player, pos, source, now):
+    if player.mode_stats.get("guard_end", 0) <= now:
+        return False
+    dx, dz = source[0] - pos[0], source[2] - pos[2]
+    yaw = player.yaw * .001
+    return dx * math.sin(yaw) + dz * math.cos(yaw) >= .5 * math.hypot(dx, dz)
+
+
+async def toggle_guard(hub, room, player, now):
+    stats = player.mode_stats
+    if stats.get("guard_end", 0) > now:
+        duration = 0
+    elif now >= stats.get("guard_ready", 0):
+        duration = GUARD_TIME
+    else:
+        return
+    stats.update(guard_end=now + duration, guard_ready=now + duration + GUARD_CD)
+    await hub.broadcast_fun(["df_guard", player.id, duration, GUARD_CD], room_id=room.id)
+
+
+def ranged_attack(z, s, targets, effects):
+    """Lock a point, never home in on a moving target. Only scan on cooldown."""
+    clock = s["clock"]
+    if z.get("jam", 0) > clock or z.get("frozen", 0) > clock:
+        if z.pop("charge", None):
+            effects.append(["cancel", z["id"]])
+        return False
+    if "charge" in z:
+        due, tower, target, aim = z["charge"]
+        if clock < due:
+            return True
+        del z["charge"]
+        origin = position(z)
+        flight = max(.35, math.dist(origin, aim) / (24 * UNIT))
+        s["bolts"].append((clock + flight, z["id"], tower, target, origin, aim,
+                           RANGED[z["type"]][1], z["name"]))
+        effects.append(["bolt", z["id"], origin, aim, flight])
+        return False
+    if "strike" in z or clock < z.get("scan", 0):
+        return False
+    z["scan"] = clock + .55
+    reach, _, interval = RANGED[z["type"]]
+    origin = position(z)
+    choices = []
+    for pid, (player, pos) in targets.items():
+        dist = math.dist(origin, pos)
+        if dist < 2.5 * UNIT:
+            return False  # keep the close-quarters strike
+        if dist <= reach * UNIT and clock >= player.mode_stats.get("threat_after", 0):
+            choices.append((dist, False, pid, pos, player.mode_stats))
+    for tid, tower in s["towers"].items():
+        if tower["kind"] == 14 or clock < tower.get("threat_after", 0):
+            continue  # buried mines cannot be targeted
+        dist = math.dist(origin, tower["pos"])
+        if dist <= reach * UNIT:
+            choices.append((dist, True, tid, tower["pos"], tower))
+    # Bound expensive visibility work even in a dense indoor battery.
+    for _, tower, target, aim, stats in sorted(choices)[:4]:
+        if not geometry.visible(origin, aim, .93):
+            continue
+        delay = .8
+        z["yaw"] = math.atan2(aim[0] - origin[0], aim[2] - origin[2])
+        z["charge"] = (clock + delay, tower, target, tuple(aim))
+        z["scan"] = clock + interval
+        stats["threat_after"] = clock + (4.8 if tower else 2.4)
+        effects.append(["charge", z["id"], origin, aim, delay, tower, target])
+        return True
+    return False
+
+
+def resolve_bolts(s, targets, attacks, effects):
+    clock = s["clock"]
+    pending = []
+    for shot in s["bolts"]:
+        due, source, tower, target, origin, aim, damage, name = shot
+        if due > clock:
+            pending.append(shot)
+        elif tower:
+            t = s["towers"].get(target)
+            if t and tuple(t["pos"]) == aim:
+                t.update(ready=max(t["ready"], clock + DISRUPTION), lock=None, streak=0)
+                effects.append(["jam", source, aim, DISRUPTION, target])
+        elif target in targets:
+            _, pos = targets[target]
+            if math.dist(pos, aim) <= .95 * UNIT and geometry.visible(origin, pos, .93):
+                attacks.append(["hit", source, target, damage, name, origin])
+    s["bolts"] = pending
+
+
+def damage_mob(s, z, damage, owner=None):
+    if z.get("dead"):
+        return 0
     actual = min(damage, z["hp"])
     z["hp"] -= actual
     if not z["hp"]:
         z["dead"] = True
         s["kills"] += 1
+        if owner is not None:
+            s["frags"][owner] = s["frags"].get(owner, 0) + 1
         s["cash"] += 8 if z["type"] in ARMORED else 4
     return actual
 
 
-async def hit(hub, room, z, damage):
+async def hit(hub, room, z, damage, owner=None):
     if z.get("dead"):
         return 0
-    actual = damage_mob(room.mode_state, z, damage)
+    actual = damage_mob(room.mode_state, z, damage, owner)
     await hub.broadcast_fun(["hp", z["id"], z["name"], z["hp"]], room_id=room.id)
     return actual
 
@@ -557,7 +657,7 @@ async def melee(hub, room, p, data, now):
         reach = (12 if wave else 4.4 if heavy else GUNS[SWORD][1]) * UNIT
         if dist > reach or forward <= 0 or forward < dist * (0.83 if wave else 0.23 if heavy else 0.34):
             continue
-        damage = await hit(hub, room, z, power)
+        damage = await hit(hub, room, z, power, p.id)
         if wave and not z["boss"]:
             z["d"] = max(0, z["d"] - 3.5 * UNIT * EFFECT_RANGE[tier])
         contacts.append([z["id"], damage, z["hp"]])
@@ -653,7 +753,7 @@ async def shoot(hub, room, player, ray, now):
                 direct = impacts and impacts[0][1] is m
                 if direct or math.dist(position(m), end) <= BLAST_RADIUS[k] * EFFECT_RANGE[tier] * UNIT:
                     amount = int((damage if direct else 31) * power + 0.5)
-                    hits.append([m["id"], await hit(hub, room, m, amount)])
+                    hits.append([m["id"], await hit(hub, room, m, amount, player.id)])
     else:
         for _, m in impacts[:max_hits]:
             amount = damage
@@ -662,7 +762,7 @@ async def shoot(hub, room, player, ray, now):
             elif k == 7 and math.dist(position(m), pos) > 18 * UNIT:
                 amount = 12
             bonus = ARMOR_POWER[tier] if k in (0, 5, 6, 7) and m["type"] in ARMORED else 1
-            hits.append([m["id"], await hit(hub, room, m, int(amount * power * bonus + 0.5))])
+            hits.append([m["id"], await hit(hub, room, m, int(amount * power * bonus + 0.5), player.id)])
     effect = 6 if k == GRENADE else k + 10 if k >= 5 else k
     event = ["df_shot", player.id, effect, pos, end, hits, wall]
     if wall and not impacts and CAPACITY[k]:
@@ -713,7 +813,7 @@ async def fire_towers(hub, room, s):
     for m in alive:
         if m.get("poison", 0) >= now and m.get("poisonTick", 0) <= now and "venom" in m:
             m["poisonTick"] = now + 0.5
-            damage_mob(s, m, m["venom"])
+            damage_mob(s, m, m["venom"], m.get("poison_owner"))
             changed[m["id"]] = m
     for index, t in s["towers"].items():
         if now < t["ready"]:
@@ -763,9 +863,11 @@ async def fire_towers(hub, room, s):
             if k == 11:
                 if now >= m.get("poison", 0):
                     m.update(poisonTick=now + 0.5, venom=0)
-                m.update(poison=now + 2.2, venom=max(m["venom"], int(damage + 0.5)))
+                if int(damage + 0.5) >= m["venom"]:
+                    m.update(venom=int(damage + 0.5), poison_owner=t.get("owner"))
+                m["poison"] = now + 2.2
             bonus = 2.5 if k == 12 and m["type"] in ARMORED else 1
-            damage_mob(s, m, int(damage * bonus + 0.5))
+            damage_mob(s, m, int(damage * bonus + 0.5), t.get("owner"))
             changed[m["id"]] = m
         points = [position(m) for m in targets[1:]] if k in (6, 13) else []
         await hub.broadcast_fun(["df_shot", -index - 1, k + 3, pos, end, [], False, points], room_id=room.id)
@@ -848,7 +950,7 @@ async def supply_action(hub, room, player, data, now):
             amount = 450 + min(s["wave"], 40) * 30
             for m in alive:
                 if math.dist(point, position(m)) <= 9 * UNIT:
-                    hits.append([m["id"], await hit(hub, room, m, amount)])
+                    hits.append([m["id"], await hit(hub, room, m, amount, player.id)])
         elif kind == "frost":
             point = pos
             for m in alive:
@@ -886,6 +988,9 @@ class Defense:
         await hub._send_text(player.ws, json.dumps(["df_init", CONFIG, status(room), guns, levels]))
         now = time.monotonic()
         for p in players:
+            remaining_guard = p.mode_stats.get("guard_end", 0) - now
+            if remaining_guard > 0:
+                await hub._send_text(player.ws, json.dumps(["df_guard", p.id, remaining_guard, GUARD_CD]))
             if "spin" in p.mode_stats:
                 held = p.mode_stats["spin"][0]
                 speed = spin_speed(p.mode_stats, now)
@@ -911,6 +1016,18 @@ class Defense:
                 return True
             if cmd in ("sword", "sword_charge", "wave"):
                 await melee(hub, room, player, data, now)
+                return True
+            if cmd == "df_scores":
+                # Only the member holding the scoreboard key needs this snapshot.
+                if now >= stats.get("score_after", 0):
+                    stats["score_after"] = now + .25
+                    rows = [[p.id, p.name, s["frags"].get(p.id, 0), p.mode_stats.get("deaths", 0), p.hp]
+                            for p in hub._joined_players(hub, room.id)]
+                    await hub._send_text(player.ws, json.dumps(["df_scores", room.owner_id, rows, s["kills"]]))
+                return True
+            if cmd == "df_guard":
+                if len(data) == 1 and s["phase"] != "lost" and player.hp > 0 and not player.car_mode:
+                    await toggle_guard(hub, room, player, now)
                 return True
             if cmd == "df_reload":
                 await reload(hub, player, now)
@@ -1017,6 +1134,9 @@ class Defense:
                 fresh(room)
                 for p in hub._joined_players(hub, room.id):
                     p.mode_stats.pop("threat_after", None)
+                    p.mode_stats.pop("guard_end", None)
+                    p.mode_stats.pop("guard_ready", None)
+                    p.mode_stats.pop("deaths", None)
                     p.mode_stats.pop("supply", None)
                     p.mode_stats.pop("supply_ready", None)
                     await stop_spin(hub, p)
@@ -1029,7 +1149,7 @@ class Defense:
                 if now < stats.get("action", 0):
                     return True
                 stats["action"] = now + 0.16
-                error = self.build(s, data) if cmd == "df_build" else self.edit_tower(s, data)
+                error = self.build(s, data, player.id) if cmd == "df_build" else self.edit_tower(s, data)
                 if error:
                     await hub._send_text(player.ws, json.dumps(["df_error", error]))
                     return True
@@ -1087,7 +1207,7 @@ class Defense:
                 tower.pop("structural", None)
         return None
 
-    def build(self, s, data):
+    def build(self, s, data, owner=None):
         # A new tower carries a ground point. Upgrades reference a server-assigned id and level.
         if (
             len(data) != 4
@@ -1120,7 +1240,7 @@ class Defense:
             s["cash"] -= cost
         if level == 0:
             s["next_tower"] += 1
-            towers[site] = {"pos": pos, "kind": k, "level": 1, "ready": 0}
+            towers[site] = {"owner": owner, "pos": pos, "kind": k, "level": 1, "ready": 0}
             if self.structural_site(pos):
                 towers[site]["structural"] = True
         else:
@@ -1134,6 +1254,8 @@ class Defense:
             return b""
         s = room.mode_state
         for player in players:
+            if player.hp <= 0 and player.mode_stats.get("guard_end", 0) > now:
+                await toggle_guard(hub, room, player, now)
             if "loading" in player.mode_stats:
                 await finish_reload(hub, player, now)
         if s["phase"] == "lost":
@@ -1147,7 +1269,7 @@ class Defense:
                 radius = BLAST_RADIUS[kind] * EFFECT_RANGE[level - 1] * UNIT
                 for z in room.zombies:
                     if not z.get("dead") and math.dist(point, position(z)) <= radius:
-                        hits.append([z["id"], await hit(hub, room, z, power)])
+                        hits.append([z["id"], await hit(hub, room, z, power, owner)])
             await hub.broadcast_fun(["df_burst", owner, point, hits, level, kind], room_id=room.id)
         if s["phase"] == "ready":
             return b""
@@ -1179,9 +1301,14 @@ class Defense:
                 if m["type"] == "herald" and not m.get("dead") and clock >= max(m.get("jam", 0), m.get("frozen", 0))
             ]
             targets = {p.id: (p, pos) for p in players if p.hp > 0 and not p.car_mode and (pos := p.position())}
-            attacks = []
+            attacks, effects = [], []
+            if s["bolts"]:
+                resolve_bolts(s, targets, attacks, effects)
             for z in room.zombies:
                 if z.get("dead"):
+                    continue
+                if z["type"] in RANGED and ranged_attack(z, s, targets, effects):
+                    z["velocity"] = 0
                     continue
                 if clock < z.get("frozen", 0):
                     z["velocity"] = 0
@@ -1222,8 +1349,13 @@ class Defense:
                     z["y"] += 0.76 + 0.16 * math.sin(clock * 2)
                 elif z["type"] == "stalker":
                     z["y"] += 0.079 * abs(math.sin(clock * 6 + z["id"]))
+            for event in attacks:
+                if event[0] == "hit" and guarded(*targets[event[2]], event[5], now):
+                    event[0], event[3] = "block", 0
             if attacks:
                 await hub.broadcast_fun(["df_attacks", attacks], room_id=room.id)
+            if effects:
+                await hub.broadcast_fun(["df_projectiles", effects], room_id=room.id)
             await fire_towers(hub, room, s)
             if any(z.get("dead") for z in room.zombies):
                 room.zombies[:] = [z for z in room.zombies if not z.get("dead")]
@@ -1231,6 +1363,7 @@ class Defense:
             if not s["hp"] or (not room.zombies and not s["left"]):
                 dirty = True
                 s["shots"].clear()
+                s["bolts"].clear()
                 room.zombies.clear()
                 if not s["hp"]:
                     s.update(phase="lost", left=0)

@@ -15,7 +15,7 @@
         <path d="m24 10 4 12-4 19 11-19Z" fill="#327f85"/><path d="M13 22h22L24 41Z" fill="#09273855"/>
       </svg>
       <div><small>守护高三楼</small><h2 id="dfMenuTitle">战斗菜单</h2></div>
-      <span>房间 <b></b></span>
+      <span><strong></strong><b></b></span>
     </header>
     <p id="dfMenuNote">联机战斗仍在继续，返回主页将退出当前房间。</p>
     <button type="button" id="dfContinue" autofocus>
@@ -48,7 +48,9 @@
     #dfMenu header svg{width:42px;color:#84f7e1}
     #dfMenu small{color:#84f7e1;font-size:12px;letter-spacing:.2em}
     #dfMenu h2{margin:0;color:inherit;font:750 23px/1.3 system-ui;letter-spacing:.06em}
-    #dfMenu header span{margin-left:auto;color:#a5c1d2;font-size:12px}
+    #dfMenu header span{margin-left:auto;color:#a5c1d2;font-size:12px;max-width:46%;overflow-wrap:anywhere;text-align:right}
+    #dfMenu header div{flex:none}
+    #dfMenu header strong{display:block;color:#e0f4ff}
     #dfMenu header b{display:block;color:white;font:600 16px/1.5 monospace;letter-spacing:.05em}
     #dfMenu p{color:#bed0df;font-size:13px;font-weight:500;margin:18px 0 22px;
       padding-top:15px;border-top:1px solid #e4f2ff29}
@@ -107,6 +109,7 @@
     menu.querySelector("header small").textContent = battle ? "守护高三楼" :
       (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId === 1 ? "僵尸模式" : "自由漫游");
     menu.querySelector("header > span").hidden = !battle;
+    menu.querySelector("header strong").textContent = battle ? $("dfRoomName").textContent : "";
     menu.querySelector("header b").textContent = battle ? $("dfRoom").textContent : "";
     $("dfMenuTitle").textContent = battle ? "战斗菜单" : "游戏菜单";
     $("dfMenuNote").textContent = battle ? "联机战斗仍在继续，返回主页将退出当前房间。" : "返回主页将退出当前游戏，重新选择模式。";

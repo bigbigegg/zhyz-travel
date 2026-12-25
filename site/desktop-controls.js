@@ -160,6 +160,14 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
   button.addEventListener("click", () => locked() ? release() : capture());
   window.addEventListener("keydown", e => {
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === "Tab" && window.__defense?.active && !window.__campusModeOpen &&
+        !document.querySelector("dialog[open],#cover,#dfLink:not([hidden]),#liveCard:not([hidden]),#tourBox.map-expanded,#name-prompt") &&
+        !e.target?.closest?.("input,textarea,select,[contenteditable=true]")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) window.__defense.showBoard();
+      return;
+    }
     if (e.code === "KeyQ" && canSwitch()) {
       e.preventDefault();
       e.stopImmediatePropagation();

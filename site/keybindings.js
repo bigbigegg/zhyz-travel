@@ -7,7 +7,7 @@
     }],
     ["战斗与守护高三楼", {
       KeyQ:"切换道具", KeyJ:"使用武器", KeyB:"商店 / 道具瞄准", KeyF:"前线 / 自由飞行", KeyH:"回防", KeyG:"立即开波",
-      KeyE:"升级工事", KeyM:"移动工事", KeyX:"拆除工事", KeyT:"开启宝箱", KeyZ:"使用宝箱奖励",
+      Tab:"查看房间战绩（按住）", KeyE:"正面护盾", KeyU:"升级工事", KeyM:"移动工事", KeyX:"拆除工事", KeyT:"开启宝箱", KeyZ:"使用宝箱奖励",
       Digit1:"主武器 1", Digit2:"主武器 2", Digit3:"主武器 3", Digit4:"青霜剑", Digit5:"手雷"
     }],
     ["视角与工具", {
@@ -17,7 +17,7 @@
   const actions = Object.assign({}, ...groups.map(([, items]) => items));
   const keys = Object.keys(actions);
   const storageKey = "zhyz.walkingKeys.v1";
-  const allowed = code => /^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space)$/.test(code);
+  const allowed = code => /^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space|Tab)$/.test(code);
   const label = code => code === "ShiftLeft" ? "Shift" : code === "Space" ? "空格" : code.replace(/^(Key|Digit)/, "");
   const normalized = code => code === "ShiftRight" ? "ShiftLeft" : code;
   const defaults = Object.fromEntries(keys.map(code => [code, code]));
@@ -26,9 +26,14 @@
     const saved = JSON.parse(localStorage.getItem(storageKey));
     // Keep existing custom bindings when introducing additional actions.
     if (saved) {
+      // Before shields, KeyE represented the upgrade action.
+      if (!saved.KeyU && saved.KeyE) {
+        if (saved.KeyE !== "KeyE") saved.KeyU = saved.KeyE;
+        delete saved.KeyE;
+      }
       const used = new Set(Object.values(saved));
-      for (const code of ["KeyG","KeyE","KeyM","KeyX","KeyT","KeyZ"]) if (!saved[code]) {
-        saved[code] = [code, ...keys].find(k => !used.has(k));
+      for (const code of ["Tab","KeyG","KeyE","KeyU","KeyM","KeyX","KeyT","KeyZ"]) if (!saved[code]) {
+        saved[code] = [code, ...keys, ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(c=>"Key"+c)].find(k => !used.has(k));
         used.add(saved[code]);
       }
     }
@@ -103,7 +108,7 @@
   const note = dialog.querySelector("output");
   const buttons = dialog.querySelectorAll("[data-action]");
   let editing, conflict;
-  const hint = "选中操作后按新键。支持字母、数字、空格和 Shift。";
+  const hint = "选中操作后按新键。支持字母、数字、空格、Tab 和 Shift。";
   function paint(message = hint) {
     for (const b of buttons) {
       const code = b.dataset.action;
@@ -172,7 +177,7 @@
     let logical = held.get(physical);
     if (dialog.open && (down || !logical)) {
       e.stopImmediatePropagation();
-      if (!down || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || physical === "Tab") return;
+      if (!down || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || (physical === "Tab" && !editing)) return;
       if (physical === "Escape" || editing) {
         e.preventDefault();
         if (e.repeat) return;
@@ -190,6 +195,8 @@
           e.target?.closest?.("input,textarea,select,[contenteditable=true],dialog:not(#dfShop)") ||
           window.__campusModeOpen || !document.body.classList.contains("walking")) return;
       const key = normalized(physical);
+      if (!document.body.classList.contains("mode-defense") &&
+          (codeByKey.get(key) === "Tab" || (key === "Tab" && !codeByKey.has(key)))) return;
       if (!allowed(key)) return;
       logical ||= codeByKey.get(key) || (key in actions ? "Unidentified" : key);
       if (logical === "ShiftLeft" && physical === "ShiftRight") logical = physical;

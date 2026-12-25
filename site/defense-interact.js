@@ -8,7 +8,7 @@
   panel.setAttribute("role", "status");
   panel.innerHTML = `
     <strong></strong><small></small>
-    <span><kbd data-code="KeyE">E</kbd><b></b></span>
+    <span><kbd data-code="KeyU">U</kbd><b></b></span>
     <span><kbd data-code="KeyM">M</kbd>移动</span>
     <span><kbd data-code="KeyX">X</kbd><b>拆除</b></span>
     <div class="dfUpStats"></div>`;
@@ -144,7 +144,7 @@
     paint();
   }
   window.addEventListener("keydown", e => {
-    if (!target || (e.code !== "KeyE" && e.code !== "KeyM" && e.code !== "KeyX") ||
+    if (!target || (e.code !== "KeyU" && e.code !== "KeyM" && e.code !== "KeyX") ||
         e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented ||
         e.target?.closest?.("input,textarea,select,[contenteditable=true]")) return;
     if (!window.__defense?.active || window.__defense.placing || window.__campusModeOpen ||

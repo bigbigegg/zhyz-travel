@@ -49,7 +49,14 @@
   let netSocket = null;
   let netRetry = 0;
   let netRetryTimer = 0;
-  let pingTimer = 0;
+  const samples = [];
+  let nextPing = 0, timedOut = false;
+  function resetPing() {
+    samples.length = 0;
+    currentPing = pendingPing = null;
+    nextPing = 0;
+    timedOut = false;
+  }
 
   function ensureStyle() {
     if (document.getElementById(STYLE_ID)) return;
@@ -168,8 +175,8 @@
     fpsEl.textContent = `FPS ${currentFps}`;
     fpsEl.className = toneClass(currentFps, 45, 30, true);
     if (currentPing == null) {
-      pingEl.textContent = "延迟 --";
-      pingEl.className = "";
+      pingEl.textContent = timedOut ? "延迟超时" : "延迟 --";
+      pingEl.className = timedOut ? "status-bad" : "";
     } else {
       pingEl.textContent = `延迟 ${Math.round(currentPing)}ms`;
       pingEl.className = toneClass(currentPing, 120, 260, false);
@@ -190,15 +197,51 @@
     window.requestAnimationFrame(fpsLoop);
   }
 
+  // Use the gameplay socket. Avoid carrying a cold-start or background stall
+  // into a new room. Never overwrite a sample while its echo is in flight.
   function sendPing() {
-    if (!netSocket || netSocket.readyState !== WebSocket.OPEN) return;
-    const token = performance.now();
-    pendingPing = { token, at: token };
-    try {
-      netSocket.send(JSON.stringify(["ping", token]));
-    } catch {
-      pendingPing = null;
+    if (document.hidden || document.getElementById("cover") || document.querySelector("#dfLink:not([hidden])") || !netSocket ||
+        netSocket.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    if (pendingPing !== null) {
+      if (now - pendingPing < 4000) return;
+      resetPing();
+      timedOut = true;
     }
+    if (now < nextPing) return;
+    nextPing = now + 2000;
+    try {
+      if (netSocket.send(JSON.stringify(["ping", now])) !== false) {
+        pendingPing = now;
+        return;
+      }
+    } catch {}
+    resetPing();
+    timedOut = true;
+    nextPing = now + 2000;
+  }
+
+  function receivePing(message) {
+    if (pendingPing === null || typeof message.data !== "string" || !message.data.startsWith('["pong"')) return;
+    let payload;
+    try { payload = JSON.parse(message.data); } catch { return; }
+    if (payload[0] !== "pong" || payload[1] !== pendingPing) return;
+    // Use the browser's original message timestamp before other game listeners.
+    // Older browsers may supply epoch timestamps instead of monotonic time.
+    const now = performance.now(), stamp = message.timeStamp;
+    const rtt = (stamp >= pendingPing && stamp <= now ? stamp : now) - pendingPing;
+    pendingPing = null;
+    if (rtt >= 4000) {
+      resetPing();
+      timedOut = true;
+      return;
+    }
+    timedOut = false;
+    samples.push(rtt);
+    if (samples.length > 3) samples.shift();
+    // An isolated spike drops out, sustained high RTT remains visible.
+    if (samples.length < 3) nextPing = now + 150;
+    else currentPing = [...samples].sort((a,b)=>a-b)[1];
   }
 
   function scheduleNetReconnect() {
@@ -225,30 +268,13 @@
       netRetry = 0;
       sendPing();
     };
-    netSocket.onmessage = (message) => {
-      if (typeof message.data !== "string") return;
-      let payload;
-      try {
-        payload = JSON.parse(message.data);
-      } catch {
-        return;
-      }
-      if (Array.isArray(payload) && payload[0] === "pong" && pendingPing && payload[1] === pendingPing.token) {
-        const rtt = performance.now() - pendingPing.at;
-        pendingPing = null;
-        if (Number.isFinite(rtt) && rtt >= 0) {
-          currentPing = currentPing == null ? rtt : currentPing * 0.72 + rtt * 0.28;
-          renderStats();
-        }
-      }
-    };
+    netSocket.onmessage = receivePing;
     netSocket.onerror = () => {
       try { netSocket?.close(); } catch { /* ignore */ }
     };
     netSocket.onclose = () => {
       netSocket = null;
-      pendingPing = null;
-      currentPing = null;
+      resetPing();
       renderStats();
       scheduleNetReconnect();
     };
@@ -259,7 +285,15 @@
     connectNet();
     fpsLoop();
     window.addEventListener("resize", positionHud);
+    window.addEventListener("campus-room-reply", e => {
+      if (e.detail[0] === "room_info") {
+        resetPing();
+        nextPing = performance.now() + 600;
+        renderStats();
+      }
+    });
     document.addEventListener("visibilitychange", () => {
+      resetPing();
       frames = 0;
       lastFpsAt = performance.now();
       if (!document.hidden) {
@@ -273,6 +307,7 @@
         frames = 0;
         return;
       }
+      sendPing();
       const now = performance.now();
       const elapsed = now - lastFpsAt;
       if (elapsed > 50) {
@@ -283,9 +318,6 @@
         if (typeof window.__campusRosterUpdateAreas === "function") window.__campusRosterUpdateAreas();
       }
     }, 500);
-    window.setInterval(() => {
-      if (!document.hidden) sendPing();
-    }, 2000);
   }
 
   if (document.readyState === "loading") {
@@ -296,6 +328,6 @@
 
   window.__statusHud = {
     refresh: renderStats,
-    state: () => ({ fps: currentFps, ping: currentPing, connected: Boolean(netSocket && netSocket.readyState === WebSocket.OPEN) }),
+    state: () => ({ fps: currentFps, ping: currentPing, samples: samples.slice(), timedOut, connected: Boolean(netSocket && netSocket.readyState === WebSocket.OPEN) }),
   };
 })();

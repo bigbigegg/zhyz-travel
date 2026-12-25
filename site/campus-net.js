@@ -83,7 +83,7 @@
           for (const h of [...handles]) {
             if (h.__closed) continue;
             try {
-              h.onmessage?.({ data: event.data });
+              h.onmessage?.({ data: event.data, timeStamp: event.timeStamp });
             } catch (error) {
               console.warn("campus net message handler error", error);
             }

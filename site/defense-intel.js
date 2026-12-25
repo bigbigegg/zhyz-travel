@@ -4,8 +4,8 @@
   "use strict";
   const traits={
     mantis:"最后 30 米冲刺",manta:"高空滑翔",bastion:"重甲 · 怕重炮",
-    hound:"间歇扑进",oracle:"浮空 · 半血加速",brood:"首领 · 破防扣 50",
-    stalker:"贴地潜行",leaper:"连续跳跃",scout:"低空飞行",herald:"群体加速 22%",
+    hound:"间歇扑进",oracle:"远射干扰 · 残血加速",brood:"首领 · 破防扣 50",
+    stalker:"贴地潜行",leaper:"连续跳跃",scout:"低空远射 · 干扰炮塔",herald:"群体加速 22%",
     infected:"步行压阵",sprinter:"高速突进",brute:"重甲 · 高耐久"
   };
   const order=Object.keys(traits), gates=["南门","东门","西门"];

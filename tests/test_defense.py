@@ -239,7 +239,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(self.h._send_text.call_args.args[1]), ["df_relocated", 0])
         self.assertEqual(
             self.s["towers"][0],
-            {"kind": 0, "level": 3, "pos": moved, "ready": 18.25, "streak": 3, "lock": 64001},
+            {"owner": self.p.id, "kind": 0, "level": 3, "pos": moved, "ready": 18.25, "streak": 3, "lock": 64001},
         )
         self.assertEqual(self.h.broadcast_fun.call_args.args[0][1]["towers"], [[0, 0, 3, moved], [1, 1, 1, other]])
         await self.cmd("df_remove", 0, 3, moved)
@@ -736,6 +736,132 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             self.assertLess(df.march_speed(15, left, 1, False), df.march_speed(5, left, 1, False))
             self.assertAlmostEqual(df.march_speed(999, left, 2.5, False), cap * df.UNIT)
         self.assertAlmostEqual(df.march_speed(15, 155, 2.5, True), 5.4 * df.UNIT)
+
+    async def test_guard_front_early_release_cooldown_and_reset(self):
+        stats = self.p.mode_stats
+        await self.cmd("df_guard", 999)
+        self.assertNotIn("guard_end", stats)
+        await self.cmd("df_guard")
+        self.assertEqual(stats["guard_end"], self.now + 5)
+        self.assertTrue(df.guarded(self.p, [0, 0, 0], [1, 5, 1], self.now))
+        self.assertFalse(df.guarded(self.p, [0, 0, 0], [0, 0, -1], self.now))
+        self.assertFalse(df.guarded(self.p, [0, 0, 0], [2, 0, 1], self.now))
+        self.p.yaw = 1571
+        self.assertTrue(df.guarded(self.p, [0, 0, 0], [2, 0, 1], self.now))
+        await self.advance(1)
+        await self.cmd("df_guard")
+        self.assertEqual(stats["guard_ready"], self.now + 12)
+        await self.advance(11.99)
+        await self.cmd("df_guard")
+        self.assertLess(stats["guard_end"], self.now)
+        await self.advance(.02)
+        await self.cmd("df_guard")
+        await self.advance(5)
+        self.assertFalse(df.guarded(self.p, [0, 0, 0], [1, 0, 0], self.now))
+        self.s["phase"] = "lost"
+        await self.cmd("df_reset")
+        self.assertNotIn("guard_ready", stats)
+        self.p.hp = 0
+        await self.cmd("df_guard")
+        self.assertNotIn("guard_end", stats)
+
+    async def test_guard_melee_at_impact(self):
+        await self.start_fight()
+        df.spawn(self.r)
+        z = self.r.zombies[0]
+        z["d"] = df.ENDS[0] - 22 * df.UNIT
+        z["lane"] = 0
+        z["x"], z["y"], z["z"] = df.sample(z["d"])[0]
+        put(self.p, (z["x"] + 1, z["y"], z["z"]))
+        self.p.yaw = -1571
+        self.h.broadcast_fun = AsyncMock()
+        self.s["spawn"] = 5
+        await self.advance(.1)
+        await self.cmd("df_guard")
+        await self.advance(.52)
+        events = [a.args[0][1][0] for a in self.h.broadcast_fun.call_args_list if a.args[0][0] == "df_attacks"]
+        self.assertEqual([e[0] for e in events], ["warn", "block"])
+        self.assertEqual(events[1][3], 0)
+
+    async def test_ranged_bolt_dodge_block_and_rear_hit(self):
+        put(self.p, (0, 0, 0))
+        self.h.broadcast_fun = AsyncMock()
+        await self.cmd("df_guard")
+        with patch.object(df.geometry, "visible", return_value=True):
+            for yaw, dodge, expected in [(0, False, ["block"]), (3142, False, ["hit"]), (0, True, [])]:
+                self.h.broadcast_fun.reset_mock()
+                self.p.mode_stats.pop("threat_after", None)
+                self.p.yaw = yaw
+                put(self.p, (0, 0, 0))
+                z, = self.targets((0, 10))
+                z.update(type="scout", scan=0)
+                await self.advance(.05)
+                self.assertIn("charge", z)
+                self.assertFalse(self.s["bolts"])
+                await self.advance(.81)
+                self.assertEqual(len(self.s["bolts"]), 1)
+                if dodge:
+                    put(self.p, (4, 0, 0))
+                await self.advance(.43)
+                self.assertFalse(self.s["bolts"])
+                events = [a.args[0] for a in self.h.broadcast_fun.call_args_list]
+                self.assertEqual([e[1][0][0] for e in events if e[0] == "df_projectiles"], ["charge", "bolt"])
+                self.assertEqual([e[1][0][0] for e in events if e[0] == "df_attacks"], expected)
+
+    async def test_projectiles_require_visibility_and_disrupt_only_unmoved_tower(self):
+        z, = self.targets((0, 12))
+        z.update(type="oracle", scan=0)
+        self.arm_tower(0)
+        t = self.s["towers"][0]
+        events = []
+        with patch.object(df.geometry, "visible", return_value=False):
+            self.assertFalse(df.ranged_attack(z, self.s, {}, events))
+        with patch.object(df.geometry, "visible", return_value=True):
+            for n in range(3):
+                self.s["clock"] = 10 + n * 10
+                self.assertTrue(df.ranged_attack(z, self.s, {}, events))
+                self.s["clock"] += .85
+                if n == 0:
+                    z["frozen"] = self.s["clock"] + 1
+                self.assertFalse(df.ranged_attack(z, self.s, {}, events))
+                if n == 0:
+                    self.assertEqual(events[-1][0], "cancel")
+                    self.assertFalse(self.s["bolts"])
+                    continue
+                if n == 1:
+                    t["pos"] = [4, 0, 0]
+                self.s["clock"] += 1
+                df.resolve_bolts(self.s, {}, [], events)
+                if n == 1:
+                    self.assertEqual(t["ready"], 0)
+                else:
+                    self.assertEqual(t["ready"], self.s["clock"] + df.DISRUPTION)
+                    self.assertEqual(events[-1][0], "jam")
+
+    async def test_scores_isolated_deaths_towers_and_reset(self):
+        other = app.Player(object(), 3, name="second", room_id=self.r.id, joined=True)
+        guest = app.Player(object(), 4, name="outside", room_id=0, joined=True)
+        self.h.clients.update({other.ws: other, guest.ws: guest})
+        await self.m.on_join(self.h, self.r, other)
+        a, b = self.targets((0, 3), (0, 6))
+        self.arm_tower(0)
+        self.s["towers"][0]["owner"] = self.p.id
+        a["hp"] = 1
+        await df.fire_towers(self.h, self.r, self.s)
+        await df.hit(self.h, self.r, b, 1000, other.id)
+        await df.hit(self.h, self.r, b, 1000, self.p.id)
+        for hp in (0, 0, 100, 0):
+            await self.h.handle_live_message(other, json.dumps(["hp", hp]))
+        self.h._send_text = AsyncMock()
+        await self.cmd("df_scores")
+        event = json.loads(self.h._send_text.call_args.args[1])
+        self.assertEqual(event[0], "df_scores")
+        self.assertEqual(event[2], [[1, "test", 1, 0, 100], [3, "second", 1, 2, 0]])
+        self.assertEqual(event[3], 2)
+        self.s["phase"] = "lost"
+        await self.cmd("df_reset")
+        self.assertEqual(self.r.mode_state["frags"], {})
+        self.assertNotIn("deaths", other.mode_stats)
 
     async def test_passing_attack_telegraphs_hits_once_and_moves_on(self):
         await self.start_fight()

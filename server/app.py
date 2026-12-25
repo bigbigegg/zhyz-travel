@@ -4127,6 +4127,8 @@ class CampusHub:
                 return
             hpval = max(0, min(100, hpval))
             async with self.lock:
+                if player.hp > 0 and not hpval and self._room_of(player).mode_id == DefenseMode.id:
+                    player.mode_stats["deaths"] = player.mode_stats.get("deaths", 0) + 1
                 player.hp = hpval
                 if not hpval:
                     player.charge_start = None
@@ -5288,7 +5290,7 @@ def _server_env() -> str:
 # retryable without registering a second set of controls or socket handlers.
 DEFENSE_MODULES = (
     "audio", "dial", "cast", "brief", "creatures", "view", "art", "map", "rifts",
-    "intel", "recoil", "ui", "store", "platforms", "interact", "decals",
+    "intel", "recoil", "ui", "store", "platforms", "interact", "decals", "guard", "tutorial",
     "defense", "menu", "restart",
 )
 
