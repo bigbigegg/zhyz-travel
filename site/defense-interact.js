@@ -9,7 +9,7 @@
   panel.innerHTML = `
     <strong></strong><small></small>
     <span><kbd data-code="KeyU">U</kbd><b></b></span>
-    <span><kbd data-code="KeyM">M</kbd>移动</span>
+    <span><kbd data-code="KeyO">O</kbd>移动</span>
     <span><kbd data-code="KeyX">X</kbd><b>拆除</b></span>
     <div class="dfUpStats"></div>
     <span class="dfRepair"><kbd data-code="KeyY">Y</kbd><b></b></span>`;
@@ -257,7 +257,7 @@
     paint();
   }
   window.addEventListener("keydown", e => {
-    if (!target || (target.wall!=null && e.code!=="KeyY") || (e.code !== "KeyY" && e.code !== "KeyU" && e.code !== "KeyM" && e.code !== "KeyX") ||
+    if (!target || (target.wall!=null && e.code!=="KeyY") || (e.code !== "KeyY" && e.code !== "KeyU" && e.code !== "KeyO" && e.code !== "KeyX") ||
         e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented ||
         e.target?.closest?.("input,textarea,select,[contenteditable=true]")) return;
     if (!window.__defense?.active || window.__defense.placing || window.__campusModeOpen ||
@@ -286,7 +286,7 @@
       }
       clear();
       run.remove(id);
-    } else if (e.code === "KeyM") {
+    } else if (e.code === "KeyO") {
       clear();
       run.relocate(id);
     } else if (tier < 3 && (state.unlimited || state.cash >= cost())) {

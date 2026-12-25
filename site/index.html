@@ -714,13 +714,32 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   box.appendChild(mapLegend);
 
   let expanded = false;
+  function mapHint() {
+    const key = window.__keyLabel?.("KeyM") || "M";
+    map.title = expanded ? "按 " + key + "、Esc 或点击空白处收起地图" : "点击或按 " + key + " 放大地图";
+    map.setAttribute("aria-expanded", String(expanded));
+  }
+  window.addEventListener("campus-keybindings-change", mapHint);
+  window.addEventListener("DOMContentLoaded", mapHint);
   function setExpanded(next) {
+    if (expanded === Boolean(next)) return;
     expanded = Boolean(next);
     box.classList.toggle("map-expanded", expanded);
     backdrop.classList.toggle("show", expanded);
-    if (expanded) window.__campusMapRefresh?.();
-    map.title = expanded ? "点击空白处或 × 收起地图" : "点击放大地图";
+    mapHint();
+    if (expanded) {
+      window.__campusDesktop?.release();
+      window.__campusMapRefresh?.();
+    } else {
+      // Keep the close gesture for pointer lock. Desktop controls check focus and open dialogs.
+      window.__campusDesktop?.capture();
+    }
   }
+  window.__campusToggleMap = () => {
+    if (!expanded && (box.hidden || document.hidden || window.__campusDead || window.__campusModeOpen ||
+        document.querySelector("dialog[open],#cover,#name-prompt,#dfLink:not([hidden]),#teamPanel:not([hidden]),#liveCard:not([hidden]),#touchMenu:not([hidden])"))) return;
+    setExpanded(!expanded);
+  };
   // 拦截地图点击，避免触发主程序的选点导航；只负责展开地图。
   map.addEventListener("click", (event) => {
     event.preventDefault();
@@ -798,17 +817,22 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 </script>
 <div id="disclaimerModal" role="dialog" aria-modal="true" aria-labelledby="discTitle">
   <div class="disc-card">
-    <h2 id="discTitle">使用声明</h2>
+    <h2 id="discTitle">和平三角洲-珠海校园<span>使用声明</span></h2>
     <div class="disc-body">
-      <p>欢迎使用「和平三角洲-珠海校园」。本项目为<strong>个人学习与技术测试用途的非商业项目</strong>，与学校官方无关，也不是公开运营的游戏。</p>
+      <p>欢迎体验「和平三角洲-珠海校园」。这是一个<strong>非商业的校园二创项目</strong>，仅供个人学习、技术研究与内部测试，与各校官方无关。</p>
       <ul>
-        <li>仅供个人学习、技术研究与内部测试，禁止任何商业用途；</li>
-        <li>请文明交流，禁止发布违法违规、侮辱诽谤、泄露他人隐私等内容；</li>
-        <li>网络并非法外之地，请遵守法律法规与公序良俗；</li>
-        <li>游戏内道具、伤害、击杀等均为虚拟玩法，请勿在现实中模仿；</li>
-        <li>本页面为善意二创，如涉及侵权请告知，我们会立即下线处理。</li>
+        <li>禁止将本项目用于商业用途。</li>
+        <li>请文明交流，禁止发布违法违规、侮辱诽谤或泄露他人隐私的内容。</li>
+        <li>游戏内道具、伤害、击杀等均为虚拟玩法，请勿在现实中模仿。</li>
+        <li>如有侵权，请联系项目维护者，我们会立即下线处理。</li>
       </ul>
-      <p>点击「同意并进入」即表示你已阅读并同意以上声明；如不同意，请关闭页面。</p>
+      <div class="disc-sources">
+        <strong>素材来源与鸣谢</strong>
+        <p>三校场景均取材自 GitHub 上的公开项目，感谢开源社区和各校贡献者。</p>
+        <div class="mapThanks" role="navigation" aria-label="校园地图项目"></div>
+        <p>一中、二中底图来自 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap 贡献者</a>（ODbL）。部分音效采用 CC0 素材，广播由阿里云百炼合成。<a href="https://github.com/bigbigegg/zhyz-travel#动作音效素材" target="_blank" rel="noopener noreferrer">查看素材说明 ↗</a></p>
+      </div>
+      <p>点击「同意并进入」表示同意以上声明。如不同意，请关闭页面。</p>
     </div>
     <button id="discAgree" type="button">同意并进入</button>
   </div>
@@ -818,6 +842,11 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 #disclaimerModal[hidden]{display:none!important}
 #disclaimerModal .disc-card{width:min(92vw,520px);max-height:86vh;display:flex;flex-direction:column;gap:10px;background:#fbfdfc;color:#1c3a42;border-radius:16px;padding:20px 22px;box-shadow:0 20px 70px rgba(0,0,0,.5);box-sizing:border-box}
 #disclaimerModal h2{margin:0;font-size:20px;letter-spacing:1px;color:#0b4f5e}
+#disclaimerModal h2 span{display:block;font-size:14px;color:#476a70;margin-top:4px}
+#disclaimerModal .disc-sources{margin-bottom:12px;padding:12px;background:#e9f4f2;border-radius:10px;font-size:13px}
+#disclaimerModal .disc-sources p{margin:3px 0}
+#disclaimerModal .disc-sources a{color:#00665e;text-underline-offset:3px}
+#disclaimerModal .mapThanks{display:flex;flex-wrap:wrap;gap:4px 10px;margin:6px 0;color:#174f53;font-size:13px}
 #disclaimerModal .disc-body{overflow:auto;font-size:14px;line-height:1.75}
 #disclaimerModal .disc-body p{margin:0 0 8px}
 #disclaimerModal .disc-body ul{margin:0 0 8px;padding-left:20px}
@@ -830,7 +859,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   var modal=document.getElementById("disclaimerModal"),btn=document.getElementById("discAgree");
   if(!modal||!btn)return;
   var open=true;
-  function blockKey(e){ if(open){ e.stopImmediatePropagation(); e.preventDefault(); } }
+  function blockKey(e){ if(open){ e.stopImmediatePropagation(); if(!modal.contains(e.target) && e.key!=="Tab") e.preventDefault(); } }
   ["keydown","keypress","keyup"].forEach(function(t){ window.addEventListener(t, blockKey, true); });
   btn.addEventListener("click", function(){ open=false; modal.hidden=true; modal.remove(); var m=document.getElementById("modeSelectModal"); if(m){ if(window.__campusModeShow) window.__campusModeShow(); else { window.__campusModeOpen=true; m.hidden=false; } } });
   window.__campusDisclaimerOpen=function(){return open;};
@@ -841,10 +870,10 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   <section id="dfPromo" hidden aria-labelledby="dfPromoTitle">
     <div class="promo-scene" aria-hidden="true"></div>
     <div class="promo-copy">
-      <div class="promo-kicker"><b>热门推荐</b>珠海　/　三校区行动</div>
-      <h2 id="dfPromoTitle">校园防线 <em>2126</em></h2>
+      <div class="promo-kicker"><b>热门推荐</b>校园防线 2126</div>
+      <h2 id="dfPromoTitle">和平三角洲<em>-珠海校园</em></h2>
       <div class="promo-features">1–6 人合作　/　三路布防　/　无尽波次</div>
-      <p>沉寂百年的校钟再次响起，裂隙在校园上空打开。<br>守住能源水晶，掩护同学撤离。</p>
+      <p>珠海一中、珠海二中、中大珠海，三校告急。<br>选定校园，守住水晶，掩护同学撤离。</p>
       <div class="promo-device">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-6 0h12"/></svg>
         <span>建议使用<strong>电脑横屏</strong>打开，畅玩 3D 校园塔防大作</span>
@@ -862,7 +891,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   </section>
   <div class="mode-card">
     <header>
-      <div class="mode-heading"><h2 id="modeTitle">选择模式</h2><span id="modeVersion"></span></div>
+      <div class="mode-heading"><h2 id="modeTitle">和平三角洲-珠海校园</h2><span>选择模式</span><span id="modeVersion"></span></div>
       <button type="button" id="supportOpen" aria-haspopup="dialog" aria-controls="supportDialog">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21C9 18.8 2 13.8 2 8.5A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.5c0 5.3-7 10.3-10 12.5Z"/></svg>打赏
       </button>
@@ -971,10 +1000,10 @@ body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expande
 #modeSelectModal button:disabled{opacity:.55;cursor:not-allowed}
 #modeSelectModal .mode-opt:disabled{border-color:#bfc9c9;background:#edf1f1}
 #modeSelectModal [hidden]{display:none!important}
-#dfPromo{position:relative;isolation:isolate;overflow:auto;overscroll-behavior:contain;width:min(100%,960px);max-height:calc(100dvh - 32px);
+#dfPromo{position:relative;isolation:isolate;overflow:auto;overscroll-behavior:contain;width:min(100%,1080px);max-height:calc(100dvh - 32px);
  background:linear-gradient(120deg,#102b40,#061322 55%);color:#effaff;border:1px solid #82d8fc69;border-radius:18px;box-shadow:0 28px 95px #02091188}
-#dfPromo .promo-scene{position:absolute;inset:0 0 0 36%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 36%);background:
- linear-gradient(0deg,#06132288,transparent 24%),url("front-2126.webp") center/cover no-repeat}
+#dfPromo .promo-scene{position:absolute;inset:0 0 0 40%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 38%);background:
+ linear-gradient(0deg,#06132288,transparent 24%),url("maps/zhuhai-front-v1.webp") center/cover no-repeat}
 #dfPromo .promo-copy{position:relative;width:55%;padding:clamp(32px,6vw,64px) 0 clamp(32px,6vw,64px) 6%}
 #dfPromo .promo-kicker{display:flex;align-items:center;gap:14px;color:#b0cbdf;letter-spacing:2px;font-weight:700;font-size:13px}
 #dfPromo .promo-kicker b{background:#ffb655;color:#321c05;padding:4px 10px;transform:skew(-8deg);border-radius:2px}
@@ -1007,7 +1036,7 @@ body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expande
 }
 @media(max-width:640px){
  #dfPromo{width:min(100%,440px)}
- #dfPromo .promo-scene{position:relative;height:clamp(120px,32dvh,288px);mask-image:none;background:linear-gradient(0deg,#091b2c,transparent 30%),url("front-2126.webp") center 41%/cover;inset:auto}
+ #dfPromo .promo-scene{position:relative;height:clamp(120px,32dvh,288px);mask-image:none;background:linear-gradient(0deg,#091b2c,transparent 30%),url("maps/zhuhai-front-v1.webp") center 41%/cover;inset:auto}
  #dfPromo .promo-copy{width:100%;padding:0 6% 24px;background:linear-gradient(#091b2c,#061322)}
  #modeSelectModal #dfPromoTitle{font-size:clamp(38px,12.8vw,56px);margin:12px 0}
  #dfPromo .promo-features{letter-spacing:0;font-size:clamp(12px,3.45vw,14px)}
@@ -1016,8 +1045,14 @@ body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expande
  #dfPromo button,#dfPromo #promoGo{padding:12px 4px;flex:1}
  #promoGo:after{display:none}
 }
-#modeSelectModal #dfPromoTitle em{font:900 .8em/1 system-ui;color:#82ffef;letter-spacing:-.055em}
-#modeSelectModal #dfPromoTitle{white-space:nowrap;font-size:min(10vw,8.8vh,64px)}
+#modeSelectModal #dfPromoTitle em{font:900 .72em/1 system-ui;color:#82ffef;letter-spacing:-.05em}
+#modeSelectModal #dfPromoTitle{white-space:nowrap;font-size:min(5.85vw,9.4vh,62px)}
+@media(max-width:640px){
+ #modeSelectModal #dfPromoTitle{font-size:min(8.7vw,43px)}
+ #dfPromo .promo-copy{box-sizing:border-box}
+ #dfPromo .promo-scene{height:min(35vh,76vw,324px)}
+ #modeSelectModal #modeTitle{font-size:clamp(15px,4.3vw,20px)}
+}
 #defenseLobby #roomList .roomRow.invite{border-color:var(--teal);background:#174550}
 #defenseLobby :is(header,form,.roomRow),#campusLive #roomActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #defenseLobby button{background:#e4f2f0;border:0;color:#00665d;font-size:14px;font-weight:700;padding:10px 13px;white-space:nowrap;border-radius:9px;cursor:pointer}

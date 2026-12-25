@@ -195,7 +195,6 @@
     const [school,objective]=campuses[campus];
     if (id>=100000) {
       $("credit").querySelector("span").replaceChildren("地图鸣谢 ",credit(campus,true));
-      document.title=school+" · 校园防线 2126";
     }
     if (campus !== "zhyz") {
       const load=document.querySelector("#cover .loadTop");

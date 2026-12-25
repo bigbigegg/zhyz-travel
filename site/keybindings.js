@@ -7,11 +7,11 @@
     }],
     ["战斗与校园防线 2126", {
       KeyQ:"切换道具", KeyJ:"使用武器", KeyB:"商店 / 道具瞄准", KeyF:"前线 / 自由飞行", KeyH:"回防", KeyG:"立即开波",
-      KeyK:"接管 / 离开固定机枪", KeyI:"显示 / 隐藏敌情预报", Tab:"查看房间战绩（按住）", KeyE:"正面护盾", KeyU:"升级工事", KeyY:"修复围挡 / 炮塔", KeyM:"移动工事", KeyX:"拆除工事", KeyT:"弹药箱补给 / 开启宝箱", KeyZ:"使用宝箱奖励",
+      KeyK:"接管 / 离开固定机枪", KeyI:"显示 / 隐藏敌情预报", Tab:"查看房间战绩（按住）", KeyE:"正面护盾", KeyU:"升级工事", KeyY:"修复围挡 / 炮塔", KeyO:"移动工事", KeyX:"拆除工事", KeyT:"弹药箱补给 / 开启宝箱", KeyZ:"使用宝箱奖励",
       Digit1:"主武器 · 连按轮换三把", Digit2:"副武器", Digit3:"近战武器", Digit4:"手雷 · 松开投掷"
     }],
     ["视角与工具", {
-      KeyL:"鼠标视角", KeyC:"第一 / 三人称", KeyV:"镜头前后", KeyR:"换弹 / 重来", KeyN:"昼夜", KeyP:"性能监视"
+      KeyM:"展开 / 收起大地图", KeyL:"鼠标视角", KeyC:"第一 / 三人称", KeyV:"镜头前后", KeyR:"换弹 / 重来", KeyN:"昼夜", KeyP:"性能监视"
     }]
   ];
   const actions = Object.assign({}, ...groups.map(([, items]) => items));
@@ -31,8 +31,17 @@
         if (saved.KeyE !== "KeyE") saved.KeyU = saved.KeyE;
         delete saved.KeyE;
       }
+      // Old profiles used M to move a tower. Preserve a custom move key and any explicit swap.
+      if (!saved.KeyO) {
+        if (saved.KeyM && saved.KeyM !== "KeyM") {
+          saved.KeyO = saved.KeyM;
+          delete saved.KeyM;
+        } else if (Object.values(saved).includes("KeyO")) {
+          delete saved.KeyM;
+        }
+      }
       const used = new Set(Object.values(saved));
-      for (const code of ["Tab","KeyG","KeyE","KeyU","KeyM","KeyX","KeyT","KeyZ","KeyI","KeyK","KeyY"]) if (!saved[code]) {
+      for (const code of ["Tab","KeyG","KeyE","KeyU","KeyM","KeyO","KeyX","KeyT","KeyZ","KeyI","KeyK","KeyY"]) if (!saved[code]) {
         saved[code] = [code, ...keys, ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(c=>"Key"+c)].find(k => !used.has(k));
         used.add(saved[code]);
       }
@@ -217,5 +226,14 @@
   }
   window.addEventListener("keydown", mapKey, true);
   window.addEventListener("keyup", mapKey, true);
+  // Handle the logical key after remapping, before gameplay listeners.
+  window.addEventListener("keydown", e => {
+    if (e.code !== "KeyM" || e.isComposing || e.altKey || e.metaKey || e.ctrlKey ||
+        !document.body.classList.contains("walking") ||
+        e.target?.closest?.("input,textarea,select,[contenteditable=true],dialog")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) window.__campusToggleMap?.();
+  }, true);
   window.addEventListener("blur", () => { held.clear(); ignored.clear(); });
 })();
