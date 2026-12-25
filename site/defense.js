@@ -36,8 +36,9 @@
     }
   }
   const names=["M134 加特林","M870","MGL 榴弹","战术刀","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊","RPK","QBZ-95","RPG 火箭筒"];
-  const store=window.__defenseStore,gates=["南门","东门","西门"];
-  const baseName=()=>config?.campus==="sysu"?"教学楼草坪":config?.campus==="zh2z"?"中心广场":"三拱内院";
+  const store=window.__defenseStore;
+  let gates;
+  const baseName=()=>window.defenseIntel.campusNames(config?.campus).base;
   let reserve=[],spent=0,loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0,lastPrimary=0;
   const initialLevels=names.map(()=>1);
   let levels={};
@@ -209,7 +210,7 @@
     return state.unlimited?Infinity:Math.max(0,state.income-spent);
   }
   function wallet(){
-    $("dfCash").textContent=state.unlimited?"∞":"军费 "+funds()+"　工事金 "+state.cash;
+    $("dfCash").textContent=state.unlimited?"∞":"军费 "+funds()+(config.escape?"":"　工事金 "+state.cash);
   }
   function receiveKit(kit){
     ({loadout,owned,ammo,reserve,spent}=kit);
@@ -349,7 +350,7 @@
   },true);
   let nextRift=0;
   function travel(front,rift=false){
-    if(station>=0)return;
+    if(config?.escape||station>=0)return;
     if(placing!=null)stopPlacing();
     if(performance.now()<travelAt)return notice("传送冷却中");
     if(rift&&state?.intel&&state.rifts?.length){
@@ -369,6 +370,35 @@
     bossBar.querySelector("b").textContent=hp+" / "+max;
     bossBar.querySelector("i").style.transform="scaleX("+hp/max+")";
     bossBar.querySelector("span").textContent=seconds?"轰击水晶 · "+seconds+" 秒":dist>20?gates[0]+" · "+dist+" m":"正在破墙";
+  }
+  function drawSurvival(s,previous){
+    const fight=s.phase==="fight",lost=s.phase==="lost";
+    const seconds=fight?Math.min(300,Math.max(0,Math.ceil(s.wait))):lost?0:300;
+    const time=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");
+    const down=s.eliminated.includes(self);
+    if(down&&!window.__campusDead){
+      release(true);shop.close();guard.clear();stopMotor(true);
+      window.__defenseDial?.hide();
+    }
+    window.__campusHealth?.syncEscape(down?0:s.vitals[self]);
+    hud.classList.toggle("downed",down);
+    hud.classList.toggle("urgent",fight&&seconds<=30);
+    $("dfLife").textContent=time;
+    $("dfScore").lastElementChild.style.width=seconds/3+"%";
+    const wave=fight||lost?s.wave:s.wave+1;
+    $("dfWave").textContent=`第 ${wave} 波 · ${s.alive} 人存活`;
+    $("dfDanger").textContent=!fight?"":down?"你已倒下 · 队友坚持到计时结束即可复活":
+      seconds<=30?"最后 "+seconds+" 秒 · 保持移动":"生化大逃亡 · 至少一人存活至倒计时结束";
+    if(fight){
+      if(previous!==s.phase)notice("警戒四周 · 感染者正在追踪你");
+      return;
+    }
+    prompt.firstChild.textContent=({ready:"生化大逃亡 · "+baseName(),countdown:"感染者即将出现",
+      break:"第 "+s.wave+" 波幸存 · 军费 +"+s.bonus[0],lost:"全队覆没"})[s.phase];
+    prompt.children[1].textContent=lost?`成功逃生 ${Math.max(0,s.wave-1)} 波 · 全队击败 ${s.kills} 只`:
+      s.phase==="ready"?`每波 5 分钟 · 出生点按 ${keyLabel("KeyB")} 买枪 · 弹药箱按 ${keyLabel("KeyT")} 补满`:
+      s.phase==="break"?`全员已归队 · ${s.wait} 秒后下一波 · 按 ${keyLabel("KeyB")} 补给`:
+      "至少一人坚持 5 分钟 · 下一波全员复活";
   }
   function draw(s){
     const previous=state?.phase,stateBeforeWave=state?.intel?.wave;
@@ -413,19 +443,24 @@
       }
     }
     const fight=s.phase==="fight",end=!playing();
-    $("dfLife").textContent="◆  水晶 "+s.hp+"%";
-    $("dfScore").lastElementChild.style.width=s.hp+"%";
     wallet();
-    $("dfWave").textContent=`第 ${s.intel?.wave||s.wave||1} 波 · ${s.theme||"无尽"}`;
-    $("dfDanger").textContent=fight?`剩余 ${s.remaining}${s.lane==null?"":"　·　"+(s.riftLead?"虚空先锋":gates[s.lane])+"距水晶 "+s.distance+" m"}`:"";
+    if(config.escape)drawSurvival(s,previous);
+    else{
+      $("dfLife").textContent="◆  水晶 "+s.hp+"%";
+      $("dfScore").lastElementChild.style.width=s.hp+"%";
+      $("dfWave").textContent=`第 ${s.intel?.wave||s.wave||1} 波 · ${s.theme||"无尽"}`;
+      $("dfDanger").textContent=fight?`剩余 ${s.remaining}${s.lane==null?"":"　·　"+(s.riftLead?"虚空先锋":gates[s.lane])+"距水晶 "+s.distance+" m"}`:"";
+    }
     prompt.hidden=fight||placing!=null;
     aim.hidden=end||station<0&&guns[self]===3&&placing==null;
     aim.style.top=placing!=null&&!first?"51.5%":"";
     $("dfBuild").disabled=end;
     if(!fight){
-      prompt.firstChild.textContent=({ready:baseName()+" · 备战",countdown:"入侵信号锁定",break:(s.wave%config.bossInterval===0?"击退巢母":"守住了")+" · 军费 +"+s.bonus[0]+" · 工事金 +"+s.bonus[1],lost:"防线失守"})[s.phase];
-      prompt.children[1].textContent=end?`守住 ${s.wave-1} 波 · 全队击败 ${s.kills} 只`:s.phase==="ready"?
-        (station>=0?"无限弹药 · 一发穿透 3 只":"击杀全队分红 · 水晶旁按 "+keyLabel("KeyB")+" 买枪 · 弹药箱按 "+keyLabel("KeyT")+" 补满"):s.phase==="countdown"?s.rifts?.length?"三路夹击 · 虚空之门即将开启":gates.join("、")+" · 准备迎击":`${s.wait} 秒后下一波 · ${keyLabel("KeyH")} 回基地 · ${keyLabel("KeyB")} 补弹升级`;
+      if(!config.escape){
+        prompt.firstChild.textContent=({ready:baseName()+" · 备战",countdown:"入侵信号锁定",break:(s.wave%config.bossInterval===0?"击退巢母":"守住了")+" · 军费 +"+s.bonus[0]+" · 工事金 +"+s.bonus[1],lost:"防线失守"})[s.phase];
+        prompt.children[1].textContent=end?`守住 ${s.wave-1} 波 · 全队击败 ${s.kills} 只`:s.phase==="ready"?
+          (station>=0?"无限弹药 · 一发穿透 3 只":"击杀全队分红 · 水晶旁按 "+keyLabel("KeyB")+" 买枪 · 弹药箱按 "+keyLabel("KeyT")+" 补满"):s.phase==="countdown"?s.rifts?.length?"三路夹击 · 虚空之门即将开启":gates.join("、")+" · 准备迎击":`${s.wait} 秒后下一波 · ${keyLabel("KeyH")} 回基地 · ${keyLabel("KeyB")} 补弹升级`;
+      }
       $("dfPlay").querySelector("kbd").hidden=end;
       $("dfPlay").querySelector("b").textContent=end?"再来一局":s.phase==="ready"?"开始倒计时":"立即开波";
       if(end){
@@ -433,7 +468,7 @@
         release(true);shop.close();
         if(previous!==s.phase)window.__campusDesktop?.release();
       }
-    }else if(previous!==s.phase)notice(s.wave%config.bossInterval===0?"巢母来袭 · 守住"+baseName():s.rifts?.length?"虚空之门已开启 · 留意紫色标记":"三路来袭 · 前线直达最紧急一路");
+    }else if(!config.escape&&previous!==s.phase)notice(s.wave%config.bossInterval===0?"巢母来袭 · 守住"+baseName():s.rifts?.length?"虚空之门已开启 · 留意紫色标记":"三路来袭 · 前线直达最紧急一路");
     renderShop();
   }
   hud.addEventListener("click",e=>e.target.closest("button")?.blur());
@@ -445,7 +480,7 @@
   }
   function resupplyHint(){
     if(nearDepot(world()?.getPlayer()?.position))return keyLabel("KeyT")+" 补齐弹药";
-    return shopDistance()===0?keyLabel("KeyB")+" 免费补给":keyLabel("KeyH")+" 回基地补给";
+    return shopDistance()===0?keyLabel("KeyB")+" 免费补给":config.escape?"返回出生点补给":keyLabel("KeyH")+" 回基地补给";
   }
   function choose(slot){
     if(station>=0||!playing()||blocked()||slot<0||slot>=loadout.length)return;
@@ -635,6 +670,7 @@
     if(blocked()||!["Digit1","Digit2","Digit3","Digit4","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ","KeyE","KeyI","KeyK"].includes(e.code))return;
     e.stopImmediatePropagation();e.preventDefault();
     if(e.repeat)return;
+    if(config?.escape&&["KeyI","KeyK","KeyF","KeyH"].includes(e.code))return;
     if(e.code==="KeyI")return window.defenseIntel.toggle();
     if(e.code==="KeyE")return toggleGuard();
     if(e.code==="KeyK")return requestStation();
@@ -693,6 +729,8 @@
       if(!active||document.hidden||document.querySelector("dialog[open],#liveCard:not([hidden]),#tourBox.map-expanded"))return closeBoard();
       send("df_scores");
     };
+    board.querySelector("small").textContent=(config?.escape?"生化大逃亡":"校园防线 2126")+"　/　本局战绩";
+    board.querySelector("footer").firstChild.textContent=(config?.escape?"坚持到下一波，全员复活":"击杀含本人建造的炮塔")+"　·　松开 ";
     board.querySelector("strong").textContent=$("dfRoomName").textContent+"　"+$("dfRoom").textContent;
     board.querySelector("kbd").textContent=window.__keyLabel("Tab");
     board.hidden=false;poll=setInterval(request,850);request();
@@ -707,7 +745,7 @@
       const row=body.insertRow();
       if(id===self)row.className="mine";
       row.insertCell().textContent=name+(id===self?"  ·  我":"")+(id===host?"  ·  房主":"");
-      for(const v of [hp||"复活中",kills,deaths])row.insertCell().textContent=v;
+      for(const v of [hp||(config?.escape?"已倒下":"复活中"),kills,deaths])row.insertCell().textContent=v;
     }
   }
   window.addEventListener("keyup",e=>{if(e.code==="Tab")closeBoard()},true);
@@ -748,7 +786,10 @@
       }
       if(target!==self||window.__campusDead)continue;
       let damage=0;
-      if(!warning){
+      if(!warning&&config.escape){
+        // Server owns survival health. Only display the attack here.
+        damage=value;
+      }else if(!warning){
         // Check the actual mesh at chest height for pillars and raised walkways
         // missing from the outdoor navigation grid. Only the victim casts a ray.
         const origin=[pos[0],pos[1]+1,pos[2]];
@@ -797,7 +838,7 @@
     if(!playing()||blocked()||placing!=null){
       window.__defenseInteract?.clear();
       if(holding||pinAt!=null||window.__defenseADS.active)release(true);
-    }else if(station<0)window.__defenseInteract?.frame(now,w,pos,state,config,actions);
+    }else if(!config.escape&&station<0)window.__defenseInteract?.frame(now,w,pos,state,config,actions);
     else window.__defenseInteract?.clear();
     decals?.frame(now);
     if(stowAt&&now>=stowAt){
@@ -834,6 +875,8 @@
     clearTimeout(hitTimer);hitTimer=setTimeout(()=>{$("dfHit").textContent="";aim.classList.remove("hit")},220);
   }
   function leave(){
+    if(config?.escape)window.__campusHealth?.reset();
+    hud.classList.remove("escape","downed","urgent");
     setStation(-1);
     clearVitals();resetBoard();
     stopMotor(true);motors.clear();inFlight.length=0;release(true);active=false;cancelAnimationFrame(raf);
@@ -965,9 +1008,9 @@
       const legend=document.querySelector("#mapLegend .mob-key");
       if(legend)legend.lastChild.textContent="敌人";
       config=a;guns=c;levels=d||{};receiveKit(f);
-      if(config.campus==="sysu")gates.splice(0,3,"逸仙大道","海琴楼","槿园");
-      if(config.campus==="zh2z")gates.splice(0,3,"北校门","教学区","田径场");
-      draw(b);paintGun();window.defenseTutorial.join();
+      hud.classList.toggle("escape",!!config.escape);
+      gates=window.defenseIntel.campusNames(config.campus).gates;
+      draw(b);paintGun();window.defenseTutorial.join(config.escape);
       const home=config.roads[0].at(-1),entry=config.roads[0].at(-2);
       const yaw=Math.atan2(entry[0]-home[0],entry[2]-home[2]);
       pending=config.spawn||(b.phase==="ready"?[[home[0]-3.22,home[1],home[2]-5.65],yaw+(innerWidth < innerHeight ? .19 : .04)]:
@@ -1126,6 +1169,7 @@
   };
   window.__defense={
     level,
+    get escape(){return !!config?.escape},
     get sight(){return sight()},
     get rush(){return state?.wave===1&&state.phase==="fight"},
     get mounted(){return station>=0},

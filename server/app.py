@@ -816,6 +816,7 @@ class Room:
         self.visibility = "public"
         self.theme = "classic"
         self.campus = "zhyz"
+        self.escape = False
         self.owner_guest = ""
         self.owner_deadline: float | None = None
         self.kicked_until: dict[str, float] = {}
@@ -896,6 +897,7 @@ class JiangshiMode(GameMode):
 
 
 class DefenseMode(defense.Defense, GameMode):
+    nav = _NAV_GRID
     walkable = staticmethod(_nav_walkable)
 
     async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
@@ -3016,7 +3018,8 @@ class CampusHub:
         while True:
             await asyncio.sleep(0.1)
             now = time.monotonic()
-            dt = max(0.02, min(0.5, now - last))
+            elapsed = now - last
+            dt = max(0.02, min(0.5, elapsed))
             last = now
             try:
                 packets: list[tuple[bytes, list[web.WebSocketResponse]]] = []
@@ -3031,7 +3034,9 @@ class CampusHub:
                         mode = self._mode_of_room(room)
                         if mode.id == "free" or room.empty_since is not None:
                             continue
-                        packet = await mode.tick(self, room, now, dt)
+                        # Survival rounds count wall time. AI caps its movement step separately.
+                        step = elapsed if room.mode_state.get("escape") else dt
+                        packet = await mode.tick(self, room, now, step)
                         if packet:
                             targets = [p.ws for p in self._joined_players(self, room.id) if not p.ws.closed]
                             if targets:
@@ -3795,7 +3800,7 @@ class CampusHub:
                 log("live join id=%s name=%s room=%s(%s)", player.id, player.name, room_id, mode.id)
                 # 统一 WS 下同一条连接可能多次 join/leave，每次 join 都回传 self。
                 await self._send_text(player.ws, compact_json(["self", player.id]))
-                info = ["room_info", room.id, mode.id, mode.name, room.max_players]
+                info = ["room_info", room.id, mode.id, "生化大逃亡" if room.escape else mode.name, room.max_players]
                 if mode.id == DefenseMode.id:
                     self._update_owner(room, self._room_players(room.id))
                     info.extend([room.name, room.visibility, room.owner_id])
@@ -4151,6 +4156,8 @@ class CampusHub:
                 return
             hpval = max(0, min(100, hpval))
             async with self.lock:
+                if self._room_of(player).mode_state.get("escape"):
+                    return  # Timed survival has server-authoritative damage and respawns.
                 if player.hp > 0 and not hpval and self._room_of(player).mode_id == DefenseMode.id:
                     player.mode_stats["deaths"] = player.mode_stats.get("deaths", 0) + 1
                 player.hp = hpval
@@ -5147,11 +5154,14 @@ class CampusHub:
             if len(data) >= 5 and data[4] not in ("classic", "dusk"):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_theme"]))
                 return True
-            if len(data) == 6 and (data[5] not in ("zhyz", "zh2z", "sysu") or
+            if len(data) >= 6 and (not isinstance(data[5], str) or data[5] not in defense.FIELDS or
                                    (data[5] != "zhyz" and data[4] != "classic")):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_campus"]))
                 return True
-            if len(data) > 6 or (len(data) >= 4 and type(data[3]) is not bool):
+            if len(data) > 7 or (len(data) == 7 and data[6] != "escape"):
+                await self._send_text(player.ws, compact_json(["room_error", "invalid_mode"]))
+                return True
+            if len(data) >= 4 and type(data[3]) is not bool:
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_visibility"]))
                 return True
             name = data[1].strip() if isinstance(data[1], str) else None
@@ -5167,11 +5177,13 @@ class CampusHub:
             rid = 100000 + secrets.randbelow(900000)
             while rid in self.rooms:
                 rid = 100000 + secrets.randbelow(900000)
-            room = Room(rid, name or f"校园防线 2126 {rid}", DefenseMode.id, system=False,
+            title = "生化大逃亡" if len(data) == 7 else "校园防线 2126"
+            room = Room(rid, name or f"{title} {rid}", DefenseMode.id, system=False,
                         owner_id=player.id, owner_name=player.name)
             room.owner_guest = player.guest
             room.owner_deadline = now + DEFENSE_SEAT_S
-            if len(data) == 6:
+            room.escape = len(data) == 7
+            if len(data) >= 6:
                 room.campus = data[5]
             if len(data) >= 5:
                 room.theme = data[4]
@@ -5202,10 +5214,12 @@ class CampusHub:
                 # The returning host may still need time to download the world.
                 room.owner_id = player.id
                 room.owner_deadline = room.reservations[player.ws]
-        if room.theme == "dusk" or room.campus != "zhyz":
+        if room.escape or room.theme == "dusk" or room.campus != "zhyz":
             event.append(room.theme)
-        if room.campus != "zhyz":
+        if room.escape or room.campus != "zhyz":
             event.append(room.campus)
+        if room.escape:
+            event.append("escape")
         await self._send_text(player.ws, compact_json(event))
         return True
 
@@ -5215,14 +5229,14 @@ class CampusHub:
             "id": room.id,
             "name": room.name,
             "modeId": mode.id,
-            "modeName": mode.name,
+            "modeName": "生化大逃亡" if room.escape else mode.name,
             # 在线数量 = 玩家 + 存活 NPC（不含僵尸）
             "online": len(self._joined_players(self, room.id)) + sum(1 for n in room.npcs if not n.get("dead")),
             "max": room.max_players,
             "loading": len(room.reservations),
             "system": room.system,
             "visibility": room.visibility,
-            "theme": room.theme, "campus": room.campus,
+            "theme": room.theme, "campus": room.campus, "escape": room.escape,
             "owner": room.owner_name,
             "ownerId": room.owner_id,
             "isOwner": bool(guest and guest == room.owner_guest),
@@ -5346,7 +5360,7 @@ def game_assets():
     # Count published file sizes, including the already compressed campus,
     # excluding historical recordings, admin, support and runtime API data.
     entry = (SITE_DIR / "index.html").read_text(encoding="utf-8")
-    shared = {"index.html", "maps/zhuhai-front-v1.webp", "mob-marker.svg"}
+    shared = {"index.html", "maps/awakening-v2.webp", "mob-marker.svg"}
     shared.update(re.findall(r'"/?([a-z0-9-]+\.js)"', entry))
     shared.discard("deploy-config.js")  # Runtime configuration, not a static asset.
     models = {"large/" + name for name in re.findall(r'/local-assets/([a-z0-9-]+\.glb)', entry)}
@@ -5354,21 +5368,24 @@ def game_assets():
     bell = (SITE_DIR / "school-bell.js").read_text(encoding="utf-8")
     shared.update(re.findall(r'/(audio/[a-z0-9-]+\.m4a)', bell))
     shared.update(re.findall(r'/(audio/[a-z0-9-]+\.wav)', entry))
-    zh2z = (SITE_DIR / "maps/zh2z.js").read_bytes()
-    sysu = (SITE_DIR / "maps/sysu.js").read_bytes()
     bundle = defense_bundle()
     extra = set(re.findall(r'/(audio/[a-z0-9-]+\.(?:wav|m4a))', bundle.decode("utf-8")))
-    # The Zhuhai campus radio is fetched only for SYSU rooms. Keep modelBytes
-    # separate because the progress meter tracks the model request on its own.
-    sysu_audio = {name for name in extra if name.startswith("audio/zhuhai-")}
-    extra.difference_update(sysu_audio)
-    extra.update({"defense-portraits.webp", "maps/lineup-2126.webp"})
-    sysu_model_bytes = 10967756
-    sysu_bytes = len(sysu) + sysu_model_bytes + sum((SITE_DIR / name).stat().st_size for name in sysu_audio)
+    extra.add("defense-portraits.webp")
+    maps = {}
+    for campus, meta in defense.CAMPUSES.items():
+        extra.add(meta["preview"].lstrip("/"))
+        if campus == "zhyz":
+            continue  # Default world is already counted in the shared models.
+        module = (SITE_DIR / "maps" / f"{campus}.js").read_bytes()
+        audio = {path for path in extra if path.startswith("audio/" + meta.get("radio", campus) + "-")}
+        extra.difference_update(audio)
+        size = len(module) + sum((SITE_DIR / path).stat().st_size for path in audio)
+        maps[campus] = {"bytes": size, "digest": hashlib.sha256(module).hexdigest()[:16]}
+        if "modelBytes" in meta:
+            maps[campus]["modelBytes"] = meta["modelBytes"]
+            maps[campus]["bytes"] += meta["modelBytes"]
     return {
-        "maps": {"sysu": {"bytes": sysu_bytes, "modelBytes": sysu_model_bytes,
-                          "digest": hashlib.sha256(sysu).hexdigest()[:16]},
-                 "zh2z": {"bytes": len(zh2z), "digest": hashlib.sha256(zh2z).hexdigest()[:16]}},
+        "maps": maps,
         "base": sum((SITE_DIR / name).stat().st_size for name in shared),
         "models": {Path(name).stem.split("-")[0]: (SITE_DIR / name).stat().st_size for name in models},
         "extra": len(bundle) + sum((SITE_DIR / name).stat().st_size for name in extra),
@@ -5389,7 +5406,7 @@ async def defense_script(request: web.Request) -> web.Response:
 async def deploy_config(_: web.Request) -> web.Response:
     """运行期本地配置（OSS 签名地址等），不进 Git 仓库。"""
     payload = {"ossUrls": PUBLIC_ASSET_URLS, "version": _game_version(), "env": _server_env(),
-               "assets": game_assets()}
+               "assets": game_assets(), "campuses": defense.CAMPUSES}
     return web.Response(
         text="window.__DEPLOY_CONFIG__=" + json.dumps(payload, ensure_ascii=False) + ";",
         content_type="application/javascript",

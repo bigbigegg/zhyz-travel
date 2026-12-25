@@ -28,7 +28,9 @@ architecture(stub,world)
 garden(stub,world,stub)
 const data=JSON.stringify({boundary:map.boundary,obstacles},(_,v)=>typeof v==='number'?+v.toFixed(3):v)
 writeFileSync('zh2z/collision.json',data+'\n')
-for(const id of ['zh2z','sysu']){
+const campuses=JSON.parse(readFileSync('catalog.json','utf8'))
+for(const id of Object.keys(campuses)){
+if(id==='zhyz')continue
 const {outputFiles}=await build({write:false,absWorkingDir:process.cwd(),entryPoints:[id+'/entry.js'],bundle:true,format:'esm',minify:true,
   banner:{js:'/*! '+readFileSync('node_modules/three/LICENSE','utf8')+'*/'},
   outfile:'../site/maps/'+id+'.js'})

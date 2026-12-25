@@ -134,6 +134,7 @@
     return net;
   }
   function sendHp(force) {
+    if (window.__defense?.escape) return;
     try {
       const n = getNet();
       if (!n) return;
@@ -306,6 +307,7 @@
   }
 
   function damage(amount, source, attackerName) {
+    if (window.__defense?.escape) return 0;
     ensureDom();
     if (dead) return 0;
     if (isTeammate(attackerName)) return 0;
@@ -362,6 +364,8 @@
     } catch (e) {}
     try { window.__campusRequestRender && window.__campusRequestRender(); } catch (e) {}
     window.setTimeout(() => { try { window.__campusRequestRender && window.__campusRequestRender(); } catch (e) {} }, 80);
+    // Escape rooms use the server's roster and the wave timer for respawns.
+    if (window.__defense?.escape) return;
     if (deadEl) deadEl.classList.add("show");
     startDeathCountdown();
     window.clearTimeout(respawnTimer);
@@ -397,7 +401,23 @@
     sendHp(true);
   }
 
+  function syncEscape(value) {
+    if (!window.__defense?.escape || !Number.isFinite(value)) return;
+    const next = Math.min(MAX_HP, Math.max(0, value));
+    if (next === hp) return;
+    ensureDom();
+    if (dead && next > 0) reset();
+    if (next < hp) {
+      showFloat("-" + Math.round(hp - next), false);
+      shake();
+    }
+    hp = next;
+    updateUI();
+    if (hp === 0 && !dead) enterDeath();
+  }
+
   function reset() {
+    deathPos = null;
     window.clearTimeout(respawnTimer);
     window.clearInterval(countTimer);
     hp = MAX_HP;
@@ -463,7 +483,7 @@
 
   // 自然回血 / 基地快速回血（基地内 20 HP/s，每 0.5s +10；平时 4 HP/s，每 0.5s +2）
   window.setInterval(() => {
-    if (dead) return;
+    if (dead || window.__defense?.escape) return;
     if (hp >= MAX_HP) return;
     if (inTeamBase()) {
       hp = Math.min(MAX_HP, hp + 10);
@@ -504,6 +524,7 @@
     MAX_HP,
     damage,
     reset,
+    syncEscape,
     get: () => hp,
     isDead: () => dead,
   };

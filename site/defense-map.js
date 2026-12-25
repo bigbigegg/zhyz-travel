@@ -236,6 +236,19 @@
   // footprints and coordinate transform as the navigator. Cache the relief
   // separately from contacts, the camera cone and the moving route lights.
   let mini;
+  function spawnMarks(g,x,y,config,small){
+    const home=config.roads[0].at(-1),depot=config.depot;
+    const cx=x(home[0]),cy=y(-home[2]),dx=x(depot[0]),dy=y(-depot[2]);
+    const side=cx>W/2?-1:1;
+    const markers=[[cx,cy,"出生点 · 商店",-31,"#79fff0"],[dx,dy,"弹药箱",24,"#a6ff93"]];
+    for(const [a,b,label,offset,color] of markers){
+      const u=cx+side*56,v=cy+offset,w=label.length>4?77:53;
+      path(g,[[a,b],[u-side*(w/2),v]]);line(g,ink,2.5);line(g,color,1.1);
+      plate(g,u,v,w,18,4);fill(g,ink);line(g,color,.85);
+      type(g,label,u,v+.5,small?11.5:10.5,color);
+      dot(g,a,b,3.3,color,ink,1.3);
+    }
+  }
   function chart(ctx,x,y,boundary,native,config,s){
     const layer=document.createElement("canvas");
     layer.width=ctx.canvas.width;layer.height=ctx.canvas.height;
@@ -287,6 +300,11 @@
     }
     const streams=[],segments=new Map();
     const projectRoad=road=>road.map(p=>[x(p[0]),y(-p[2])]);
+    if(config.escape){
+      spawnMarks(g,x,y,config,true);
+      type(g,"↑ N",213,18,11,pale);
+      return {layer,streams,roads:config.roads,key:""};
+    }
     const crystalAt=projectRoad(config.roads[0]).at(-1);
     for(const id of s.routes){
       const road=projectRoad(config.roads[id]);
@@ -377,7 +395,7 @@
     plate(g,a,b,3,4,1);fill(g,ink);
   }
   window.drawDefenseMini=function(g,x,y,boundary,native,player,yaw,config,s){
-    if(!s.routes?.length)return false;
+    if(!config.escape&&!s.routes?.length)return false;
     syncLegend(config);
     if(!mini||mini.key!==s.routes.join()||mini.roads!==config.roads||mini.layer.width!==g.canvas.width)
       mini=chart(g,x,y,boundary,native,config,s);
@@ -393,7 +411,7 @@
       }
     }
     const forecast=s.intel?.lanes;
-    for(let i=0;i<3;i++){
+    if(!config.escape)for(let i=0;i<3;i++){
       const extra=s.rifts?.reduce((n,[id,count])=>n+(id%3===i?count:0),0)||0;
       const count=forecast?forecast[i]+forecast[i+3]-extra:s.routes.filter(id=>id%3===i).length;
       type(g,count+(forecast?" 只":" 路"),206,134+23*i,12.4,pale);
@@ -429,6 +447,13 @@
 
   window.drawDefenseMap=function(ctx,players,x,y,config,state){
     if(!config?.roads?.length)return;
+    if(config.escape){
+      ctx.save();
+      spawnMarks(ctx,x,y,config,false);
+      for(const [,p] of state?.crates||[])crateMark(ctx,x(p[0]),y(-p[2]));
+      ctx.restore();
+      return;
+    }
     syncLegend(config);
     const small=!document.getElementById("tourBox")?.classList.contains("map-expanded");
     const active=state?.routes||[0,1,2],next=state?.nextRoutes||[];

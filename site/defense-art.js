@@ -1334,56 +1334,6 @@ window.createDefenseArt = function (kit, config) {
     [gunmetal,.73],[phosphate,.73],[navy,.73],[black,.32]]);
   const luminous=new Set([aqua,red,grade[2],grade[3],...colors,...accents,...rifleLight]);
   const polar=(a,r,y)=>[Math.cos(a)*r,y,Math.sin(a)*r];
-  place(model("altar",(part,box,oval,face,ring)=>{
-    part(0,.095,0,3.89,.18,3.89,0x21315f,32,.95);
-    part(0,.235,0,3.71,.11,3.71,gilt,32,.96);
-    part(0,.39,0,3.52,.25,3.52,0x216284,32,.91);
-    part(0,.54,0,3.31,.085,3.31,pearl,32);
-    part(0,.605,0,2.94,.06,2.94,jade,32);
-    part(0,.65,0,1.72,.053,1.72,aqua,32);
-    ring(.31,1.754,.042,aqua);
-    for(let i=0;i<16;i++){
-      const a=i*Math.PI/8;
-      const center=polar(a,.94,.67),tip=polar(a,1.71,i%2?1.28:1.05);
-      const ridge=polar(a,1.31,i%2?.99:.85);
-      for(const sign of [-1,1]){
-        const edge=polar(a+sign*.18,1.39,.74);
-        face(center,edge,ridge,[jade,0x39cada,white]);
-        face(ridge,edge,tip,[white,0x43ddde,pearl]);
-        face(edge,tip,polar(a+sign*.19,1.44,.69),[gold,pearl,gold]);
-      }
-      oval(...polar(a,1.705,.395),.049,.08,.049,gilt,0,6);
-    }
-  }),home);
-  const crystal=place(model("prism",(part,box,oval,face)=>{
-    const top=[0,1.48,0],bottom=[0,-1.42,0];
-    const facets=[0x1979ec,0x39edfa,0x4670ef,0x19bded,0x8bfff9,0x2ca8fd,0x47ffed,0x6c98ff];
-    for(let i=0;i<8;i++){
-      const a=i*Math.PI/4, b=a+Math.PI/4;
-      const A=polar(a,.82,.44), B=polar(b,.82,.44), C=polar(a+.39,.72,-.34);
-      const D=polar(b+.39,.72,-.34), E=polar(a+.39,.45,1);
-      const f=facets[i],g=facets[(i+3)%8];
-      face(A,B,E,[f,aqua,0xeaffff]);
-      face(A,E,polar(a-.39,.45,1),[g,aqua,white]);
-      face(E,polar(b+.39,.45,1),top,[0x8df5ff,0x54ccfc,0xffffff]);
-      face(A,B,C,[0xcfffff,f,g]);face(C,B,D,[f,g,0x1855c9]);
-      face(C,D,bottom,[g,0x3453c4,0xb1a7ff]);
-      face(A,polar(a+.042,.82,.44),C,0xbdffff);
-      face(C,polar(a+.432,.72,-.34),bottom,0x89ecff);
-    }
-  }),home);
-  const halo=place(model("halo",(part,box,oval,face,ring)=>{
-    ring(0,1.23,.04,gilt,.44);
-    ring(-.09,1.22,.014,pearl,.44);
-    ring(0,1.03,.029,aqua,-.35);
-    for(let i=0;i<8;i++){
-      const a=i*Math.PI/4;
-      const [x,y,z]=polar(a,1.23,Math.sin(a)*.44);
-      const h=i%2?.13:.27;
-      part(x,y+h/2,z,h,h,h,pearl,5,0);
-      part(x,y-h/2,z,.01,h,.01,gold,5,h*100);
-    }
-  }),home);
   // One tiny shared glow texture for the halo and glints. No post-processing pass.
   const canvas=document.createElement("canvas");
   canvas.width=canvas.height=96;
@@ -1393,17 +1343,83 @@ window.createDefenseArt = function (kit, config) {
   const glowTex=new kit.CanvasTex(canvas);
   const glowMat=new kit.SpriteMat({map:glowTex,transparent:true,blending:2,depthWrite:false,color:0x53f9ff,opacity:.55});
   const blastMat=glowMat.clone();blastMat.color.setHex(0xff8d33);blastMat.opacity=.95;
-  const glow=place(new kit.Sprite(glowMat),home);
-  glow.scale.set(4.4,4.4,1);
-  const glints=place(model("glints",(part,box,oval,face)=>{
-    for(let i=0;i<20;i++){
-      const [x,y,z]=polar(i*2.4,1.1+i%5*.14,i*.158-1.56),r=.045+i%4*.016;
-      for(const dx of [-1,1])for(const dy of [-1,1]){
-        const tip=[x,y+r*dy*1.55,z],inner=[x+dx*r*.22,y+dy*r*.22,z];
-        face(tip,inner,[x,y,z],white);face([x+dx*r,y,z],inner,[x,y,z],pearl);
+  let crystal,halo,glow,glints;
+  if(config.escape){
+    // One static, ground-level supply beacon. Keep the spawn point walkable.
+    place(model("supply-zone",(_part,box,_oval,face)=>{
+      const r=Math.min(config.shopRadius,4);
+      for(let i=0;i<80;i++){
+        if(i%5===4)continue;
+        const a=i*Math.PI/40,b=(i+1)*Math.PI/40;
+        const u=polar(a,r,.063),v=polar(b,r,.063),w=polar(a,r-.11,.063),t=polar(b,r-.11,.063);
+        face(u,w,v,aqua);face(w,t,v,aqua);
       }
-    }
-  }),home);
+      box(0,.052,0,1.72,.04,.43,aqua);
+      box(0,.052,0,.43,.038,1.72,aqua);
+    }),home);
+  }else{
+    place(model("altar",(part,box,oval,face,ring)=>{
+      part(0,.095,0,3.89,.18,3.89,0x21315f,32,.95);
+      part(0,.235,0,3.71,.11,3.71,gilt,32,.96);
+      part(0,.39,0,3.52,.25,3.52,0x216284,32,.91);
+      part(0,.54,0,3.31,.085,3.31,pearl,32);
+      part(0,.605,0,2.94,.06,2.94,jade,32);
+      part(0,.65,0,1.72,.053,1.72,aqua,32);
+      ring(.31,1.754,.042,aqua);
+      for(let i=0;i<16;i++){
+        const a=i*Math.PI/8;
+        const center=polar(a,.94,.67),tip=polar(a,1.71,i%2?1.28:1.05);
+        const ridge=polar(a,1.31,i%2?.99:.85);
+        for(const sign of [-1,1]){
+          const edge=polar(a+sign*.18,1.39,.74);
+          face(center,edge,ridge,[jade,0x39cada,white]);
+          face(ridge,edge,tip,[white,0x43ddde,pearl]);
+          face(edge,tip,polar(a+sign*.19,1.44,.69),[gold,pearl,gold]);
+        }
+        oval(...polar(a,1.705,.395),.049,.08,.049,gilt,0,6);
+      }
+    }),home);
+    crystal=place(model("prism",(part,box,oval,face)=>{
+      const top=[0,1.48,0],bottom=[0,-1.42,0];
+      const facets=[0x1979ec,0x39edfa,0x4670ef,0x19bded,0x8bfff9,0x2ca8fd,0x47ffed,0x6c98ff];
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4, b=a+Math.PI/4;
+        const A=polar(a,.82,.44), B=polar(b,.82,.44), C=polar(a+.39,.72,-.34);
+        const D=polar(b+.39,.72,-.34), E=polar(a+.39,.45,1);
+        const f=facets[i],g=facets[(i+3)%8];
+        face(A,B,E,[f,aqua,0xeaffff]);
+        face(A,E,polar(a-.39,.45,1),[g,aqua,white]);
+        face(E,polar(b+.39,.45,1),top,[0x8df5ff,0x54ccfc,0xffffff]);
+        face(A,B,C,[0xcfffff,f,g]);face(C,B,D,[f,g,0x1855c9]);
+        face(C,D,bottom,[g,0x3453c4,0xb1a7ff]);
+        face(A,polar(a+.042,.82,.44),C,0xbdffff);
+        face(C,polar(a+.432,.72,-.34),bottom,0x89ecff);
+      }
+    }),home);
+    halo=place(model("halo",(part,box,oval,face,ring)=>{
+      ring(0,1.23,.04,gilt,.44);
+      ring(-.09,1.22,.014,pearl,.44);
+      ring(0,1.03,.029,aqua,-.35);
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4;
+        const [x,y,z]=polar(a,1.23,Math.sin(a)*.44);
+        const h=i%2?.13:.27;
+        part(x,y+h/2,z,h,h,h,pearl,5,0);
+        part(x,y-h/2,z,.01,h,.01,gold,5,h*100);
+      }
+    }),home);
+    glow=place(new kit.Sprite(glowMat),home);
+    glow.scale.set(4.4,4.4,1);
+    glints=place(model("glints",(part,box,oval,face)=>{
+      for(let i=0;i<20;i++){
+        const [x,y,z]=polar(i*2.4,1.1+i%5*.14,i*.158-1.56),r=.045+i%4*.016;
+        for(const dx of [-1,1])for(const dy of [-1,1]){
+          const tip=[x,y+r*dy*1.55,z],inner=[x+dx*r*.22,y+dy*r*.22,z];
+          face(tip,inner,[x,y,z],white);face([x+dx*r,y,z],inner,[x,y,z],pearl);
+        }
+      }
+    }),home);
+  }
   // Only the targeted tower gets an extra mesh. Its parent supplies the tower's
   // scale, height and distance culling. A shared sight ring survives upgrades.
   const marker=model("selection",(_p,_b,_o,face)=>{
@@ -2374,16 +2390,19 @@ window.createDefenseArt = function (kit, config) {
     const near=Math.hypot(home[0]-player[0],home[2]-player[2])<88;
     // Hide the floating parts when the camera passes through the crystal.
     arch.frame(now,near);
-    const eye=near&&window.__campusWorld.aimRay(innerWidth/2,innerHeight/2)?.origin;
-    const visible=near && hp>0 && (!eye||Math.hypot(eye[0]-home[0],eye[2]-home[2])>1.83);
-    crystal.visible=glints.visible=glow.visible=halo.visible=visible;
-    glowMat.color.setHex(hp<35?0xff6677:0x53f9ff);
-    if(visible){
-      crystal.rotation.y=now*.00069;
-      halo.rotation.y=-now*.00094;
-      glints.rotation.y=now*.0004;
-      glints.position.y=home[1]+2.52+Math.sin(now*.0026)*.24;
-      glow.position.y=halo.position.y=crystal.position.y=home[1]+2.62+Math.sin(now*.002)*.13;
+    let visible=false;
+    if(!config.escape){
+      const eye=near&&window.__campusWorld.aimRay(innerWidth/2,innerHeight/2)?.origin;
+      visible=near && hp>0 && (!eye||Math.hypot(eye[0]-home[0],eye[2]-home[2])>1.83);
+      crystal.visible=glints.visible=glow.visible=halo.visible=visible;
+      glowMat.color.setHex(hp<35?0xff6677:0x53f9ff);
+      if(visible){
+        crystal.rotation.y=now*.00069;
+        halo.rotation.y=-now*.00094;
+        glints.rotation.y=now*.0004;
+        glints.position.y=home[1]+2.52+Math.sin(now*.0026)*.24;
+        glow.position.y=halo.position.y=crystal.position.y=home[1]+2.62+Math.sin(now*.002)*.13;
+      }
     }
     let beacon=false;
     for(const {root,mark,start,pos} of crates.values()){

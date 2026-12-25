@@ -1,4 +1,8 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="car-model" content="/local-assets/car-benchi.glb?v=5f2379c1"><title>和平三角洲-珠海校园</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2300685e%22%2F%3E%3Cpath%20fill%3D%22%23fff7dd%22%20d%3D%22M16%2028h32v26H16zM11%2024h42L32%209z%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2240%22%20r%3D%2210%22%20fill%3D%22%2300685e%22%2F%3E%3Cpath%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%20d%3D%22M32%2034v6l6%202%22%2F%3E%3C%2Fsvg%3E"><style>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="car-model" content="/local-assets/car-benchi.glb?v=5f2379c1"><title>觉醒吧，我的重炮</title>
+<meta name="description" content="觉醒吧，我的重炮是一款浏览器 3D 联机校园游戏。在珠海一中自由漫游、挥剑对抗僵尸，或与好友组队选择七张校园地图，在校园防线 2126 守卫水晶，在生化大逃亡撑过每波五分钟的追击。">
+<meta property="og:title" content="觉醒吧，我的重炮">
+<meta property="og:description" content="和好友一起探索 3D 校园，组队守卫水晶，或在生化大逃亡中撑过每波五分钟的追击。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2300685e%22%2F%3E%3Cpath%20fill%3D%22%23fff7dd%22%20d%3D%22M16%2028h32v26H16zM11%2024h42L32%209z%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2240%22%20r%3D%2210%22%20fill%3D%22%2300685e%22%2F%3E%3Cpath%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%20d%3D%22M32%2034v6l6%202%22%2F%3E%3C%2Fsvg%3E"><style>
 :root{color:#1d3545;background:#d8dfe2;font:14px "Microsoft YaHei UI","PingFang SC",sans-serif;--ink:#1d3545;--teal:#006861}
 *{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block;width:100%;height:100%;cursor:grab;outline:none}canvas:active{cursor:grabbing}
 button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none;border:0;background:transparent}
@@ -553,7 +557,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 #tourBox.map-only.map-expanded #mapCloseBtn:hover{background:rgba(22,62,76,.95)}
 </style></head><body data-start="frog" data-live="2">
 <div id="stage"></div><div id="labels" hidden></div>
-<header id="head"><h1>和平三角洲-珠海校园<span class="fan-badge">私服二创</span></h1><small>梅华西路校本部　/　V2.3 联机版　·　照片参考 · 尺度估算</small></header>
+<header id="head"><h1>觉醒吧，我的重炮<span class="fan-badge">私服二创</span></h1><small>梅华西路校本部　/　V2.3 联机版　·　照片参考 · 尺度估算</small></header>
 <div id="tools">
 <button id="fly" title="按 F 切换自由飞行" aria-pressed="false">自由飞行</button><button id="whole">奶娃漫游</button><button id="night" class="lightSwitch" aria-pressed="false" aria-label="切换到夜景" title="切换到夜景 (N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20.6 14.8A9 9 0 0 1 9.2 3.4 9 9 0 1 0 20.6 14.8Z"/><g class="sun"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.6 1.6m10.8 10.8L19 19M19 5l-1.6 1.6M6.6 17.4 5 19"/></g></svg><span>夜景</span></button><button id="names" aria-pressed="false">楼名</button><button id="reset">复位</button>
 <details id="extras"><summary>更多</summary><div id="actions">
@@ -592,7 +596,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 <div><button id="autoQuality" class="active" aria-pressed="true">自动</button><button id="fullQuality" aria-pressed="false">原画</button><button id="fastMotion" aria-pressed="false">流畅</button></div>
 <p id="perfNote">自动调节分辨率和远景。</p></aside>
 <div id="cover" data-model="/local-assets/campus-fffea98764ad63f8.glb" data-bytes="162904692"><div class="loading"><div class="loadTop">珠海一中<span>梅华西路校本部</span></div>
-<strong>和平三角洲-珠海校园<span class="cover-fan-badge">私服</span></strong><progress id="progress" max="100" value="0"></progress>
+<strong>觉醒吧，我的重炮<span class="cover-fan-badge">私服</span></strong><progress id="progress" max="100" value="0"></progress>
 <div role="status" id="loadState">请选择模式后进入游戏</div><div id="loadEta" hidden></div><small id="loadSize"></small><button id="retry" hidden>重新加载</button></div></div>
 <script defer src="campus-net.js"></script>
 <script defer src="appearance.js"></script>
@@ -818,20 +822,26 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 </script>
 <div id="disclaimerModal" role="dialog" aria-modal="true" aria-labelledby="discTitle">
   <div class="disc-card">
-    <h2 id="discTitle">和平三角洲-珠海校园<span>使用声明</span></h2>
+    <h2 id="discTitle">觉醒吧，我的重炮<span>使用声明</span></h2>
     <div class="disc-body">
-      <p>欢迎体验「和平三角洲-珠海校园」。这是一个<strong>非商业的校园二创项目</strong>，仅供个人学习、技术研究与内部测试，与各校官方无关。</p>
+      <p>欢迎体验「觉醒吧，我的重炮」。这是一个<strong>非商业的校园二创项目</strong>，仅供个人学习、技术研究与内部测试，与各校官方无关。</p>
       <ul>
         <li>禁止将本项目用于商业用途。</li>
         <li>请文明交流，禁止发布违法违规、侮辱诽谤或泄露他人隐私的内容。</li>
         <li>游戏内道具、伤害、击杀等均为虚拟玩法，请勿在现实中模仿。</li>
-        <li>如有侵权，请联系项目维护者，我们会立即下线处理。</li>
+        <li>如有侵权，请通过下方邮箱联系维护者，我们会立即下线处理。</li>
       </ul>
+      <div class="disc-contact">
+        <strong>联系与反馈</strong>
+        <span>联系人</span><b>重炮</b>
+        <span>邮箱</span><a href="mailto:478072373@qq.com">478072373@qq.com</a>
+        <span>GitHub</span><a href="https://github.com/bigbigegg/zhyz-travel" target="_blank" rel="noopener noreferrer">https://github.com/bigbigegg/zhyz-travel</a>
+      </div>
       <div class="disc-sources">
         <strong>素材来源与鸣谢</strong>
-        <p>三校场景均取材自 GitHub 上的公开项目，感谢开源社区和各校贡献者。</p>
+        <p>校园地图参考了以下 GitHub 公开项目。感谢各项目作者和贡献者。各项素材的使用遵循原作者的许可，部分项目未注明许可。</p>
         <div class="mapThanks" role="navigation" aria-label="校园地图项目"></div>
-        <p>一中、二中底图来自 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap 贡献者</a>（ODbL）。部分音效采用 CC0 素材，广播由阿里云百炼合成。<a href="https://github.com/bigbigegg/zhyz-travel#动作音效素材" target="_blank" rel="noopener noreferrer">查看素材说明 ↗</a></p>
+        <p>华工地图改编自 Geezer565 的「云游华园」（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）。部分校园底图数据来自 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap 贡献者</a>（ODbL）。部分音效采用 CC0 素材，广播由阿里云百炼合成。<a href="https://github.com/bigbigegg/zhyz-travel#动作音效素材" target="_blank" rel="noopener noreferrer">查看素材说明 ↗</a></p>
       </div>
       <p>点击「同意并进入」表示同意以上声明。如不同意，请关闭页面。</p>
     </div>
@@ -844,6 +854,9 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 #disclaimerModal .disc-card{width:min(92vw,520px);max-height:86vh;display:flex;flex-direction:column;gap:10px;background:#fbfdfc;color:#1c3a42;border-radius:16px;padding:20px 22px;box-shadow:0 20px 70px rgba(0,0,0,.5);box-sizing:border-box}
 #disclaimerModal h2{margin:0;font-size:20px;letter-spacing:1px;color:#0b4f5e}
 #disclaimerModal h2 span{display:block;font-size:14px;color:#476a70;margin-top:4px}
+#disclaimerModal .disc-contact{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;padding:8px 0 12px}
+#disclaimerModal .disc-contact strong{grid-column:1/-1;font-size:14px}
+#disclaimerModal .disc-contact a{color:#00665e;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;user-select:text}
 #disclaimerModal .disc-sources{margin-bottom:12px;padding:12px;background:#e9f4f2;border-radius:10px;font-size:13px}
 #disclaimerModal .disc-sources p{margin:3px 0}
 #disclaimerModal .disc-sources a{color:#00665e;text-underline-offset:3px}
@@ -866,22 +879,23 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   window.__campusDisclaimerOpen=function(){return open;};
 })();
 </script>
-<div id="roomOrientation" hidden>校园防线 2126仅支持电脑横屏，请将窗口调整为横向。</div>
+<div id="roomOrientation" hidden>合作模式仅支持电脑横屏，请将窗口调整为横向。</div>
 <div id="modeSelectModal" role="dialog" aria-modal="true" aria-labelledby="modeTitle" hidden>
   <section id="dfPromo" hidden aria-labelledby="dfPromoTitle">
     <div class="promo-scene" aria-hidden="true"></div>
     <div class="promo-copy">
-      <div class="promo-kicker"><b>热门推荐</b>校园防线 2126</div>
-      <h2 id="dfPromoTitle">和平三角洲<em>-珠海校园</em></h2>
-      <div class="promo-features">1–6 人合作　/　三路布防　/　无尽波次</div>
-      <p>珠海一中、珠海二中、中大珠海，三校告急。<br>选定校园，守住水晶，掩护同学撤离。</p>
+      <div class="promo-kicker"><b>热门推荐</b>七张校园地图 · 2126</div>
+      <h2 id="dfPromoTitle">觉醒吧，<em>我的重炮</em></h2>
+      <div class="promo-features">1–6 人合作　/　校园塔防　/　限时生存</div>
+      <p>在「校园防线」架起炮塔，守住水晶。<br>在「生化大逃亡」躲过追击，带队撑过五分钟。</p>
       <div class="promo-device">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-6 0h12"/></svg>
-        <span>建议使用<strong>电脑横屏</strong>打开，畅玩 3D 校园塔防大作</span>
+        <span>建议使用<strong>电脑横屏</strong>打开，畅玩 3D 校园合作模式</span>
       </div>
       <small data-pack-info hidden></small>
       <div class="promo-actions">
-        <button type="button" id="promoGo">选择行动房间</button>
+        <button type="button" id="promoGo">校园防线 2126</button>
+        <button type="button" id="promoEscape">生化大逃亡</button>
         <button type="button" id="promoSkip">查看其他模式</button>
       </div>
       <div class="mapThanks" aria-label="校园地图贡献项目"></div>
@@ -892,30 +906,34 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   </section>
   <div class="mode-card">
     <header>
-      <div class="mode-heading"><h2 id="modeTitle">和平三角洲-珠海校园</h2><span>选择模式</span><span id="modeVersion"></span></div>
+      <div class="mode-heading"><h2 id="modeTitle">觉醒吧，我的重炮</h2><span>选择模式</span><span id="modeVersion"></span></div>
       <button type="button" id="supportOpen" aria-haspopup="dialog" aria-controls="supportDialog">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21C9 18.8 2 13.8 2 8.5A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.5c0 5.3-7 10.3-10 12.5Z"/></svg>打赏
       </button>
     </header>
     <section class="mode-news" aria-label="本次更新">
       <b>本次更新</b>
-      <span>珠海一中地图更新，新增耕读园、梦想剧场、图书馆连廊和高三楼藤廊。新增珠海二中夏季校服和中山装，在设置里自由搭配。</span>
+      <span>新增生化大逃亡。两种合作模式都可按学校或城市查找地图，邀请好友一起出战。</span>
     </section>
     <button class="mode-opt selected" type="button" data-room="0">
-      <span class="mode-opt-head"><b>自由漫游</b><span class="mode-online" data-online="0"></span></span>
+      <span class="mode-opt-head"><b>自由漫游 · 珠海一中</b><span class="mode-online" data-online="0"></span></span>
       <span class="mode-desc">经典校园漫游：鞭炮、水枪、篮球、火箭、金币、散步 NPC、组队与基地回血</span>
     </button>
     <button class="mode-opt" type="button" data-room="1">
-      <span class="mode-opt-head"><b>僵尸模式</b><em class="mode-beta-tag">试玩版</em><span class="mode-online" data-online="1"></span></span>
+      <span class="mode-opt-head"><b>僵尸模式 · 珠海一中</b><span class="mode-online" data-online="1"></span></span>
       <span class="mode-desc">挥剑抵挡追来的僵尸，击败它们赢取积分。支持组队。</span>
     </button>
     <button class="mode-opt" type="button" data-room="2">
       <span class="mode-opt-head"><b>校园防线 2126</b><em class="mode-new-tag mode-hot">火热 · 推荐</em><span class="mode-online" data-online="2"></span></span>
-      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防 · 珠海一中、珠海二中、中大珠海。</span>
+      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防。架设炮塔，升级武器，守住三路进攻下的水晶。</span>
+    </button>
+    <button class="mode-opt" type="button" data-room="3">
+      <span class="mode-opt-head"><b>生化大逃亡</b><em class="mode-new-tag mode-hot">新模式</em><span class="mode-online" data-online="3"></span></span>
+      <span class="mode-desc">电脑横屏 · 1–6 人生存。每波 5 分钟，至少一人撑到最后，下一波全员复活。</span>
     </button>
     <div id="packSizes" hidden>
       <div><b>完整资源包 <span data-size="total"></span></b><span>首次加载估算 · 缓存可减少流量</span></div>
-      <div><span>基础包 <b data-size="base"></b></span><span>防线专属 <b data-size="extra"></b> · 按需下载</span></div>
+      <div><span>基础包 <b data-size="base"></b></span><span>合作战斗包 <b data-size="extra"></b> · 按需下载</span></div>
     </div>
     <button id="modeEnter" type="button">进入游戏</button>
   </div>
@@ -923,20 +941,19 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     <header>
       <button id="roomBack" type="button">‹　返回</button>
       <h2 id="lobbyTitle">校园防线 <em>2126</em></h2>
-      <span>合作防守　/　1 – 6 人</span>
+      <span id="lobbyTeam">合作防守　/　1 – 6 人</span>
     </header>
     <div class="missionGrid">
       <form id="roomCreate">
-        <div class="missionHead"><h3>选择战场</h3><button type="button" class="moreCampus" disabled>其他地图 · 正在接入中</button></div>
-        <div class="campusChoice" role="radiogroup" aria-label="创建房间 · 选择地图">
-          <label><input type="radio" name="campus" value="zhyz" checked>
-            <i>01　隘口阻击</i><strong>珠海一中</strong><span>三拱内院</span><small>守住台阶，集中火力封锁拱门</small></label>
-          <label><input type="radio" name="campus" value="zh2z">
-            <i>02　广场围攻</i><strong>珠海二中</strong><span>中心广场</span><small>利用架空层，提防东南侧绕袭</small></label>
-          <label><input type="radio" name="campus" value="sysu">
-            <i>03　山海夹击</i><strong>中大珠海</strong><span>教学楼草坪</span><small>依托教学楼，布防湖岸与大道</small></label>
+        <div class="missionHead">
+          <h3>选择战场</h3>
+          <input id="campusSearch" type="search" aria-label="按学校或城市搜索地图" autocomplete="off" placeholder="搜索学校或城市">
+          <button type="button" class="moreCampus" disabled>其他地图 · 正在接入中</button>
         </div>
-        <div class="mapFacts"><span id="missionRoutes"></span><p data-pack-info hidden></p></div>
+        <p id="escapeRules" hidden>在出生点买枪、补弹。丧尸和怪物会随机出现，能上楼、跳跃追击。每波 5 分钟，只要一人幸存，下一波全队复活。全灭即失败。</p>
+        <div id="campusChoice" class="campusChoice" role="radiogroup" aria-label="创建房间 · 选择地图"></div>
+        <p id="campusEmpty" role="status" hidden>找不到匹配的地图，请换个校名或城市试试。</p>
+        <div class="mapFacts"><span id="missionRoutes" aria-live="polite"></span><p data-pack-info hidden></p></div>
         <div class="roomSetup">
           <input id="roomName" type="text" maxlength="14" autocomplete="off" aria-label="房间名称" placeholder="房间名称（可选）">
           <label class="roomTheme"><select id="roomTheme" aria-label="场景主题" autocomplete="off"><option value="classic">原版校园</option><option value="dusk">末日主题 · +3.2 MB</option></select></label>
@@ -967,13 +984,13 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 #supportOpen:hover{background:#ffdfdf}
 #modeSelectModal .mode-news{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border-radius:10px;background:#f0ecfa;color:#50416a;font-size:12px;line-height:1.6}
 #roomCreate{flex-wrap:wrap}
-.mapThanks{display:flex;flex-wrap:wrap;gap:5px 11px;align-items:center;font:600 12px/1.6 system-ui}
+.mapThanks{max-height:5.8em;overflow-y:auto;display:flex;flex-wrap:wrap;gap:5px 11px;align-items:center;font:600 12px/1.6 system-ui}
 .mapThanks a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 #dfPromo .mapThanks{margin-top:15px;color:#b7d7dc}
 #dfPromo .mapThanks a:hover{color:white}
-body:is([data-campus="zh2z"],[data-campus="sysu"]) #credit a:nth-child(2){display:none}
-body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only #tourMap{aspect-ratio:7/5!important;width:clamp(218px,19vw,310px)!important;height:auto!important;border-radius:12px}
-body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expanded #tourMap{width:min(89vw,113vh)!important}
+body[data-campus]:not([data-campus="zhyz"]) #credit a:nth-child(2){display:none}
+body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only #tourMap{aspect-ratio:7/5!important;width:clamp(218px,19vw,310px)!important;height:auto!important;border-radius:12px}
+body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tourMap{width:min(89vw,113vh)!important}
 
 #defenseLobby #roomList:not(:empty){min-height:72px}
 
@@ -1004,7 +1021,7 @@ body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expande
 #dfPromo{position:relative;isolation:isolate;overflow:auto;overscroll-behavior:contain;width:min(100%,1080px);max-height:calc(100dvh - 32px);
  background:linear-gradient(120deg,#102b40,#061322 55%);color:#effaff;border:1px solid #82d8fc69;border-radius:18px;box-shadow:0 28px 95px #02091188}
 #dfPromo .promo-scene{position:absolute;inset:0 0 0 40%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 38%);background:
- linear-gradient(0deg,#06132288,transparent 24%),url("maps/zhuhai-front-v1.webp") center/cover no-repeat}
+ linear-gradient(0deg,#06132288,transparent 24%),url("maps/awakening-v2.webp") center/cover no-repeat}
 #dfPromo .promo-copy{position:relative;width:55%;padding:clamp(32px,6vw,64px) 0 clamp(32px,6vw,64px) 6%}
 #dfPromo .promo-kicker{display:flex;align-items:center;gap:14px;color:#b0cbdf;letter-spacing:2px;font-weight:700;font-size:13px}
 #dfPromo .promo-kicker b{background:#ffb655;color:#321c05;padding:4px 10px;transform:skew(-8deg);border-radius:2px}
@@ -1015,7 +1032,10 @@ body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expande
 #dfPromo .promo-device{display:flex;align-items:center;gap:8px;font-size:clamp(12px,1.4vw,14px);font-weight:600;line-height:1.6;text-shadow:0 1px 4px #021327}
 #dfPromo .promo-device svg{flex:none}
 #dfPromo .promo-device :is(svg,strong),#promoResult{color:#ffca7f}
-#dfPromo .promo-actions{display:flex;gap:12px;margin-top:14px}
+#dfPromo .promo-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+#dfPromo #promoEscape{background:#103c4a;color:#91fff1;border-color:#5cf1d8ad}
+#dfPromo #promoSkip{padding-inline:11px}
+#dfPromo .promo-actions button{white-space:nowrap}
 #dfPromo button{font-weight:700;border:1px solid #aac7de66;background:#0a203699;color:#ecf8ff;font-size:15px;border-radius:7px;padding:14px 20px}
 #dfPromo #promoGo{background:linear-gradient(105deg,#ffd489,#ffa743);color:#2b1909;font-size:17px;border-color:#ffd99a;box-shadow:0 5px 22px #ff9c1921}
 #promoGo:after{content:"";display:inline-block;margin:0 2px 1px 13px;width:8px;height:8px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
@@ -1037,7 +1057,7 @@ body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expande
 }
 @media(max-width:640px){
  #dfPromo{width:min(100%,440px)}
- #dfPromo .promo-scene{position:relative;height:clamp(120px,32dvh,288px);mask-image:none;background:linear-gradient(0deg,#091b2c,transparent 30%),url("maps/zhuhai-front-v1.webp") center 41%/cover;inset:auto}
+ #dfPromo .promo-scene{position:relative;height:clamp(120px,32dvh,288px);mask-image:none;background:linear-gradient(0deg,#091b2c,transparent 30%),url("maps/awakening-v2.webp") center 41%/cover;inset:auto}
  #dfPromo .promo-copy{width:100%;padding:0 6% 24px;background:linear-gradient(#091b2c,#061322)}
  #modeSelectModal #dfPromoTitle{font-size:clamp(38px,12.8vw,56px);margin:12px 0}
  #dfPromo .promo-features{letter-spacing:0;font-size:clamp(12px,3.45vw,14px)}
@@ -1090,7 +1110,7 @@ body.mode-defense #campusLive #look .bottom{display:none}
  #modeSelectModal header,#modeSelectModal .mode-news{grid-column:1/-1}
  #modeSelectModal .mode-news{padding:6px 10px}
  #modeSelectModal .mode-opt{padding:8px;gap:2px}
- #modeSelectModal [data-room="2"]{grid-column:1/-1}
+ #modeSelectModal #packSizes{grid-column:1/-1}
  #modeSelectModal .mode-opt-head{font-size:14px;gap:4px}
  #modeSelectModal .mode-desc{font-size:12px}
  #modeSelectModal #modeEnter{grid-column:1/-1}
@@ -1103,7 +1123,7 @@ body.mode-defense #campusLive #look .bottom{display:none}
 #modeSelectModal:has(#defenseLobby:not([hidden])){background:radial-gradient(ellipse at 35% 0%,#203e51,#06101c 82%)}
 #modeSelectModal #defenseLobby{
   --teal:#8af7e2;--rim:#88b4ca35;--sub:#a7c1d0;
-  width:min(96vw,1470px);max-height:94dvh;overflow:auto;box-sizing:border-box;display:block;
+  width:min(96vw,1640px);max-height:94dvh;overflow:auto;box-sizing:border-box;display:block;
   background:linear-gradient(135deg,#122d40,#0a1c2a 42%,#0b1928);padding:clamp(18px,2.3vw,38px);
   border:1px solid var(--rim);border-radius:18px;color:#f4fbff;box-shadow:0 24px 90px #0007
 }
@@ -1119,27 +1139,34 @@ body.mode-defense #campusLive #look .bottom{display:none}
 #defenseLobby .missionHead h3:before{content:"";width:5px;height:19px;background:var(--teal);transform:skew(-12deg)}
 #defenseLobby #roomBack,#defenseLobby #roomRefresh{color:#c4dae5;background:#b0daf110;border:1px solid var(--rim);padding:8px 16px}
 #defenseLobby #roomCreate .moreCampus{font:600 13px system-ui;opacity:1;background:#1d2e3a;color:#91a0a9;border:1px dashed #6d7e8a77;padding:7px 12px}
-.campusChoice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(9px,1vw,17px)}
+#defenseLobby #campusSearch{flex:1;min-width:140px;max-width:330px;color:#fff;background:#081c2a;border:1px solid #95b9cd59;border-radius:8px;font:14px system-ui;padding:8px 12px}
+#defenseLobby #campusSearch::placeholder{color:#aac0ce}
+#defenseLobby #escapeRules,#defenseLobby #campusEmpty{font:500 14px/1.55 system-ui;color:#b6d7e4}
+#defenseLobby #campusEmpty{text-align:center;padding:30px}
+.campusChoice{--height:clamp(158px,calc(46dvh - 205px),255px);--gap:clamp(9px,1vw,17px);
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);max-height:calc(2 * var(--height) + var(--gap));
+  overflow-y:auto;scrollbar-color:#55859b #112637;scrollbar-width:thin}
+.campusChoice label[hidden],#defenseLobby [hidden]{display:none!important}
 .campusChoice label{--pos:left;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;
-  min-height:clamp(236px,39vh,414px);position:relative;isolation:isolate;overflow:hidden;cursor:pointer;
+  min-height:var(--height);position:relative;isolation:isolate;overflow:hidden;cursor:pointer;
   border:2px solid #7797a66b;border-radius:12px;background:#132532;padding:clamp(11px,1.25vw,20px);transition:border-color .16s,box-shadow .16s}
-.campusChoice label:nth-child(2){--pos:center}
-.campusChoice label:nth-child(3){--pos:right}
 .campusChoice label:before,.campusChoice label:after{content:"";position:absolute;inset:0;z-index:-1}
-.campusChoice label:before{background:url("/maps/lineup-2126.webp") var(--pos) center/300% 100% no-repeat;filter:saturate(.68) brightness(.81);transition:filter .18s,transform .28s}
+/* Each of the first three photos is a square in the same horizontal sprite. */
+.campusChoice label:before{inset:35% auto auto 50%;width:max(100%,var(--height));aspect-ratio:1;transform:translate(-50%,-35%);
+  background:var(--preview) var(--pos) center/var(--size,cover) no-repeat;filter:saturate(.68) brightness(.81);transition:filter .18s,transform .28s}
 .campusChoice label:after{background:linear-gradient(#020f255c,transparent 29%,#0313231a 40%,#041321ec 81%,#041421)}
-.campusChoice label:is(:hover,:has(:checked)):before{filter:none;transform:scale(1.03)}
+.campusChoice label:is(:hover,:has(:checked)):before{filter:none;transform:translate(-50%,-35%) scale(1.03)}
 .campusChoice label:has(:checked){border-color:var(--teal);box-shadow:0 0 22px #57edcb2d}
-.campusChoice label:has(:focus-visible){outline:3px solid #ffce79;outline-offset:3px}
+.campusChoice label:has(:focus-visible){outline:3px solid #ffce79;outline-offset:-4px}
 .campusChoice i{position:absolute;top:14px;left:13px;padding:5px 8px;background:#061726b8;color:#fff;font:700 12px system-ui;border-radius:4px}
 .campusChoice input{appearance:none;position:absolute;right:12px;top:14px;width:23px;height:23px;border-radius:50%;border:2px solid #f1ffff94;margin:0;background:#11263877;cursor:pointer}
 .campusChoice input:checked{background:var(--teal);border-color:var(--teal)}
 .campusChoice input:checked:after{content:"";display:block;transform:rotate(43deg);margin:2px auto;width:6px;height:11px;border:solid #083135;border-width:0 3px 3px 0}
-.campusChoice strong{font:900 clamp(22px,2.1vw,36px)/1.2 system-ui;text-shadow:0 2px 12px #00152d}
+.campusChoice strong{font:900 clamp(19px,1.75vw,30px)/1.2 system-ui;text-shadow:0 2px 12px #00152d}
 .campusChoice span{color:var(--teal);font-weight:700;margin:6px 0;font-size:clamp(14px,1.2vw,18px)}
-#defenseLobby .campusChoice small{color:#c9d9e2;font:500 clamp(12px,.95vw,15px)/1.5 system-ui}
+#defenseLobby .campusChoice small{color:#c9d9e2;font:500 clamp(12px,.9vw,14px)/1.4 system-ui}
 #defenseLobby .mapFacts{font-size:14px;color:#def7ff}
-#defenseLobby .roomSetup{gap:12px}
+#defenseLobby .roomSetup{gap:10px}
 #defenseLobby .roomSetup #roomName,#defenseLobby #roomTheme{background:#03152188;color:white;border:1px solid #95b9cd59;padding:12px;font-size:14px}
 #defenseLobby .roomSetup #roomName{flex:1;min-width:125px}
 #defenseLobby #roomName::placeholder{color:#aac0ce}
@@ -1170,9 +1197,16 @@ body.mode-defense #campusLive #look .bottom{display:none}
  #defenseLobby footer{padding-top:8px}
  #modeSelectModal #roomCreate,#defenseLobby .missionRooms{gap:10px}
 }
-@media(max-height:670px){#defenseLobby .missionGrid{margin:12px 0}.campusChoice label{min-height:198px}#defenseLobby header{padding-bottom:12px}}
+@media(max-height:670px){#defenseLobby .missionGrid{margin:12px 0}.campusChoice{max-height:190px}#defenseLobby header{padding-bottom:12px}}
 @media(prefers-reduced-motion:reduce){.campusChoice label,.campusChoice label:before{transition:none}}
-@media(max-width:620px){.campusChoice{grid-template-columns:1fr}.campusChoice label{min-height:170px}}
+@media(max-width:840px){
+ .campusChoice{--height:clamp(152px,25vh,205px);grid-template-columns:repeat(2,minmax(0,1fr))}
+ .campusChoice i{top:9px;left:9px;font-size:11px}
+ .campusChoice input{top:10px;right:9px}
+ .campusChoice span{margin:4px 0}
+}
+@media(max-width:1200px) and (min-width:1081px), (min-width:841px) and (max-width:935px){.campusChoice{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:455px){.campusChoice{grid-template-columns:1fr}}
 </style>
 <dialog id="supportDialog" aria-labelledby="supportTitle" aria-describedby="supportText">
   <div class="support-layout">

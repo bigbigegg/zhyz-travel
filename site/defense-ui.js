@@ -249,6 +249,12 @@
     #dfArea{max-width:4em}
   }
   @media(max-width:680px){#dfArea{display:none}#dfRoomLabel{border:0;padding:0}}
+  #df.escape :is(#dfFront,#dfHome){display:none}
+  #df.escape #dfLife{font:850 clamp(17px,1.4vw,21px)/1 system-ui;font-variant-numeric:tabular-nums;letter-spacing:.025em}
+  #df.escape.urgent #dfLife,#df.escape.downed #dfDanger{color:#ff947e}
+  #df.escape.urgent #dfScore i{background:#ff947e}
+  #df.escape.downed :is(#dfBar,#dfTools,#dfAim,#dfSupply,#dfDepot,#dfThreat){display:none}
+  #df.escape.downed #dfDanger{font-size:15px}
   #dfScore,#dfPrompt,#dfNotice,#dfDanger,#dfPlace{left:50%;transform:translateX(-50%);white-space:nowrap}
   #dfScore{top:18px;gap:17px;padding:10px 21px 13px;font-variant-numeric:tabular-nums}
   #dfScore i,#dfProgress{height:3px;position:absolute;bottom:0;left:0;background:#68efdf;transition:width .2s}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+from pathlib import Path
 import json
 import math
 import random
@@ -10,10 +12,12 @@ from bisect import bisect_right
 from functools import lru_cache
 
 if __package__:
+    from . import escape
     from . import defense_geometry as geometry, defense_zh2z as second
     from . import defense_sysu as university, campus_geometry as outdoor
     from .defense_routes import ROADS, active_routes, choose_lane
 else:
+    import escape
     import defense_geometry as geometry, defense_zh2z as second
     import defense_sysu as university, campus_geometry as outdoor
     from defense_routes import ROADS, active_routes, choose_lane
@@ -135,6 +139,8 @@ def wave_size(wave):
 def start_wave(s, count):
     wave = s["wave"] + 1
     s.update(phase="fight", wave=wave, left=wave_size(wave), spawn=0, wait=0, scale=1 + 0.52 * (count - 1))
+    if s.get("escape"):
+        s.update(wait=escape.DURATION, left=0, sync=0)
     # Keep unclaimed drops through the next wave. Roll once per room, never per tick.
     s["crates"] = {i: c for i, c in s["crates"].items() if c["wave"] >= wave - 1}
     if wave == 1 or wave % BOSS_INTERVAL == 0 or wave - s["last_drop"] >= 3 or random.random() < .55:
@@ -298,11 +304,14 @@ class Battlefield:
 
 
 ATRIUM = Battlefield("zhyz", ROADS, POSTS, BARRIERS, CONFIG["postYaw"], geometry)
-PLAZA = Battlefield("zh2z", second.ROADS, second.POSTS, second.BARRIERS, second.YAW, second)
-
-
-SYSU = Battlefield("sysu", university.ROADS, university.POSTS, university.BARRIERS, university.YAW, university)
-FIELDS = {f.campus: f for f in (ATRIUM, PLAZA, SYSU)}
+CAMPUSES = json.loads((Path(__file__).resolve().parents[1] / "maps/catalog.json").read_text(encoding="utf-8"))
+FIELDS = {"zhyz": ATRIUM}
+for campus in CAMPUSES:
+    if campus == "zhyz":
+        continue
+    module = import_module(f".defense_{campus}", __package__) if __package__ else import_module(f"defense_{campus}")
+    FIELDS[campus] = Battlefield(campus, module.ROADS, module.POSTS, module.BARRIERS, module.YAW, module)
+PLAZA, SYSU = FIELDS["zh2z"], FIELDS["sysu"]
 
 
 def field(state):
@@ -386,12 +395,14 @@ def fresh(room):
         "sync": 0.0,
         "clock": 0.0,
     }
+    if getattr(room, "escape", False):
+        room.mode_state.update(escape=True, vitals={}, mounts=[], walls=[])
 
 
 def status(room, include_towers=True):
     s = room.mode_state
     alive = [z for z in room.zombies if not z.get("dead")]
-    lead = min(alive, key=remaining, default=None)
+    lead = None if s.get("escape") else min(alive, key=remaining, default=None)
     route_wave = s["wave"] + (s["phase"] == "ready" or s["phase"] in WAIT_PHASES)
     payload = {
         "phase": s["phase"],
@@ -407,14 +418,19 @@ def status(room, include_towers=True):
         "distance": round(remaining(lead) / UNIT) if lead else None,
         "lane": lead["lane"] % 3 if lead else None,
         "riftLead": bool(lead and lead.get("rift")),
-        "rifts": [] if s["phase"] == "lost" else rifts_remaining(
+        "rifts": [] if s.get("escape") or s["phase"] == "lost" else rifts_remaining(
             route_wave, wave_size(route_wave) - s["left"] if s["phase"] == "fight" else 0
         ),
-        "routes": active_routes(route_wave),
-        "nextRoutes": active_routes(route_wave + 1),
+        "routes": [] if s.get("escape") else active_routes(route_wave),
+        "nextRoutes": [] if s.get("escape") else active_routes(route_wave + 1),
         "unlimited": s["unlimited"],
         "crates": [[i, c["pos"]] for i, c in s["crates"].items()],
     }
+    if s.get("escape"):
+        payload.update(escape.report(s), seats=[])
+        if include_towers:
+            payload["towers"] = []
+        return payload
     payload["theme"] = wave_plan(route_wave)[0]
     if s["phase"] == "ready" or s["phase"] in WAIT_PHASES:
         payload["intel"] = forecast(route_wave, s["serial"])
@@ -595,6 +611,8 @@ def close_enough(z, pos, distance, walkable):
     # Compare feet to the route surface, even for hovering monsters. The
     # outdoor ground grid excludes the raised landing and the arch steps.
     x, y, depth = pos
+    if "ground" in z:
+        return abs(y - z["ground"]) <= 1.25 and abs(y - z["y"]) <= 2.05
     ground = sample(z["d"], z["lane"], field(z))[0][1]
     if abs(y - ground) > 1.25 or abs(y - z["y"]) > 2.05:
         return False
@@ -804,7 +822,9 @@ def mob_health(z):
     packet = ["hp", z["id"], z["name"], z["hp"]]
     if z["hp"] == 0:
         # Final pose travels with the kill. No persistent corpse entities in the roster.
-        floor = sample(z["d"], z["lane"], field(z))[0][1] if z["type"] in AIR or z["type"] == "leaper" else z["y"]
+        floor = z.get("ground", z["y"])
+        if "ground" not in z and (z["type"] in AIR or z["type"] == "leaper"):
+            floor = sample(z["d"], z["lane"], field(z))[0][1]
         packet.append([z["type"], position(z), round(z["yaw"], 3), floor])
     return packet
 
@@ -867,6 +887,8 @@ def store_kit(room, player):
         k: player.mode_stats[k] for k in ("ammo", "reserve", "loadout", "owned", "levels", "spent", "grenade")
         if k in player.mode_stats
     }
+    if s.get("escape"):
+        escape.leave(s, player)
     if len(lockers) > 64:
         del lockers[next(iter(lockers))]
 
@@ -1020,7 +1042,10 @@ async def melee(hub, room, p, data, now):
             continue
         damage = await hit(hub, room, z, power, p.id)
         if wave and not z["boss"]:
-            z["d"] = max(0, z["d"] - 3.5 * UNIT * EFFECT_RANGE[tier])
+            if room.mode_state.get("escape"):
+                z["frozen"] = max(z.get("frozen", 0), room.mode_state["clock"] + .8 * EFFECT_RANGE[tier])
+            else:
+                z["d"] = max(0, z["d"] - 3.5 * UNIT * EFFECT_RANGE[tier])
         contacts.append([z["id"], damage, z["hp"]])
     if contacts:
         strike = data[1] if len(data) > 1 and type(data[1]) is int else 0
@@ -1677,6 +1702,21 @@ async def post_fire(hub, room, player, data, now):
                              solid, seq], room_id=room.id)
 
 
+async def send_attacks(hub, room, now, targets, attacks, effects):
+    for event in attacks:
+        if event[0] == "hit" and guarded(*targets[event[2]], event[5], now):
+            defender, pos = targets[event[2]]
+            source = event[5]
+            angle = math.atan2(source[0]-pos[0], source[2]-pos[2]) - defender.yaw*.001
+            side = math.atan2(math.sin(angle), math.cos(angle)) / (math.pi/3)
+            event.extend((event[3], round(max(-1, min(1, side)), 3)))
+            event[0], event[3] = "block", 0
+    if attacks:
+        await hub.broadcast_fun(["df_attacks", attacks], room_id=room.id)
+    if effects:
+        await hub.broadcast_fun(["df_projectiles", effects], room_id=room.id)
+
+
 class Defense:
     id = "defense"
     name = "校园防线 2126"
@@ -1695,7 +1735,13 @@ class Defense:
         players = hub._joined_players(hub, room.id)
         guns = {p.id: p.mode_stats.get("gun", 0) for p in players}
         levels = {p.id: p.mode_stats["levels"] for p in players}
-        await hub._send_text(player.ws, json.dumps(["df_init", field(s).config(), status(room), guns, levels, kit_packet(stats)]))
+        config = field(s).config()
+        if s.get("escape"):
+            config.update(escape=True, posts=[], barriers=[], rifts=[])
+            escape.join(s, player)
+        await hub._send_text(player.ws, json.dumps(["df_init", config, status(room), guns, levels, kit_packet(stats)]))
+        if s.get("escape"):
+            await hub.broadcast_fun(["df_state", status(room, False)], room_id=room.id)
         now = time.monotonic()
         for p in players:
             remaining_guard = p.mode_stats.get("guard_end", 0) - now
@@ -1721,6 +1767,11 @@ class Defense:
             s = room.mode_state
             stats = player.mode_stats
             value = data[1] if len(data) > 1 and type(data[1]) is int else -1
+            if s.get("escape"):
+                if cmd in TOWER_REPLIES or cmd in ("df_mount", "df_mg", "df_repair", "df_travel"):
+                    return True
+                if player.hp <= 0 and cmd not in ("df_scores", "df_reset"):
+                    return True
             if cmd == "df_mount":
                 if len(data) == 2 and type(data[1]) is int:
                     await mount(hub, room, player, value, now)
@@ -1793,7 +1844,7 @@ class Defense:
                 return True
             if cmd in ("df_buy", "df_restock", "df_upgrade"):
                 if s["phase"] == "lost" or not at_shop(player, s):
-                    await hub._send_text(player.ws, json.dumps(["df_error", "请回到水晶附近的基地商店"]))
+                    await hub._send_text(player.ws, json.dumps(["df_error", "请回到出生点商店" if s.get("escape") else "请回到水晶附近的基地商店"]))
                     return True
             if cmd == "df_restock":
                 result = restock(s, stats, data)
@@ -1884,7 +1935,10 @@ class Defense:
                 start_wave(s, len(hub._joined_players(hub, room.id)))
             elif cmd == "df_reset" and s["phase"] == "lost":
                 fresh(room)
-                for p in hub._joined_players(hub, room.id):
+                players = hub._joined_players(hub, room.id)
+                if room.mode_state.get("escape"):
+                    await escape.rally(hub, room, players)
+                for p in players:
                     await stop_spin(hub, p)
                     p.mode_stats = new_kit(room.mode_state)
                     p.weapon = "empty"
@@ -2051,6 +2105,8 @@ class Defense:
                 return b""
             dt = max(0, dt - before)
             start_wave(s, len(players))
+        if s.get("escape"):
+            return await escape.tick(self, hub, room, players, now, dt)
         if s["phase"] == "fight":
             if s["drop_at"] is not None and clock >= s["drop_at"]:
                 drop_crates(s, len(players))
@@ -2143,18 +2199,7 @@ class Defense:
                     z["y"] += 0.079 * abs(math.sin(clock * 6 + z["id"]))
             if blows:
                 await hub.broadcast_fun(["df_walls", blows], room_id=room.id)
-            for event in attacks:
-                if event[0] == "hit" and guarded(*targets[event[2]], event[5], now):
-                    defender, pos = targets[event[2]]
-                    source = event[5]
-                    angle = math.atan2(source[0]-pos[0], source[2]-pos[2]) - defender.yaw*.001
-                    side = math.atan2(math.sin(angle), math.cos(angle)) / (math.pi/3)
-                    event.extend((event[3], round(max(-1, min(1, side)), 3)))
-                    event[0], event[3] = "block", 0
-            if attacks:
-                await hub.broadcast_fun(["df_attacks", attacks], room_id=room.id)
-            if effects:
-                await hub.broadcast_fun(["df_projectiles", effects], room_id=room.id)
+            await send_attacks(hub, room, now, targets, attacks, effects)
             await fire_towers(hub, room, s)
             if any(z.get("dead") for z in room.zombies):
                 room.zombies[:] = [z for z in room.zombies if not z.get("dead")]

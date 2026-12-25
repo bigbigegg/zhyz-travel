@@ -36,7 +36,7 @@ class CampusGeometry:
     def __init__(self, campus):
         self.campus = campus
 
-    @lru_cache(maxsize=2)
+    @lru_cache(maxsize=None)
     def grid(self):
         data = json.loads((Path(__file__).resolve().parents[1]/'maps'/self.campus/'collision.json').read_text())
         cells = defaultdict(list)

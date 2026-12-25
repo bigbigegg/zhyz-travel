@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>管理后台 · 和平三角洲-珠海校园</title>
+<title>管理后台 · 觉醒吧，我的重炮</title>
 <style>
   :root{color:#eaf4f2;background:#0b1d25;font:14px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
   *{box-sizing:border-box}
@@ -88,7 +88,7 @@
 <div id="viewChecking" class="card" role="status">正在确认登录状态…</div>
 <div id="viewLogin" class="card hidden">
   <h1>管理后台</h1>
-  <div class="sub">和平三角洲-珠海校园</div>
+  <div class="sub">觉醒吧，我的重炮</div>
   <form id="loginForm">
     <label for="loginUser">用户名</label>
     <input id="loginUser" type="text" autocomplete="username" placeholder="请输入用户名" required>
@@ -141,7 +141,7 @@
   <div class="modeTabs" role="tablist">
     <button class="modeTab active" type="button" data-tab="free" role="tab">常规模式</button>
     <button class="modeTab" type="button" data-tab="jiangshi" role="tab">僵尸模式</button>
-    <button class="modeTab" type="button" data-tab="defense" role="tab">校园防线 2126</button>
+    <button class="modeTab" type="button" data-tab="defense" role="tab">合作房间</button>
   </div>
 
   <div id="tabFree" class="tab-pane">
@@ -212,14 +212,14 @@
 
   <div id="tabDefense" class="tab-pane hidden">
     <form id="defenseLimitForm" class="section" novalidate>
-      <h2>校园防线 2126 · 房间设置</h2>
+      <h2>校园防线 2126 / 生化大逃亡 · 房间设置</h2>
       <div class="row">
         <label for="defenseMaxRooms">房间数量上限</label>
         <input id="defenseMaxRooms" type="number" min="1" max="64" step="1" value="5" required
                inputmode="numeric" aria-describedby="defenseLimitHint">
         <button id="defenseMaxRoomsApply" type="submit">应用</button>
       </div>
-      <div class="hint" id="defenseLimitHint">可设置 1 到 64 间，默认 5 间。公开和私有房间均计入上限。调低上限不会关闭已有房间。</div>
+      <div class="hint" id="defenseLimitHint">可设置 1 到 64 间，默认 5 间。两种模式共享上限，公开和私有房间均计入。调低上限不会关闭已有房间。</div>
       <div id="defenseMaxRoomsMsg" class="msg" role="status"></div>
     </form>
   </div>

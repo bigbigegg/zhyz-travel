@@ -237,6 +237,7 @@
     if(!shop.open)return;
     model=data;
     const {state:s,loadout,owned,config:c,names,levels,ammo,reserve,distance,funds}=model;
+    if(c.escape&&tab!==3)tab=1;
     const base=distance===0;
     const buyLock=cost=>!base||cost>funds?"disabled":"";
     const quote=cost=>cost>funds?"差 "+(cost-funds):String(cost);
@@ -244,17 +245,17 @@
     // Keep confirmation tied to the exact tower seen by the player. A teammate
     // may relocate, upgrade or remove it while this dialog remains open.
     if(confirming&&!s.towers.some(t=>t[0]===confirming.id&&JSON.stringify(t)===confirming.snapshot))confirming=null;
-    const key=JSON.stringify([tab,slot,filter,cash,funds,distance,tab===3?ammo:null,reserve,
+    const key=JSON.stringify([c.escape,tab,slot,filter,cash,funds,distance,tab===3?ammo:null,reserve,
       tab===2?s.towers:s.towers.length,tab===2?s.wear:null,loadout,owned,levels,confirming?.id]);
     if(last===key)return;
     last=key;
-    shop.querySelector("header b").innerHTML='<span>个人军费<output>'+(s.unlimited?"∞":funds)+'</output></span><span>全队工事金<output>'+cash+'</output></span>';
+    shop.querySelector("header b").innerHTML='<span>个人军费<output>'+(s.unlimited?"∞":funds)+'</output></span>'+(c.escape?'':'<span>全队工事金<output>'+cash+'</output></span>');
     const disabled=cost=>!s.unlimited&&cost>s.cash?"disabled":"";
     const tabs=["防御工事 · "+c.towerGroups.flat().length,"武器库","已部署 · "+s.towers.length+"/"+c.maxTowers,"弹药补给"];
     const tips=["使用全队工事金 · 瞄准地面放置","基地商店 · 新枪附满弹药 · 换枪保留弹量和等级","工事最高三级 · 拆除按耐久结算","免费补给 · 靠近基地弹药箱按 "+window.__keyLabel("KeyT")+" 一键补齐"];
     const away=!base&&(tab===1||tab===3);
-    let html=`<div class="dfTabs">${[1,3,0,2].map(k=>`<button data-tab="${k}" aria-pressed="${k===tab}">${tabs[k]}</button>`).join("")}
-      ${away?`<button data-home>距水晶 ${distance??"—"} m · 返回基地购买 ↗</button>`:`<span>${tips[tab]}</span>`}</div>`;
+    let html=`<div class="dfTabs">${(c.escape?[1,3]:[1,3,0,2]).map(k=>`<button data-tab="${k}" aria-pressed="${k===tab}">${tabs[k]}</button>`).join("")}
+      ${away&&c.escape?`<span>距出生点 ${distance??"—"} m · 返回出生点购买和补给</span>`:away?`<button data-home>距水晶 ${distance??"—"} m · 返回基地购买 ↗</button>`:`<span>${tips[tab]}</span>`}</div>`;
     if(tab===3){
       const carried=loadout.filter(k=>k!=null&&k!==3);
       html+='<section class="stock">'+carried.map(k=>{

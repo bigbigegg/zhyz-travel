@@ -13,9 +13,13 @@
     spitter:'<svg viewBox="0 0 36 26"><path d="M2 22 6 7 17 15 27 4 34 20M1 14 9 3 19 17 30 9 35 24" fill="none" stroke="#6eaaa2" stroke-width="2"/><ellipse cx="18" cy="12" rx="9" ry="10" fill="#244a52"/><path fill="#b6ff27" d="M16 5Q8 8 13 15L16 13ZM20 5Q28 8 23 15L20 13Z"/><path fill="#ffedbe" d="M12 16 16 23 16 17 20 17 20 23 24 16Z"/></svg>',
     lancer:'<svg viewBox="0 0 36 26"><path fill="#a86686" d="M5 2 16 9 18 5 20 9 31 2 26 13 34 9 27 21 18 25 9 21 2 9 10 13Z"/><path fill="#351e40" d="M11 8 18 11 25 8 21 19 18 25 15 19Z"/><circle cx="18" cy="13" r="3" fill="#ffbd55"/><path d="M18 14V25" stroke="#ffd181"/></svg>'
   };
-  const order=Object.keys(traits), gates=["南门","东门","西门"];
+  const order=Object.keys(traits);
   Object.assign(traits,{spitter:"酸液连发两次",lancer:"远距蓄力重击"});
-  const roads=["中轴","东道","外环","田径场","转盘","教学区"];
+  // One source for the objective, HUD alerts and the wave forecast.
+  const campusNames=id=>{
+    const meta=window.__DEPLOY_CONFIG__?.campuses?.[id];
+    return meta ? {...meta,base:meta.home} : {base:"三拱内院",gates:["南门","东门","西门"],roads:["中轴","东道","外环","田径场","转盘","教学区"]};
+  };
   const tones=["#ffc369","#cc9cff","#52e7ee"];
   const panel=document.createElement("div");
   panel.id="dfIntel";panel.hidden=true;panel.setAttribute("aria-label","下一波敌情");
@@ -122,7 +126,7 @@
     }
   }
   function update(s,config){
-    if(!s.intel){
+    if(config.escape||!s.intel){
       if(plan){window.__dfBrief.silence();plan=null;panel.hidden=reopen.hidden=true;wave=0;fade=performance.now()}
       return;
     }
@@ -138,14 +142,7 @@
     const total=lanes.reduce((a,b)=>a+b,0);
     const rifts=s.rifts||[];
     const extra=new Map(rifts);
-    if(config.campus==="sysu"){
-      gates.splice(0,3,"逸仙大道","海琴楼","槿园");
-      roads.splice(0,6,"教学楼中段","若海北岸","运动场","教学楼北段","湖畔支线","东侧林道");
-    }
-    if(config.campus==="zh2z"){
-      gates.splice(0,3,"北校门","教学区","田径场");
-      roads.splice(0,6,"林荫道","架空层","球场南侧","篮球场","东南广场","球场北侧");
-    }
+    const {gates,roads}=campusNames(config.campus);
     const portals=rifts.length?`<div class="riftPlan"><b>虚空之门</b><span>${rifts.map(([id,n])=>roads[id]+" ×"+n).join("　")}</span></div>`:"";
     const summary=gates.map((name,i)=>{
       const ids=active.filter(id=>id%3===i),count=ids.reduce((a,id)=>a+lanes[id]-(extra.get(id)||0),0);
@@ -270,5 +267,5 @@
     u.time.value=now*.001;u.opacity.value=(plan?progress:1-progress)*.86;
     if(now-last>40){last=now;window.__campusRequestRender?.()}
   }
-  window.defenseIntel={update,frame,clear,toggle};
+  window.defenseIntel={update,frame,clear,toggle,campusNames};
 })();

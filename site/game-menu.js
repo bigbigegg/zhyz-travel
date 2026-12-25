@@ -84,7 +84,7 @@
   const eligible = () => window.__campusWorld &&
     !document.body.matches(".fc-aiming,.bb-aiming") && !window.__rocket?.isPlacing?.() &&
     !document.querySelector("#extras[open],#assetPopup[open]") &&
-    !document.hidden && !window.__campusModeOpen && !window.__campusDead &&
+    !document.hidden && !window.__campusModeOpen && (!window.__campusDead || window.__defense?.escape) &&
     !document.querySelector("dialog[open],#dfLink:not([hidden]),#cover,#name-prompt,#tourBox.map-expanded,#liveCard:not([hidden]),#touchMenu:not([hidden]),#teamPanel:not([hidden]),#clear-memory-modal:not([hidden]),#roomOrientation:not([hidden])") &&
     !document.activeElement?.matches("input,textarea,select,[contenteditable=true]");
   function clear() {
@@ -110,8 +110,8 @@
     // Release only held directions. The simulation, including jumps, keeps ticking.
     for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
     movement.clear();
-    menu.querySelector("header small").textContent = battle ? "校园防线 2126" :
-      (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId === 1 ? "僵尸模式" : "自由漫游");
+    menu.querySelector("header small").textContent = battle ? (window.__defense.escape ? "生化大逃亡" : "校园防线 2126") :
+      (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId === 1 ? "僵尸模式 · 珠海一中" : "自由漫游 · 珠海一中");
     menu.querySelector("header > span").hidden = !battle;
     menu.querySelector("header strong").textContent = battle ? $("dfRoomName").textContent : "";
     menu.querySelector("header b").textContent = battle ? $("dfRoom").textContent : "";

@@ -33,7 +33,7 @@ def put(player, pos):
     player.x, player.y, player.z = (round(v * 50) for v in pos)
 
 
-class CampusTests(unittest.TestCase):
+class CampusTests(unittest.IsolatedAsyncioTestCase):
     def test_plaza_routes_and_rifts(self):
         for lane, end in enumerate(df.PLAZA.ends):
             self.assertGreater(df.PLAZA.rifts[lane], 0)
@@ -51,7 +51,7 @@ class CampusTests(unittest.TestCase):
         for x, _, z in (field.depot, field.home, *field.posts, field.geometry.SPAWN[0]):
             self.assertTrue(field.geometry.walkable(x, z, .9))
 
-    def test_plaza_geometry_and_defense(self):
+    async def test_plaza_geometry_and_defense(self):
         for pos in [df.second.SPAWN[0], df.PLAZA.home, df.PLAZA.depot, *df.PLAZA.posts]:
             self.assertTrue(df.second.walkable(pos[0], pos[2], .85))
         self.assertTrue(df.second.supports((21, .08, -6), 2))

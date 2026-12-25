@@ -79,7 +79,7 @@ return function radar(c,player,yaw,config,s,large){
   const scale=large?3:1
   if(canvas.width!==420*scale){canvas.width=420*scale;canvas.height=300*scale}
   if(!config||!s)return
-  const routes=s.routes||[0,1,2],key=routes.join()+large
+  const routes=config.escape?[]:s.routes||[0,1,2],key=routes.join()+large
   if(cache?.key!==key||cache.config!==config)cache={key,config,layer:baseMap(routes,config,large)}
   c.save();c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);c.drawImage(cache.layer,0,0,canvas.width,canvas.height)
   c.setTransform(scale,0,0,scale,180*scale,132*scale)
@@ -99,7 +99,21 @@ return function radar(c,player,yaw,config,s,large){
     const enemy=p[6]==='zombie'
     mark(p,enemy?'#ff405c':'#67ff9e',enemy?1.9:2.7,enemy)
   }
-  mark(config.roads[0].at(-1),'#47ffe3',3.7,true)
+  const home=config.roads[0].at(-1)
+  mark(home,'#47ffe3',3.7,!config.escape)
+  if(config.escape){
+    const [x,z]=project(home)
+    const size=large?7:14
+    c.save();c.translate(x,z)
+    c.strokeStyle='#47ffe3';c.lineWidth=large?1:1.5
+    trace(c,[[0,0],[-size*2,-size*2],[-size*3,-size*2]]);c.stroke()
+    c.textAlign='right';c.font='bold '+size+'px system-ui'
+    c.lineWidth=large?3:5;c.strokeStyle='#091d29';c.fillStyle='#93ffed'
+    const label=large?'出生点 · 商店':'出生点'
+    c.strokeText(label,-size*3,-size*1.65);c.fillText(label,-size*3,-size*1.65)
+    c.restore()
+    mark(config.depot,'#a6ff93',2.4)
+  }
   if(large){
     const [x,z]=project(config.depot)
     c.strokeStyle='#9affbb';c.lineWidth=1

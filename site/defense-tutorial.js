@@ -1,8 +1,7 @@
 // Show only after spawning, so the controls refer to the live HUD and bindings.
 (() => {
   "use strict";
-  const key="zhyz.defense.tutorial.v1";
-  const pages=[
+  const defensePages=[
     ["守住基地水晶","敌人会沿三条道路和虚空之门进攻。水晶耐久归零，行动就会失败。",[
       [["KeyW","KeyA","KeyS","KeyD"],"移动，鼠标转动视角"],
       [["Space","ShiftLeft"],"先跳跃，再在空中按第二个键向前冲刺"],
@@ -26,6 +25,16 @@
       [["KeyK"],"接管或离开固定机枪，松开左键散热"],
       [["KeyG"],"开始倒计时，再按立即开波"]]]
   ];
+  const escapePages=[
+    ["生化大逃亡","每波 5 分钟。感染者从四周出现，会追踪、跳跃和爬楼。坚持到倒计时结束，至少一人存活即可过关。",defensePages[0][2]],
+    defensePages[1],
+    ["补给与生存","全队覆没即失败。只要有队友坚持到最后，下一波所有人都能在出生点复活。",[
+      [["KeyB"],"在出生点购买和升级武器，免费补齐弹药"],
+      [["KeyT"],"靠近绿色弹药箱，一次补齐所有弹药和手雷"],
+      [["KeyM"],"查看出生点、队友与感染者的位置"],
+      [["KeyG"],"开始倒计时，再按立即开波"]]]
+  ];
+  let pages=defensePages,key;
   const style=document.createElement("style");
   style.textContent=`
     #dfGuide{margin:auto;position:fixed;inset:0;width:min(520px,88vw);max-height:90dvh;box-sizing:border-box;
@@ -63,7 +72,6 @@
   document.body.append(dialog);
   const [skip,back,next]=dialog.querySelectorAll("button");
   let step=0,pending=false,seen=false;
-  try{seen=localStorage.getItem(key)==="done"}catch{}
   function paint(){
     const [title,tip,rows]=pages[step];
     dialog.querySelector("b").textContent="新手教程　0"+(step+1)+" / 03";
@@ -103,7 +111,11 @@
       else back.click();
     }
   },true);
-  function join(){
+  function join(escape){
+    pages=escape?escapePages:defensePages;
+    key=escape?"zhyz.escape.tutorial.v1":"zhyz.defense.tutorial.v1";
+    seen=false;
+    try{seen=localStorage.getItem(key)==="done"}catch{}
     const settings=document.getElementById("openBindings");
     if(settings&&!document.getElementById("dfReplay")){
       const replay=document.createElement("button");

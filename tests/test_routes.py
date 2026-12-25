@@ -36,11 +36,12 @@ class RouteTests(unittest.TestCase):
             "bytes": len(sysu) + 10967756 + radio.stat().st_size,
             "modelBytes": 10967756, "digest": hashlib.sha256(sysu).hexdigest()[:16],
         })
-        extra = [site / "defense-portraits.webp", site / "maps/lineup-2126.webp",
+        extra = [site / "defense-portraits.webp", site / "maps/lineup-2126.webp", *site.glob("maps/*-front.webp"),
+                 *audio.glob("survival-*.m4a"),
                  *audio.glob("turrets-*.wav"), *audio.glob("defense-*.wav"),
                  audio / "dispatch-74cd2bb43a350f51.m4a", audio / "riftwind-51a2ea01ec582911.m4a"]
         self.assertEqual(assets["extra"], len(bundle) + sum(p.stat().st_size for p in extra))
-        shared = [site / "index.html", site / "maps/zhuhai-front-v1.webp", site / "mob-marker.svg",
+        shared = [site / "index.html", site / "maps/awakening-v2.webp", site / "mob-marker.svg",
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
         shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense"))
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
@@ -69,18 +70,21 @@ class RouteTests(unittest.TestCase):
         plans = {"".join(map(str, active_routes(wave))) for wave in range(1, 102)}
         digits = {f"count{n}" for n in range(1, 11)}
         self.assertEqual(set(cues), plans | {"p"+key for key in plans} | digits | {"brief", "plaza"})
-        university = json.loads(re.search(r"const universityCues\s*=\s*(\{.*?\});", script, re.S)[1])
-        filename = re.search(r"/audio/(zhuhai-([0-9a-f]{16})\.m4a)", script)
-        audio = (site / "audio" / filename[1]).read_bytes()
-        self.assertEqual(hashlib.sha256(audio).hexdigest()[:16], filename[2])
-        self.assertEqual(set(university), {"u" + key for key in plans} | {"university"})
-        end = 0
-        for key, (offset, duration) in sorted(university.items(), key=lambda item: item[1][0]):
-            self.assertGreaterEqual(offset, end, key)
-            self.assertGreater(duration, 0, key)
-            if key != "university":
-                self.assertLess(duration, 4.55, key)
-            end = offset + duration
+        for campus, stem, prefix in (("university", "zhuhai", "u"), ("east", "east", "e"),
+                                     ("zju", "zju", "zju"), ("scut", "scut", "scut"), ("gzhu", "gzhu", "gzhu")):
+            with self.subTest(campus=campus):
+                table = json.loads(re.search(r"const "+campus+r"Cues\s*=\s*(\{.*?\});", script, re.S)[1])
+                filename = re.search(r"/audio/("+stem+r"-([0-9a-f]{16})\.m4a)", script)
+                audio = (site / "audio" / filename[1]).read_bytes()
+                self.assertEqual(hashlib.sha256(audio).hexdigest()[:16], filename[2])
+                self.assertEqual(set(table), {prefix + key for key in plans} | {campus})
+                end = 0
+                for key, (offset, duration) in sorted(table.items(), key=lambda item: item[1][0]):
+                    self.assertGreaterEqual(offset, end, key)
+                    self.assertGreater(duration, 0, key)
+                    if key != campus:
+                        self.assertLess(duration, 4.55, key)
+                    end = offset + duration
         end = 0
         for key, (offset, duration) in sorted(cues.items(), key=lambda item: item[1][0]):
             self.assertGreaterEqual(offset, end, key)
