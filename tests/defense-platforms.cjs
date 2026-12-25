@@ -35,7 +35,7 @@ for (const fps of [10,30,60,120]) {
   assert.equal(m.position.y,0);
   pads.update([],catalog);
 }
-const arch={posts:[[1,2,3]],barriers:[[[4,0,6],150,"timber"]],wallYaw:0};
+const arch={posts:[[1,2,3]],barriers:[[[4,0,6],150,"plate",0,1.02]]};
 pads.update([],arch,[150]);
 assert.equal(pads.ground({x:1,z:3},4,0),3.62);
 assert.equal(pads.ground({x:4.9,z:6},2,0),1.02);
@@ -44,3 +44,22 @@ assert.equal(pads.ground({x:4,z:6},2,0),.34);
 pads.update([],arch,[0]);
 assert.equal(pads.ground({x:4,z:6},2,0),0);
 console.log("Tower platforms: wall, double jump, stacked floors and removal passed at 10–120 FPS");
+
+// The reticle chooses an emplacement independently of proximity and tower focus.
+const dummy=()=>({children:[{},{},{},{},{},{}],setAttribute(){},append(){},insertBefore(){}});
+context.document={head:dummy(),createElement:dummy,getElementById:dummy,addEventListener(){}};
+context.window.addEventListener=()=>{};
+context.innerWidth=1280;context.innerHeight=720;
+context.window.__defense.sight=.5;
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../site/defense-interact.js"),"utf8"),context);
+const aimed=context.window.__defenseInteract.aimedPost;
+const model={unit:1.3,postReach:24,postHeight:1.85,posts:[[0,0,5],[3,0,6]],towerHeights:[1.9]};
+const empty={towers:[]};
+const aim=(x,z=0,dz=1)=>({aimRay:()=>({origin:[x,1.5,z],direction:[0,0,dz]}),sightDistance:(_,d)=>d});
+assert.equal(aimed(aim(3),[0,0,0],empty,model),1);
+assert.equal(aimed(aim(0,4.1),[0,0,4.1],empty,model),0);
+assert.equal(aimed(aim(0,4.1,-1),[0,0,4.1],empty,model),undefined);
+assert.equal(aimed(aim(0),[0,0,-20],empty,model),undefined);
+assert.equal(aimed({...aim(0),sightDistance:()=>1},[0,0,0],empty,model),undefined);
+assert.equal(aimed(aim(0),[0,0,0],{towers:[[7,0,1,[0,0,2]]]},model),undefined);
+console.log("Emplacement selection: priority, range, close focus and occlusion passed");

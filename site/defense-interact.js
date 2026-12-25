@@ -13,8 +13,33 @@
     <span><kbd data-code="KeyX">X</kbd><b>拆除</b></span>
     <div class="dfUpStats"></div>`;
   const [name, level, upgrade, , remove, stats] = panel.children;
+  const hint = document.createElement("div");
+  hint.id = "dfPostHint";
+  hint.hidden = true;
+  hint.setAttribute("role","status");
+  hint.innerHTML = `<kbd data-code="KeyK">K</kbd><strong></strong><small></small>`;
+  hud.append(hint);
   const style = document.createElement("style");
   style.textContent = `
+    #dfPostHint{left:50%;top:calc(var(--dfSight,43%) + clamp(34px,7vh,66px));transform:translateX(-50%);
+      display:grid;grid-template-columns:auto 1fr;gap:3px 12px;align-items:center;padding:8px 38px;
+      background:linear-gradient(90deg,transparent,#071217ce 19% 81%,transparent);
+      text-shadow:0 2px 5px #061016;white-space:nowrap;pointer-events:none;color:#fff}
+    #dfPostHint:before{content:"";position:absolute;left:50%;top:-12px;width:11px;height:11px;
+      transform:translateX(-50%) rotate(45deg);border:solid #ffda85;border-width:0 3px 3px 0;filter:drop-shadow(0 1px 3px #060f18)}
+    #df #dfPostHint kbd{grid-row:1/3;font:850 22px/1 system-ui;color:#17222b;background:#ffda85;text-shadow:none;
+      padding:7px 10px;text-align:center;min-width:19px;border:1px solid #fff1ca;border-bottom:4px solid #c68a38;
+      border-radius:5px;box-shadow:0 2px 7px #0009}
+    #dfPostHint strong{font:800 clamp(16px,2.4vh,21px)/1.2 system-ui;letter-spacing:.06em}
+    #dfPostHint small{font:650 12px/1.3 system-ui;color:#ffda85;letter-spacing:.06em}
+    #dfPostHint.busy{display:block;text-align:center}
+    #dfPostHint.busy small{display:block;margin-top:3px;color:#bcdfea}
+    #dfPostHint.busy:before{border-color:#bcdfea}
+    #df:has(#dfThreat:not([hidden]),#dfNotice:not(:empty)) #dfPostHint{visibility:hidden}
+    @media(prefers-reduced-motion:no-preference){
+      #dfPostHint:not([hidden]) kbd{animation:dfKeyIn .21s ease-out}
+      @keyframes dfKeyIn{from{transform:scale(1.28);filter:brightness(1.5)}}
+    }
     #dfTowerFocus{
       left:50%;top:calc(var(--dfSight,43%) + 46px);transform:translateX(-50%);display:grid;align-items:center;
       grid-template-columns:repeat(5,auto);gap:6px 13px;white-space:nowrap;padding:8px 14px;background:var(--dfPanel);border:1px solid #bbecff42;
@@ -41,14 +66,12 @@
   hud.insertBefore(panel, document.getElementById("dfNotice"));
 
   let target, world, state, config, actions, nextCheck = 0, confirmUntil = 0;
-  function entry(ray, tower, unit, limit) {
-    const [,kind,,p] = tower;
-    const half = (kind === 14 ? 1 : .86) * unit;
+  function entry(ray, p, half, height, limit) {
     let lo = 0, hi = limit;
     for (let axis = 0; axis < 3; axis++) {
       const offset = p[axis] - ray.origin[axis], direction = ray.direction[axis];
       const low = offset - (axis === 1 ? 0 : half);
-      const high = offset + (axis === 1 ? config.towerHeights[kind] * unit : half);
+      const high = offset + (axis === 1 ? height : half);
       if (Math.abs(direction) < 1e-7) {
         if (low > 0 || high < 0) return Infinity;
         continue;
@@ -62,7 +85,7 @@
     return lo > 0 ? lo : Infinity;
   }
 
-  function pick(pos) {
+  function pick(pos, world, state, config) {
     const unit = config.unit, range2 = (10 * unit) ** 2;
     let ray, nearest, depth = Infinity;
     for (const tower of state.towers) {
@@ -70,10 +93,27 @@
       if (dx*dx + dy*dy + dz*dz > range2) continue;
       ray ||= world.aimRay(innerWidth * .5, innerHeight * window.__defense.sight);
       if (!ray) return;
-      const hit = entry(ray, tower, unit, depth);
+      const kind = tower[1];
+      const hit = entry(ray, p, (kind===14?1:.86)*unit, config.towerHeights[kind]*unit, depth);
       if (hit < depth) {
         depth = hit;
         nearest = tower;
+      }
+    }
+    for (let i=0; i<config.posts.length; i++) {
+      const p=config.posts[i], dx=pos[0]-p[0], dy=pos[1]-p[1], dz=pos[2]-p[2];
+      if (Math.abs(dy)>3 || dx*dx+dy*dy+dz*dz > config.postReach**2) continue;
+      ray ||= world.aimRay(innerWidth*.5, innerHeight*window.__defense.sight);
+      if (!ray) return;
+      // At the handles the first-person camera can be inside the selection box.
+      // Keep the prompt there only while looking into the receiver.
+      const inside=Math.abs(ray.origin[0]-p[0])<.94 && Math.abs(ray.origin[2]-p[2])<.94 &&
+        ray.origin[1]>=p[1] && ray.origin[1]<p[1]+config.postHeight+.24;
+      const hit=inside ? entry(ray,p,.54,config.postHeight+.24,depth) :
+        entry(ray,p,.94,config.postHeight+.24,depth);
+      if (hit < depth) {
+        depth=hit;
+        nearest={post:i};
       }
     }
     if (!nearest || !(world.sightDistance(ray,depth) >= depth - .015)) return;
@@ -113,12 +153,13 @@
       actions.focus(null);
       panel.hidden = true;
     }
+    if(!hint.hidden)hint.hidden=true;
     target = actions = world = state = config = null;
     nextCheck = confirmUntil = 0;
   }
   function frame(now,w,pos,s,c,callbacks) {
-    if (!s?.towers?.length || s.phase === "lost") {
-      if (target) clear();
+    if (!s || s.phase === "lost") {
+      clear();
       return;
     }
     const changed = s.towers !== state?.towers;
@@ -129,7 +170,22 @@
     actions = callbacks;
     if (!changed && !repaint && now < nextCheck) return;
     nextCheck = now + 50;
-    const hit = pick(pos);
+    const hit = pick(pos,w,s,c);
+    if (hit?.post!=null) {
+      if (target) {actions.focus(null);target=null;confirmUntil=0;panel.hidden=true}
+      const busy=s.seats[hit.post]!=null;
+      const key=String(hit.post)+busy;
+      if(hint.dataset.post!==key){
+        hint.dataset.post=key;
+        hint.classList.toggle("busy",busy);
+        hint.firstElementChild.hidden=busy;
+        hint.querySelector("strong").textContent=busy?"队友操作中":"接管重机枪";
+        hint.querySelector("small").textContent="三拱门  0"+(hit.post+1)+"　·　"+(busy?"已占用":"无限弹药");
+      }
+      if(hint.hidden)hint.hidden=false;
+      return;
+    }
+    if(!hint.hidden)hint.hidden=true;
     if (!hit) {
       if (target) clear();
       return;
@@ -155,7 +211,7 @@
     if (e.repeat) return;
     // Recast on keydown; even fast camera movement must not confirm a previous tower.
     const pos = world.getPlayer()?.position;
-    if (!pos || !same(target,pick(pos))) return clear();
+    if (!pos || !same(target,pick(pos,world,state,config))) return clear();
     const [id,,tier] = target, run = actions;
     if (e.code === "KeyX") {
       const now = performance.now();
@@ -178,5 +234,7 @@
   },true);
   window.addEventListener("blur",clear);
   document.addEventListener("visibilitychange",clear);
-  window.__defenseInteract = {frame,clear};
+  window.__defenseInteract = {frame,clear,
+    aimedPost:(w,pos,s,c)=>pick(pos,w,s,c)?.post
+  };
 })();

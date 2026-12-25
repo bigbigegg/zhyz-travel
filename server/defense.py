@@ -138,21 +138,69 @@ POST_HEIGHT = 1.85
 POST_REACH = 24
 POST_RANGE = 112
 POST_INTERVAL = .068
-POST_HEAT = 2
-POST_COOL = 26
-POST_UNLOCK = 25
+POST_BELT = 150  # ~10 seconds at full rate, no reload.
+POST_HEAT = 100 / POST_BELT
+POST_COOL = 36
+POST_UNLOCK = 35
+POST_DELAY = .18
 WALL_YAW = .407
-WALL_POS = (-100.0, .07, -192.48)
+WALL_POS = (-100.0, .05, -192.48)
 SIDE = (math.cos(WALL_YAW), -math.sin(WALL_YAW))
-BARRIERS = tuple(
-    ((round(WALL_POS[0]+dx*SIDE[0], 2), WALL_POS[1], round(WALL_POS[2]+dx*SIDE[1], 2)), hp, kind)
-    for dx, hp, kind in ((-2.6, 150, "timber"), (0, 320, "concrete"), (2.6, 220, "bags"))
+
+# Stair-local coordinates: eight contiguous panels, four staggered forward
+# positions and two angled returns. Each is separately destructible.
+def cover_panel(offset, gap, angle, hp, kind, height):
+    x = WALL_POS[0] + offset * SIDE[0] - gap * SIDE[1]
+    z = WALL_POS[2] + offset * SIDE[1] + gap * SIDE[0]
+    # The raised traffic island starts just behind the first pair of sandbags.
+    y = .195 if gap > 6 else .063 if offset in (-7.8,10.4) else WALL_POS[1]
+    return ((round(x, 2), y, round(z, 2)), hp, kind, WALL_YAW + angle, height)
+
+
+FILES = (0, -2.6, 2.6, -5.2, 5.2, -7.8, 7.8, 10.4)
+FRONT = {1: (8, 7.35), 2: (9, 7.35), 3: (10, 4.1), 4: (11, 4.1)}
+BARRIERS = (
+    cover_panel(FILES[0], .55, 0, 150, "plate", 1.08),
+    cover_panel(FILES[1], .55, 0, 180, "concrete", 1.2),
+    cover_panel(FILES[2], .55, 0, 170, "bags", .99),
+    cover_panel(FILES[3], .55, 0, 150, "bags", .99),
+    cover_panel(FILES[4], .55, 0, 180, "concrete", 1.2),
+    cover_panel(FILES[5], .55, 0, 160, "gabion", 1.32),
+    cover_panel(FILES[6], .55, 0, 150, "plate", 1.08),
+    cover_panel(FILES[7], .55, 0, 160, "gabion", 1.32),
+    *(cover_panel(FILES[i], gap, .25 if i % 2 else -.25, 90,
+                  "sand" if gap > 6 else "gabion", 1.32)
+      for i, (_, gap) in FRONT.items()),
+    cover_panel(-9.15, 1.85, 1.36, 120, "plate", 1.08),
+    cover_panel(11.75, 1.85, -1.36, 120, "plate", 1.08),
 )
+# The two outermost files round the end caps before reaching the main line.
+APPROACH = {**FRONT, 5: (12, 3.05), 7: (13, 3.05)}
+COVER_AXES = tuple((math.cos(b[3]), math.sin(b[3])) for b in BARRIERS)
+
+
+def behind_cover(s, start, end):
+    """Intersect a ranged shot at torso height with the surviving courses."""
+    dx, dy, dz = (b-a for a,b in zip(start, end))
+    for i, hp in enumerate(s["walls"]):
+        if not hp:
+            continue
+        (x, y, z), maximum, _, _, height = BARRIERS[i]
+        c, sn = COVER_AXES[i]
+        speed = dx*sn + dz*c
+        if abs(speed) < 1e-6:
+            continue
+        t = ((x-start[0])*sn + (z-start[2])*c) / speed
+        if 0 < t < 1 and abs((start[0]+dx*t-x)*c - (start[2]+dz*t-z)*sn) <= 1.3:
+            if y <= start[1] + .93 + dy*t <= y + height*math.ceil(hp*3/maximum)/3:
+                return True
+    return False
+
 
 CONFIG = {
     "posts": POSTS, "postHeight": POST_HEIGHT, "postReach": POST_REACH, "postRange": POST_RANGE,
-    "postInterval": POST_INTERVAL, "postCool": POST_COOL, "postUnlock": POST_UNLOCK,
-    "barriers": BARRIERS, "wallYaw": WALL_YAW,
+    "postDelay": POST_DELAY, "postInterval": POST_INTERVAL, "postCool": POST_COOL, "postUnlock": POST_UNLOCK,
+    "barriers": BARRIERS,
     "crateReach": CRATE_REACH,
     "roads": ROADS,
     "unit": UNIT,
@@ -540,7 +588,7 @@ def ranged_attack(z, s, targets, effects):
             choices.append((dist, True, tid, tower["pos"], tower))
     # Bound expensive visibility work even in a dense indoor battery.
     for _, tower, target, aim, stats in sorted(choices)[:4]:
-        if not geometry.visible(origin, aim, .93):
+        if not geometry.visible(origin, aim, .93) or behind_cover(s, origin, aim):
             continue
         delay = .8
         z["yaw"] = math.atan2(aim[0] - origin[0], aim[2] - origin[2])
@@ -559,6 +607,8 @@ def resolve_bolts(s, targets, attacks, effects):
         due, source, tower, target, origin, aim, damage, name = shot
         if due > clock:
             pending.append(shot)
+        elif behind_cover(s, origin, aim):
+            continue
         elif tower:
             t = s["towers"].get(target)
             if t and tuple(t["pos"]) == aim:
@@ -1048,18 +1098,21 @@ def siege(s, z, dt, events):
 
 
 def breach(s, z, queues, events):
-    """Two files per barricade, only the front rank strikes. Keep the file's
-    path continuous when a slot opens or a panel collapses."""
+    """Route ground enemies through the outer cover, then the matching stair panel."""
     left = remaining(z)
-    if left > 34 or left < 15 or z["type"] in AIR or (not any(s["walls"]) and not z.get("file")):
+    if left > 42 or left < 15 or z["type"] in AIR:
         return False
-    track = (z["id"] - 64001) % 6
-    section = track % 3
-    closed = s["walls"][section] and left >= 19.5
+    track = (z["id"] - 64001) % len(FILES)
+    section, depth = track, .55
+    if track in APPROACH:
+        outer, gap = APPROACH[track]
+        if left >= 20.45 + gap and s["walls"][outer]:
+            section, depth = outer, gap
+    closed = left >= 19.5 and s["walls"][section]
     if not closed and not z.get("file"):
         return False
     rank = queues[track]
-    stop = min(33.9, 21.55 + rank * 1.22)
+    stop = min(41.9, 21.55 + depth + rank * 1.22)
     if closed:
         queues[track] += 1
         if left <= stop:
@@ -1067,13 +1120,14 @@ def breach(s, z, queues, events):
             z["d"] = ENDS[z["lane"]] - stop
             z["velocity"] = 0
     z["file"] = True
-    x, _, depth = BARRIERS[section][0]
-    lateral = .54 if track >= 3 else -.54
     gap = left - 20.45
-    tx = x + SIDE[0]*lateral - SIDE[1]*gap
-    tz = depth + SIDE[1]*lateral + SIDE[0]*gap
+    offset = FILES[track]
+    if track in (5, 7):
+        offset += (-1 if track == 5 else 1) * max(0, min(1, (gap-1.6)/2.25))
+    tx = WALL_POS[0] + SIDE[0]*offset - SIDE[1]*gap
+    tz = WALL_POS[2] + SIDE[1]*offset + SIDE[0]*gap
     xyz, yaw = sample(z["d"], z["lane"])
-    mix = max(0, (left-24)/10, (20.45-left)/5.45)
+    mix = max(0, (left-30)/12, (20.45-left)/5.45)
     z.update(x=tx+(xyz[0]-tx)*mix, y=xyz[1], z=tz+(xyz[2]-tz)*mix,
              yaw=WALL_YAW-math.pi if mix < .5 else yaw)
     if not closed or left > stop:
@@ -1147,8 +1201,10 @@ async def post_fire(hub, room, player, data, now):
         return
     post["ready"] = max(now, post["ready"]) + POST_INTERVAL
     post["heat"] = min(100, post["heat"] + POST_HEAT)
+    if post["heat"] > 99.999:
+        post["heat"] = 100
     post["hot"] = post["heat"] >= 100
-    post["at"] = now + .28
+    post["at"] = now + POST_DELAY
     x, y, depth = POSTS[index]
     origin = (x, y+POST_HEIGHT, depth)
     limit = min(POST_RANGE, data[4])
@@ -1523,7 +1579,7 @@ class Defense:
             attacks, effects = [], []
             if s["bolts"]:
                 resolve_bolts(s, targets, attacks, effects)
-            queues, blows = [0] * 6, []
+            queues, blows = [0] * len(FILES), []
             ordered = sorted(room.zombies, key=remaining) if any(s["walls"]) else room.zombies
             for z in ordered:
                 if z.get("dead"):
@@ -1569,9 +1625,9 @@ class Defense:
                 (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], z["lane"])
                 if z["boss"]:
                     z["x"] += 2.2 * max(0, 1-(remaining(z)-SIEGE_STOP)/12)
-                if s["wave"] == 1 and 35 < remaining(z) < 68:
+                if s["wave"] == 1 and 42 < remaining(z) < 68:
                     # Fan out on the straight approach, then file into the barricades.
-                    blend = min(1, (remaining(z)-35)/5, (68-remaining(z))/6, z["d"]/5)
+                    blend = min(1, (remaining(z)-42)/5, (68-remaining(z))/6, z["d"]/5)
                     z["x"] += ((z["id"] % 5)-2) * .68 * blend
                 if z["type"] == "leaper":
                     z["y"] += 0.55 * abs(math.sin(clock * 4))

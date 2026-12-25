@@ -66,57 +66,160 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
     pivot.rotation.set(.14,index?-.1:.035,0,"YXZ");
     return {root,pivot,receiver,kick:0};
   });
-  const walls=config.barriers.map(([pos,max,kind])=>{
-    const root=new Group();
-    root.position.fromArray(pos);root.rotation.y=config.wallYaw;base.add(root);
-    const pieces=[];
-    // Losing one third of durability tears away a distinct layer.
-    for(let row=0;row<3;row++){
-      const layer=model("tower-wall-"+kind+row,(part,box,oval,face)=>{
-        if(kind==="bags"){
-          for(let j=0;j<4;j++){
-            const x=(j-1.5)*.62+(row%2?.054:-.026);
-            const y=.154+.277*row;
-            oval(x,y,0,.357,.195,.379,[0x99865e,0x807451,0x716749][(j+row)%3],.05*Math.sin(j+row),9);
-            for(const side of [-1,1])box(x+.023,y,side*.354,.32,.018,.017,0xc1ac7d);
-          }
-        }else if(kind==="timber"){
-          const y=.19+row*.32;
-          box(0,y,0,2.53,.295,.52,[0x835231,0xac7948,0x946340][row],.023);
-          for(const x of [-1.03,0,1.03]){
-            box(x,y,0,.102,.331,.566,slate);
-            for(const side of [-1,1])part(x,y,side*.288,.05,.036,.05,alloy,6,1,true);
-          }
-          for(let i=0;i<7;i++)for(const side of [-1,1])
-            box(.8*Math.sin(i*13+row),y+.1*Math.cos(3*i),side*.262,.18+.04*i,.013,.008,0x66381f);
-        }else{
-          const y=.19+.34*row,w=[.43,.29,.21][row],h=[.29,.21,.21][row];
-          part(0,y,0,2.54,.35,w*2,0x919794,4,h/w);
-          if(row===2)for(const side of [-1,1]){
-            const z=side*.216;
-            box(0,y,z,2.45,.22,.018,dark);
-            for(let i=0;i<7;i++){
-              const x=i*.33-1.16;
-              const a=[x,y-.104,z*1.06],b=[x+.15,y-.104,z*1.06],
-                c=[x+.27,y+.104,z*1.06],d=[x+.12,y+.104,z*1.06];
-              face(a,b,c,yellow);face(a,c,d,yellow);
+  // One cached mesh per material and damage stage. All straps, face plates,
+  // paint, wire and fasteners are baked into that single draw.
+  function panel(kind,rows,height){
+    return model("tower-arch-"+kind+rows,(part,box,oval,face,ring,hull)=>{
+      const bone=0xd8d2b8,rust=0x715338,stone=0x8d9188,drab=0x505643;
+      const H=height*rows/3;
+      const strip=(x,y,z,w,h,c)=>box(x,y,z,w,h,.018,c,0);
+      function slash(x,y,z,w,h,dx,c){
+        const a=[x,y,z],b=[x+w,y,z],d=[x+dx,y+h,z],e=[d[0]+w,d[1],z];
+        face(a,b,e,c);face(a,e,d,c);
+      }
+      function bags(row,y,h){
+        const count=row%2?5:4;
+        for(let i=0;i<count;i++){
+          const short=count===5&&(i===0||i===4);
+          const x=count===4?(i-1.5)*.64:short?(i===0?-1.11:1.11):(i-2)*.64;
+          const fill=[0x96865f,0xa49570,0x837958,0x988961][(i+row*3)%4];
+          const w=short?.183:.35;
+          const a=y+.5*h+.009*Math.sin(7*i);
+          // Flattened cloth section with compressed corners and a pinched seam.
+          const fold=(j,z,rise)=>{
+            const theta=j*Math.PI/6;
+            const puff=v=>Math.sign(v)*Math.pow(Math.abs(v),.53);
+            const ripple=.018*Math.sin(j*7+i*13+row+z*20);
+            return [x+puff(Math.cos(theta))*w*(1-.18*Math.abs(z)/.42)+ripple*.29,
+              a+puff(Math.sin(theta))*h*.535*rise+ripple*rise,z];
+          };
+          const bands=[[-.412,.08],[-.388,.54],[-.296,.95],[0,1],[.296,.95],[.388,.54],[.412,.08]];
+          let prev;
+          for(const [z,rise] of bands){
+            const loop=Array.from({length:12},(_,j)=>fold(j,z,rise));
+            if(prev)for(let j=0;j<12;j++){
+              const k=(j+1)%12;
+              const shade=.83+.19*Math.sin(j*Math.PI/6)+.06*Math.cos(7*j+i);
+              face(prev[j],prev[k],loop[j],fill,shade);face(prev[k],loop[k],loop[j],fill,shade);
             }
+            prev=loop;
           }
-          if(!row)for(const side of [-1,1])part(side*.94,.435,0,.041,.73,.041,0x633e2b,7);
+          for(const side of [-1,1]){
+            strip(x,a,side*.411,w*1.65,.035,0xb5a987);
+            for(let k=-1;k<=1;k++)strip(x+w*k*.38,a,side*.424,.012,.026,rust);
+          }
         }
-      });
-      pieces.push(layer);root.add(layer);
-    }
-    return {root,pieces,max,kind,pos,until:0};
+      }
+      if(kind==="bags"||kind==="sand"){
+        const step=height/3;
+        for(let row=0;row<rows;row++)bags(row,row*step,step);
+        if(kind==="sand")for(const x of [-.89,.89]){
+          box(x,H/2,0,.102,H+.035,.864,drab);
+          for(const side of [-1,1]){
+            strip(x,H-.146,side*.442,.132,.104,steel);
+            strip(x,H-.146,side*.454,.082,.055,dark);
+          }
+        }
+      }else if(kind==="gabion"){
+        // Two earth-filled wire baskets, reinforced frame and canvas lining.
+        for(const x of [-.645,.645]){
+          box(x,H*.49,0,1.266,H*.98,.91,0x847452,.038);
+          box(x,H-.019,0,1.24,.07,.86,0x675538);
+          for(let n=0;n<7;n++)oval(x+.47*Math.sin(n*2.3),H,.3*Math.cos(n*4),.16,.055,.11,n%2?0x8f7852:0x574b35,0,6);
+          for(const side of [-1,1]){
+            const z=side*.46;
+            for(let n=-4;n<=4;n++)strip(x+n*.147,H/2,z,.015,H,slate);
+            for(let n=0;n<=rows*3;n++)strip(x,n*H/(rows*3),z+side*.01,1.27,.014,steel);
+            for(const dx of [-.54,.54])strip(x+dx,H/2,side*.488,.067,H,drab);
+            strip(x,H*.55,side*.48,1.28,.092,drab);
+            strip(x,H*.55,side*.493,.19,.066,bone);
+            box(x,H,side*.44,1.28,.046,.066,steel,0);
+          }
+        }
+      }else{
+        const plate=kind==="plate";
+        for(const x of [-.97,.97])box(x,.055,0,.39,.11,1.02,dark,.03);
+        hull(0,plate?slate:stone,[[-.46,1.25,.055,.19],[-.31,1.29,.033,Math.min(.45,H)],
+          [-.24,1.29,.03,H],[.24,1.29,.03,H],[.31,1.29,.033,Math.min(.45,H)],[.46,1.25,.055,.19]]);
+        for(const side of [-1,1]){
+          for(const x of [-1.104,1.104]){
+            box(x,H*.5,side*.31,.17,H,.16,plate?steel:slate,.018);
+            for(const y of [.18,H-.089])part(x,y,side*.4,.057,.033,.057,alloy,6,1,true);
+            strip(x,H-.18,side*.403,.156,.062,yellow);
+          }
+          if(rows<2)continue;
+          if(plate){
+            box(0,H*.64,side*.292,1.928,H*.52,.123,paint,.048);
+            for(const x of [-.76,.76]){
+              for(let j=0;j<3;j++)strip(x,H*.54+j*.06,side*.357,.254,.025,dark);
+              for(let j=0;j<2;j++)strip(x+.2*(x<0?1:-1),H*.53+j*.107,side*.36,.071,.054,j?bone:yellow);
+            }
+            for(const sign of [-1,1])for(const y of [.49,.66])
+              slash(sign<0?-.29:.19,H*y,side*.366,.1,.119,-sign*.24,bone);
+          }else{
+            box(0,H-.182,side*.285,1.96,.265,.085,slate,.023);
+            for(let k=-3;k<=3;k++)slash(k*.25-.123,H-.293,side*.334,.117,.223,.14,yellow);
+            for(const x of [-.67,.67])strip(x,.28,side*.332,.35,.079,dark);
+          }
+        }
+        box(0,H+.008,0,2.48,.052,.51,plate?steel:0xb7b9b2,.009);
+        if(rows===3)for(const x of [-1.11,1.11]){
+          box(x,H+.068,0,.172,.094,.16,dark,.01);
+          box(x,H+.13,0,.134,.054,.123,yellow,.008);
+        }
+      }
+    });
+  }
+  // All soft contact shadows share one transparent draw. The buffer is only
+  // rebuilt when a barricade disappears or returns after a boss wave.
+  const shadeGeo=new kit.BufferGeo(),shadeMat=new kit.Shader({
+    transparent:true,depthWrite:false,side:kit.DoubleSide,
+    vertexShader:`attribute vec2 edge; varying vec2 offset;
+      void main(){offset=edge;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 offset;
+      void main(){
+        float r=length(max(abs(offset)-vec2(1.10,.25),vec2(0.)));
+        gl_FragColor=vec4(.023,.029,.035,.49*(1.-smoothstep(.03,.62,r)));
+      }`
   });
-  function damage(i,hp,animate){
-    const w=walls[i];
-    w.root.visible=hp>0;
-    w.pieces.forEach((mesh,row)=>mesh.visible=hp>w.max*row/3);
+  const shades=new kit.Mesh(shadeGeo,shadeMat);
+  shadeMat.forceSinglePass=true;
+  const positions=new kit.F32(new Float32Array(config.barriers.length*18),3);
+  const edges=new kit.F32(new Float32Array(config.barriers.length*12),2);
+  shadeGeo.setAttribute("position",positions);shadeGeo.setAttribute("edge",edges);
+  shades.frustumCulled=false;base.add(shades);
+  let shadowsDirty=true;
+  function syncShadows(){
+    let k=0;
+    for(const w of walls){
+      if(!w.rows)continue;
+      const [x,y,z]=w.pos,c=Math.cos(w.root.rotation.y),s=Math.sin(w.root.rotation.y);
+      for(const [u,v] of [[-1,-1],[1,-1],[1,1],[1,1],[-1,1],[-1,-1]]){
+        const a=1.77*u,b=.93*v;
+        positions.setXYZ(k,x+a*c+b*s,y+.021,z-a*s+b*c);
+        edges.setXY(k++,a,b);
+      }
+    }
+    shadeGeo.setDrawRange(0,k);
+    edges.needsUpdate=positions.needsUpdate=true;
+    shadowsDirty=false;
+  }
+  const walls=config.barriers.map(([pos,max,kind,yaw,height])=>{
+    const root=panel(kind,3,height);
+    root.position.fromArray(pos);root.rotation.y=yaw;base.add(root);
+    return {root,max,kind,pos,height,rows:3,until:0};
+  });
+  function damage(i,hp,animate,limit=12){
+    const w=walls[i],rows=Math.ceil(hp*3/w.max);
+    if(w.rows!==rows){
+      if(!rows||!w.rows)shadowsDirty=true;
+      if(rows)w.root.geometry=panel(w.kind,rows,w.height).geometry;
+      w.rows=rows;w.root.visible=rows>0;
+    }
     if(!animate)return;
     w.until=performance.now()+160;
-    const color=w.kind==="bags"?0x99865e:w.kind==="timber"?0x835231:steel;
-    for(let j=0;j<(hp?3:12);j++){
+    const color=["sand","bags","gabion"].includes(w.kind)?0x99865e:steel;
+    for(let j=0;j<Math.min(limit,hp?3:12);j++){
       const chip=model("chips-"+color,(_p,box)=>box(0,0,0,.11,.145,.22,color));
       const [x,y,z]=w.pos;
       add(chip,[x+Math.sin(j*11),y+.69,z],[x+Math.sin(j*9)*1.76,y+1.06,z+Math.cos(j)*1.37],520,.51,"chips");
@@ -143,11 +246,16 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
     g.pivot.rotation.set(-pitch,heading,0,"YXZ");
   }
   function frame(now,near){
+    shades.visible=near;
+    if(shadowsDirty&&near)syncShadows();
     for(const g of stations){
       g.root.visible=near;
       g.receiver.position.z=.24-.075*Math.max(0,(g.kick-now)/87);
     }
-    for(const w of walls)w.root.rotation.x=.043*Math.max(0,(w.until-now)/160);
+    for(const w of walls){
+      w.root.visible=near&&w.rows>0;
+      if(w.root.visible)w.root.rotation.x=.043*Math.max(0,(w.until-now)/160);
+    }
   }
-  return {camera,damage,shot,frame};
+  return {camera,damage,shot,frame,dispose(){shadeGeo.dispose();shadeMat.dispose()}};
 };

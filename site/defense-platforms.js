@@ -28,10 +28,10 @@
     for (const [x,y,z] of config?.posts||[])index(x,y,z,y+1.62,.63);
     walls.forEach((hp,i)=>{
       if(!hp)return;
-      const [[x,y,z],max,kind]=config.barriers[i];
-      const top=y+Math.ceil(hp*3/max)*(kind==="bags"?.30:.34);
+      const [[x,y,z],max,,yaw,height]=config.barriers[i];
+      const top=y+Math.ceil(hp*3/max)*height/3;
       for(const offset of [-.88,0,.88]){
-        index(x+offset*Math.cos(config.wallYaw),y,z-offset*Math.sin(config.wallYaw),top,.39);
+        index(x+offset*Math.cos(yaw),y,z-offset*Math.sin(yaw),top,.39);
       }
     });
     if (stood && ground(pos,feet[1]+.025,-Infinity) < feet[1]-.03) world.recheckFooting();

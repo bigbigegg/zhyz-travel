@@ -205,8 +205,9 @@
     if(station>=0)return send("df_mount",-1);
     const w=world(),pos=w.getPlayer()?.position;
     if(!pos)return;
-    let index=-1,nearest=config.postReach;
-    config.posts.forEach(([x,y,z],i)=>{
+    let index=window.__defenseInteract.aimedPost(w,pos,state,config)??-1,nearest=config.postReach;
+    if(index>=0&&state.seats[index]!=null)return notice("这挺机枪已有队友操作");
+    if(index<0)config.posts.forEach(([x,y,z],i)=>{
       const dist=Math.hypot(x-pos[0],y-pos[1],z-pos[2]);
       if(state.seats[i]==null&&dist<=nearest&&Math.abs(y-pos[1])<=3){
         nearest=dist;index=i;
@@ -222,6 +223,7 @@
     release(true);stopMotor(true);window.__defenseDial?.hide();
     window.__defenseRecoil.reset();
     nextFire=aimUntil=0;
+    window.__defenseInteract.clear();
     station=i;
     hud.classList.toggle("mounted",i>=0);mg.hidden=i<0;
     if(i>=0){
@@ -246,7 +248,8 @@
   function heatHUD(now){
     const heat=Math.max(0,mgHeat-Math.max(0,now-mgAt)*.001*config.postCool);
     if(overheated&&heat<=config.postUnlock){overheated=false;notice("机枪已冷却")}
-    const label=(overheated?"过热锁定 ":"热量 ")+Math.ceil(heat)+"%";
+    const unlock=Math.max(0,mgAt-now)*.001+(heat-config.postUnlock)/config.postCool;
+    const label=overheated?"冷却 "+unlock.toFixed(1)+" s":"热量 "+Math.round(heat)+"%";
     if(heatLabel.textContent===label)return;
     heatLabel.textContent=label;
     heatBar.style.transform="scaleX("+heat*.01+")";
@@ -695,7 +698,7 @@
     if(!playing()||blocked()||placing!=null){
       window.__defenseInteract?.clear();
       if(holding||window.__defenseADS.active)release(true);
-    }else if(station<0&&state.towers.length)window.__defenseInteract?.frame(now,w,pos,state,config,actions);
+    }else if(station<0)window.__defenseInteract?.frame(now,w,pos,state,config,actions);
     else window.__defenseInteract?.clear();
     decals?.frame(now);
     if(holding)fire(performance.now(),pos);
@@ -786,7 +789,7 @@
     if(cmd==="df_mg"){
       art?.arch.shot(a,c);
       if(b===self&&station===a){
-        report(d);mgHeat=f;mgAt=performance.now()+280;overheated=wall;
+        report(d);mgHeat=f;mgAt=performance.now()+config.postDelay*1000;overheated=wall;
         if(overheated)holding=false;
       }else if(b!==self){
         const pos=world()?.getPlayer()?.position;
@@ -794,16 +797,18 @@
       }
     }
     if(cmd==="df_walls"){
-      let footingChanged=false;
+      let footingChanged=false,breached=false;
+      const chips=Math.max(1,Math.floor(18/a.length));
       for(const [i,hp,id] of a){
         const max=config.barriers[i][1];
         if(Math.ceil(hp*3/max)!==Math.ceil(state.walls[i]*3/max))footingChanged=true;
         state.walls[i]=hp;
-        art?.arch.damage(i,hp,true);
+        art?.arch.damage(i,hp,true,chips);
         const g=world()?.getRemoteGroup(id);
         if(g)g.userData.strike={at:performance.now(),delay:1};
-        if(!hp)notice(["木墙","混凝土路障","沙袋"][i]+"已被突破");
+        if(!hp)breached=i>=8&&i<12?"前沿掩体已被摧毁":"楼梯防线出现缺口";
       }
+      if(breached)notice(breached);
       if(footingChanged)window.__defensePlatforms.update(state.towers,config,state.walls);
       const pos=world()?.getPlayer()?.position;
       if(pos&&Math.hypot(pos[0]-config.posts[0][0],pos[2]-config.posts[0][2])<35)sound(5,.38);

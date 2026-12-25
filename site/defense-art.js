@@ -1966,7 +1966,7 @@ window.createDefenseArt = function (kit, config) {
     for(const g of models.values())g.dispose();
     gasMat.dispose();plasmaMat.dispose();
     ghostMat.dispose();rangeMat.dispose();deadZone.material.dispose();bloom.dispose();
-    creatures.dispose();
+    arch.dispose();creatures.dispose();
     finish.dispose();grain.dispose();material.dispose();blastMat.dispose();glowTex.dispose();glowMat.dispose();
   }
   return {pose,view,update,preview,focus,reload,frame,burst,shot,kick,dispose,monster,freeze,syncCrates,special,creatures,arch,siege};

@@ -133,7 +133,48 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             await self.advance(.1)
         self.assertEqual(self.s["walls"][0], 0)
         self.assertLess(df.remaining(z), 21)
-        self.assertEqual(self.s["walls"][1:], [320, 220])
+        self.assertEqual(self.s["walls"][1:], [b[1] for b in df.BARRIERS[1:]])
+
+    async def test_forward_cover_before_stair_wall(self):
+        await self.start_fight()
+        df.spawn(self.r)
+        df.spawn(self.r)
+        z = self.r.zombies[-1]
+        self.r.zombies[:] = [z]
+        self.s["left"] = 0
+        z.update(lane=0, d=df.ENDS[0]-29)
+        await self.advance(.1)
+        outer = df.FRONT[1][0]
+        self.assertEqual(self.s["walls"][outer], df.BARRIERS[outer][1]-10)
+        self.assertEqual(self.s["walls"][1], df.BARRIERS[1][1])
+        for _ in range(105):
+            await self.advance(.1)
+        self.assertEqual(self.s["walls"][outer], 0)
+        self.assertLess(self.s["walls"][1], df.BARRIERS[1][1])
+        self.assertEqual(self.s["hp"], 100)
+
+    def test_side_caps_protect_outer_files(self):
+        df.start_wave(self.s, 1)
+        for track in range(len(df.FILES)):
+            df.spawn(self.r)
+            if track not in (5, 7):
+                continue
+            z = self.r.zombies[-1]
+            z["d"] = df.ENDS[z["lane"]] - 24
+            hits = []
+            self.assertTrue(df.breach(self.s, z, [0]*len(df.FILES), hits))
+            self.assertEqual(hits[0][0], 12 if track == 5 else 13)
+            self.assertEqual(self.s["walls"][track], df.BARRIERS[track][1])
+
+    def test_cover_intercepts_bolts_until_destroyed(self):
+        for i, ((x,y,z),hp,_,yaw,height) in enumerate(df.BARRIERS):
+            dx, dz = math.sin(yaw), math.cos(yaw)
+            a,b = (x-dx,y,z-dz),(x+dx,y,z+dz)
+            self.assertTrue(df.behind_cover(self.s,a,b))
+            self.assertFalse(df.behind_cover(self.s,(x-dx,y+3,z-dz),b))
+            self.s["walls"][i] = hp//3
+            self.assertFalse(df.behind_cover(self.s,a,b))
+            self.s["walls"][i] = hp
 
     async def test_post_heat_persists_between_players(self):
         put(self.p, df.POSTS[0])
@@ -148,9 +189,12 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(df.status(self.r)["seats"], [1, 7])
         shot = ["df_mg", 0, 0, 1, 100]
         post = self.s["mounts"][0]
-        for _ in range(50):
+        for _ in range(149):
             await self.cmd(*shot)
             self.now += df.POST_INTERVAL
+        self.assertFalse(post["hot"])
+        await self.cmd(*shot)
+        self.now += df.POST_INTERVAL
         self.assertTrue(post["hot"])
         self.assertEqual(self.p.mode_stats["ammo"], list(df.CAPACITY))
         await self.cmd("df_mount", -1)
@@ -158,7 +202,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await df.mount(self.h, self.r, member, 0, self.now)
         await df.post_fire(self.h, self.r, member, shot, self.now)
         self.assertEqual(post["heat"], 100)
-        self.now += 3.6
+        self.now += 2.0
         await df.post_fire(self.h, self.r, member, shot, self.now)
         self.assertFalse(post["hot"])
         self.assertLess(post["heat"], df.POST_UNLOCK)
@@ -199,7 +243,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         boss["d"] = df.ENDS[boss["lane"]]-df.SIEGE_STOP
         for _ in range(40):
             await self.advance(.1)
-        self.assertEqual(self.s["walls"], [0, 0, 0])
+        self.assertEqual(self.s["walls"], [0] * len(df.BARRIERS))
         self.assertEqual(self.s["hp"], 100)
         self.assertGreater(df.status(self.r)["boss"][-1], 0)
         for _ in range(90):
@@ -209,7 +253,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await df.hit(self.h, self.r, boss, boss["hp"], self.p.id)
         await self.advance(.1)
         self.assertNotIn("boss", df.status(self.r))
-        self.assertEqual(self.s["walls"], [150, 320, 220])
+        self.assertEqual(self.s["walls"], [b[1] for b in df.BARRIERS])
 
     async def test_countdown_every_wave(self):
         self.h.broadcast_fun = AsyncMock()
