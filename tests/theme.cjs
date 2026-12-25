@@ -16,6 +16,22 @@ function pack(index) {
   return data.buffer;
 }
 async function test() {
+  for (const dusk of [false,true]) {
+    let loaded=0;
+    const window = {
+      __campusEntry:Promise.resolve(),
+      __DEPLOY_CONFIG__:{ossUrls:{"/local-assets/dusk-a6a4b6e67b1b8bef.pack":"https://example.invalid/pack"}},
+      __campusLookDevLoadPbrPacks:async()=>{loaded++}
+    };
+    const fetch = async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(3219836)});
+    vm.runInNewContext(source("theme.js"),{window,AbortController,fetch,setTimeout,clearTimeout});
+    const theme=window.__campusTheme;
+    assert.equal(theme.select(dusk),true);
+    await theme.ready;
+    assert.equal(theme.select(!dusk),false);
+    assert.equal(theme.bytes,dusk?3219836:0);
+    assert.equal(loaded,dusk?1:0);
+  }
   const window = {location:{search:""}};
   let badImage = true;
   class Image {

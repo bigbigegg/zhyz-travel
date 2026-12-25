@@ -724,6 +724,7 @@ class Player:
     z: int | None = None
     yaw: int = 0
     air: int = 0  # 移动包末字节，0 落地，1 腾空，2..255 为平飞姿态权重。
+    latency_probe: tuple[bytes, float, int | float] | None = None
     last_say: float = 0.0
     last_fire: float = 0.0
     last_rocket: float = 0.0
@@ -812,6 +813,7 @@ class Room:
         self.owner_id = owner_id
         self.owner_name = owner_name
         self.visibility = "public"
+        self.theme = "classic"
         self.owner_guest = ""
         self.owner_deadline: float | None = None
         self.kicked_until: dict[str, float] = {}
@@ -895,6 +897,7 @@ class DefenseMode(defense.Defense, GameMode):
     walkable = staticmethod(_nav_walkable)
 
     async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
+        await defense.dismount(hub, room, player)
         if room.owner_id == player.id:
             room.owner_id = None
             room.owner_deadline = time.monotonic() + DEFENSE_OWNER_GRACE_S
@@ -3622,7 +3625,7 @@ class CampusHub:
         return await self.handle_live(request, unified=True)
 
     async def handle_live(self, request: web.Request, unified: bool = False) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8192)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8192, autoping=False)
         guest = _defense_guest(request, ws)
         await ws.prepare(request)
 
@@ -3644,6 +3647,14 @@ class CampusHub:
             async for message in ws:
                 if message.type == WSMsgType.TEXT:
                     await self.handle_live_message(player, message.data)
+                elif message.type == WSMsgType.PING:
+                    await ws.pong(message.data)
+                elif message.type == WSMsgType.PONG:
+                    probe = player.latency_probe
+                    if probe and message.data == probe[0]:
+                        player.latency_probe = None
+                        elapsed = (time.monotonic() - probe[1]) * 1000
+                        await self._send_text(ws, compact_json(["pong", probe[2], round(elapsed, 2)]))
                 elif message.type in (WSMsgType.ERROR, WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED):
                     break
         finally:
@@ -3697,6 +3708,16 @@ class CampusHub:
                 return
             token = data[1]
             if isinstance(token, bool) or not isinstance(token, (int, float)):
+                return
+            if len(data) == 3 and data[2] == "ws":
+                # A browser answers control frames on the networking thread. Measure
+                # on one monotonic clock, independent of the client's render queue.
+                now = time.monotonic()
+                if player.latency_probe and now - player.latency_probe[1] < 4:
+                    return
+                tag = secrets.token_bytes(8)
+                player.latency_probe = (tag, now, token)
+                await player.ws.ping(tag)
                 return
             await self._send_text(player.ws, compact_json(["pong", token]))
             return
@@ -5120,7 +5141,10 @@ class CampusHub:
         command = data[0]
         self._expire_defense_rooms_locked(now)
         if command == "room_create" and len(data) >= 3 and data[2] == DefenseMode.id:
-            if len(data) > 4 or (len(data) == 4 and type(data[3]) is not bool):
+            if len(data) == 5 and data[4] not in ("classic", "dusk"):
+                await self._send_text(player.ws, compact_json(["room_error", "invalid_theme"]))
+                return True
+            if len(data) > 5 or (len(data) >= 4 and type(data[3]) is not bool):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_visibility"]))
                 return True
             name = data[1].strip() if isinstance(data[1], str) else None
@@ -5140,7 +5164,9 @@ class CampusHub:
                         owner_id=player.id, owner_name=player.name)
             room.owner_guest = player.guest
             room.owner_deadline = now + DEFENSE_SEAT_S
-            if len(data) == 4 and not data[3]:
+            if len(data) == 5:
+                room.theme = data[4]
+            if len(data) >= 4 and not data[3]:
                 room.visibility = "private"
             room.max_players = DEFENSE_CAPACITY
             room.unlimited = True  # Playtest economy for newly created defense rooms.
@@ -5168,6 +5194,8 @@ class CampusHub:
                 # The returning host may still need time to download the world.
                 room.owner_id = player.id
                 room.owner_deadline = room.reservations[player.ws]
+        if room.theme == "dusk":
+            event.append(room.theme)
         await self._send_text(player.ws, compact_json(event))
         return True
 
@@ -5184,6 +5212,7 @@ class CampusHub:
             "loading": len(room.reservations),
             "system": room.system,
             "visibility": room.visibility,
+            "theme": room.theme,
             "owner": room.owner_name,
             "ownerId": room.owner_id,
             "isOwner": bool(guest and guest == room.owner_guest),
@@ -5289,7 +5318,7 @@ def _server_env() -> str:
 # Classic scripts in dependency order. One request makes a failed download
 # retryable without registering a second set of controls or socket handlers.
 DEFENSE_MODULES = (
-    "audio", "dial", "cast", "brief", "creatures", "view", "art", "map", "rifts",
+    "audio", "dial", "cast", "brief", "creatures", "view", "arch", "art", "map", "rifts",
     "intel", "recoil", "ui", "store", "platforms", "interact", "decals", "guard", "tutorial",
     "defense", "menu", "restart",
 )

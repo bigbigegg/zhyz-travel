@@ -70,11 +70,13 @@
     <div id="dfScore">
       <b id="dfLife"></b><b id="dfWave"></b><b id="dfCash"></b><i></i>
     </div>
+    <div id="dfBoss" hidden><strong>巢母</strong><span></span><b></b><div><i></i></div></div>
     <div id="dfDanger"></div><div id="dfCount" hidden role="status"><span>敌袭倒计时</span><strong></strong></div>
     <div id="dfTools">
       <button id="dfBuild"><svg viewBox="0 0 24 24"><path d="M3 4h4v4h3V4h4v4h3V4h4v8l-3 2 2 7H4l2-7-3-2Z M10 21v-5h4v5"/></svg>商店<kbd data-code="KeyB"></kbd></button>
       <button id="dfGuard" title="正面护盾 · 最长 5 秒，再按收盾 · 冷却 12 秒"><svg viewBox="0 0 24 24"><path d="M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z M12 6l5 2v3q0 4-5 6-5-2-5-6V8Z"/></svg><b>护盾</b><kbd data-code="KeyE"></kbd></button>
       <button id="dfFront"><svg viewBox="0 0 24 24"><path d="M4 12l8-8 8 8M4 20l8-8 8 8"/></svg>前线<kbd data-code="KeyF"></kbd></button>
+      <button id="dfMount" hidden title="靠近三拱门楼梯接管机枪">机枪<kbd data-code="KeyK"></kbd></button>
       <button id="dfHome"><svg viewBox="0 0 24 24"><path d="M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z M12 6v12"/></svg>回防<kbd data-code="KeyH"></kbd></button>
     </div>
     <div id="dfBar">
@@ -88,6 +90,11 @@
         <span id="dfDelta"></span>
         <span id="dfCondition">生命值</span>
         <div id="dfHealthTrack"><i></i><b></b></div>
+      </div>
+      <div id="dfMG" hidden>
+        <strong>拱门重机枪　∞</strong><b></b>
+        <div><i></i></div>
+        <span>松开散热　·　<kbd data-code="KeyK"></kbd> 离开机枪</span>
       </div>
       <button id="dfSwitch" title="切换装备">
         <span id="dfProfile"></span>
@@ -246,6 +253,19 @@
   #dfCount strong{font:900 clamp(31px,5vh,49px)/1 system-ui;letter-spacing:0;font-variant-numeric:tabular-nums}
   #dfCount.urgent{color:#ff9076}
   body.mode-defense #bb-hoop-hint{display:none!important}
+  #dfBoss{left:50%;transform:translateX(-50%);top:68px;width:min(39vw,490px);
+    display:flex;gap:10px;align-items:center;flex-wrap:wrap;row-gap:5px;color:#fff;
+    text-shadow:0 1px 3px #15080b,0 1px 6px #15080b;font:700 13px/1.2 system-ui;font-variant-numeric:tabular-nums}
+  #dfBoss strong{color:#ffcb99;letter-spacing:.12em;font-size:16px}
+  #dfBoss strong:before{content:"◆ ";color:#ff815b}
+  #dfBoss b{margin-left:auto}
+  #dfBoss.charging span{color:#ffe195}
+  #dfBoss div{width:100%;height:10px;transform:skewX(-24deg);background:#240d1cd9;box-shadow:0 0 0 1px #ffd3bd80,0 2px 8px #3a0a1599}
+  #dfBoss i{display:block;height:100%;background:linear-gradient(90deg,#ba2846,#ff5335 75%,#ffa64a);
+    transform-origin:left;transition:transform .12s;mask-image:repeating-linear-gradient(to right,black 0 calc(10% - 2px),transparent calc(10% - 2px) 10%)}
+  #dfBoss:not([hidden])~#dfDanger{top:110px}
+  #df:has(#dfBoss:not([hidden])) #dfGuardStatus{top:calc(var(--guardTop,71px) + 74px)}
+  @media(max-width:900px){#dfBoss{gap:4px;font-size:11px}#dfBoss strong{font-size:13px}}
   #dfDanger{top:69px;font-size:12px;letter-spacing:.4px;padding:5px 14px}
   #dfTools{bottom:26px;left:20px;height:48px}
   #dfTools button{height:100%}
@@ -258,6 +278,7 @@
   @media(max-width:1149px){#dfTools button svg{display:none}#df #dfTools button{padding-inline:7px;gap:5px}}
   @media(max-width:950px){#df #dfTools button{padding-inline:5px;font-size:12px}#df #dfTools kbd{padding-inline:1px}}
   #df:has(#dfThreat:not([hidden])) #dfTowerFocus{visibility:hidden}
+  #dfTools #dfMount{color:#ffce86}
   #dfTools button+button{border-left:1px solid #ffffff23}
   #dfBuild,#dfPlay{color:#112332!important;background:var(--dfGold)!important;font-weight:800!important}
   #dfBuild kbd,#dfPlay kbd{color:inherit;border-color:#5337146b}
@@ -266,6 +287,16 @@
     text-shadow:0 2px 6px #041222b8;isolation:isolate}
   #dfBar:before{content:"";position:absolute;z-index:-1;inset:-24px -24px -18px -40px;
     background:radial-gradient(ellipse at 58% 58%,#05141ea3 0%,#05141e73 44%,transparent 72%)}
+  #df #dfMG{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;color:#f7fcff;gap:6px;font-size:14px}
+  #dfMG strong{font-size:17px}
+  #dfMG b{color:var(--heat);font-variant-numeric:tabular-nums}
+  #dfMG div,#dfMG span{grid-column:1/-1}
+  #dfMG div{height:8px;background:#071829b0;transform:skewX(-16deg)}
+  #dfMG i{display:block;height:100%;background:var(--heat);box-shadow:0 0 8px var(--heat);transform-origin:left}
+  #df.mounted :is(#dfSwitch,#dfReload,#dfTrack,#dfSupply,#dfTowerFocus){display:none!important}
+  body:has(#df.mounted) #walkExit{visibility:hidden}
+  body:has(#df.mounted) #status-hud{right:20px!important}
+  #df.mounted #dfTools button:not(#dfGuard){display:none}
   #dfBar.low{--count:#ffbd77;--trim:#ff9952}
   #dfBar.loading{--trim:var(--dfGold)}
   #dfBar button{padding:0;display:grid;align-items:center;gap:.3em .5em;white-space:nowrap;

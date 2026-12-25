@@ -1849,8 +1849,16 @@ window.createDefenseArt = function (kit, config) {
       shock.material=bloom;add(shock,p,p,510,0,"shock");effects.at(-1).radius=9*config.unit;
     }else if(kind==="frost")freeze(p,0);
   }
+  function siege([x,y,z]){
+    const origin=[x,y+config.enemySizes.brood*config.unit*.8,z],target=[home[0],home[1]+2,home[2]];
+    beam(origin,target,"rail",0xff3519,.46,480);
+    beam(origin,target,"arc",0xff941a,.74,340);
+    burst(origin,2,3);
+  }
+  const arch=window.createArchDefense(kit,config,{base,model,add,beam,bloom,muzzleFlash});
   let nextGlow=0,poseMoving=false;
   function frame(now,player,hp){
+    creatures.remains(now,player);
     const reduced=coarse||!!document.body?.classList.contains("siege-low");
     if(lean!==reduced){
       lean=reduced;effectLimit=lean?32:56;
@@ -1859,6 +1867,7 @@ window.createDefenseArt = function (kit, config) {
     }
     const near=Math.hypot(home[0]-player[0],home[2]-player[2])<88;
     // Hide the floating parts when the camera passes through the crystal.
+    arch.frame(now,near);
     const eye=near&&window.__campusWorld.aimRay(innerWidth/2,innerHeight/2)?.origin;
     const visible=near && hp>0 && (!eye||Math.hypot(eye[0]-home[0],eye[2]-home[2])>1.83);
     crystal.visible=glints.visible=glow.visible=halo.visible=visible;
@@ -1960,5 +1969,5 @@ window.createDefenseArt = function (kit, config) {
     creatures.dispose();
     finish.dispose();grain.dispose();material.dispose();blastMat.dispose();glowTex.dispose();glowMat.dispose();
   }
-  return {pose,view,update,preview,focus,reload,frame,burst,shot,kick,dispose,monster,freeze,syncCrates,special};
+  return {pose,view,update,preview,focus,reload,frame,burst,shot,kick,dispose,monster,freeze,syncCrates,special,creatures,arch,siege};
 };

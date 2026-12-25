@@ -211,7 +211,7 @@
     if (now < nextPing) return;
     nextPing = now + 2000;
     try {
-      if (netSocket.send(JSON.stringify(["ping", now])) !== false) {
+      if (netSocket.send(JSON.stringify(["ping", now, "ws"])) !== false) {
         pendingPing = now;
         return;
       }
@@ -226,10 +226,11 @@
     let payload;
     try { payload = JSON.parse(message.data); } catch { return; }
     if (payload[0] !== "pong" || payload[1] !== pendingPing) return;
-    // Use the browser's original message timestamp before other game listeners.
-    // Older browsers may supply epoch timestamps instead of monotonic time.
+    // Native control-frame RTT excludes delayed JS dispatch during heavy rendering.
+    // Older servers only echo the token, so keep the event timestamp as fallback.
     const now = performance.now(), stamp = message.timeStamp;
-    const rtt = (stamp >= pendingPing && stamp <= now ? stamp : now) - pendingPing;
+    const rtt = Number.isFinite(payload[2]) && payload[2] >= 0 ? payload[2] :
+      (stamp >= pendingPing && stamp <= now ? stamp : now) - pendingPing;
     pendingPing = null;
     if (rtt >= 4000) {
       resetPing();

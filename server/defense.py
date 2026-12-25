@@ -78,9 +78,11 @@ TOWERS = (
 # Fixed collision envelopes in model metres, independent of the rotating barrel.
 TOWER_HEIGHTS = (1.9, 2.5, 2, 2.1, 1.9, 2, 2.8, 2.7, 1.9, 2.1, 2.8, 2.4, 2, 2.1, .34)
 MAX_TOWERS = 36
-WAVES = (18, 24, 30, 36, 44)
+WAVES = (48, 24, 30, 36, 44)
 MAX_LIVE = 36
 BOSS_INTERVAL = 5
+SIEGE_STOP = 26.0  # Outside the arch, with room for the brood's front legs.
+SIEGE_PERIOD = 9.0
 COUNTDOWN_SECONDS = 10
 BREAK_SECONDS = 15
 WAIT_PHASES = ("break", "countdown")
@@ -90,7 +92,7 @@ TOWER_REPLIES = {"df_build": "df_built", "df_remove": "df_removed", "df_relocate
 
 
 def wave_size(wave):
-    # Grow the opening waves, then alternate lighter and heavier formations.
+    # An opening swarm of fragile infected precedes the mixed formations.
     if wave <= len(WAVES):
         return WAVES[wave - 1]
     cycle, stage = divmod(wave - 1, BOSS_INTERVAL)
@@ -116,7 +118,7 @@ def drop_crates(s, count):
              for dx in (-8, -5, -2, 2, 5, 8) for dz in (-4, 0, 4, 8)
              if 5 <= math.hypot(dx, dz) <= 10]
     random.shuffle(spots)
-    occupied = [t["pos"] for t in s["towers"].values()] + [c["pos"] for c in s["crates"].values()]
+    occupied = list(POSTS) + [t["pos"] for t in s["towers"].values()] + [c["pos"] for c in s["crates"].values()]
     needed = (count + 1) // 2
     for pos in spots:
         if not needed or len(s["crates"]) >= 6:
@@ -130,7 +132,27 @@ def drop_crates(s, count):
         needed -= 1
 
 
+# Surveyed from the middle arch. The stair foot is oblique to the campus grid.
+POSTS = ((-102.8, 2.16, -198.38), (-100.08, 2.16, -199.48))
+POST_HEIGHT = 1.85
+POST_REACH = 24
+POST_RANGE = 112
+POST_INTERVAL = .068
+POST_HEAT = 2
+POST_COOL = 26
+POST_UNLOCK = 25
+WALL_YAW = .407
+WALL_POS = (-100.0, .07, -192.48)
+SIDE = (math.cos(WALL_YAW), -math.sin(WALL_YAW))
+BARRIERS = tuple(
+    ((round(WALL_POS[0]+dx*SIDE[0], 2), WALL_POS[1], round(WALL_POS[2]+dx*SIDE[1], 2)), hp, kind)
+    for dx, hp, kind in ((-2.6, 150, "timber"), (0, 320, "concrete"), (2.6, 220, "bags"))
+)
+
 CONFIG = {
+    "posts": POSTS, "postHeight": POST_HEIGHT, "postReach": POST_REACH, "postRange": POST_RANGE,
+    "postInterval": POST_INTERVAL, "postCool": POST_COOL, "postUnlock": POST_UNLOCK,
+    "barriers": BARRIERS, "wallYaw": WALL_YAW,
     "crateReach": CRATE_REACH,
     "roads": ROADS,
     "unit": UNIT,
@@ -168,7 +190,7 @@ def sample(distance, lane=0):
 
 # Measured from the crystal along each cleared path. A rift starts partway
 # along its existing road, so navigation, turret priority and travel agree.
-RIFT_START = tuple(end - left for end, left in zip(ENDS, (104, 66, 92, 116, 73, 64)))
+RIFT_START = tuple(end - left for end, left in zip(ENDS, (65, 66, 92, 116, 73, 64)))
 CONFIG["rifts"] = [sample(d, lane) for lane, d in enumerate(RIFT_START)]
 
 
@@ -183,6 +205,9 @@ def rift_lanes(wave):
 def rift_schedule(wave):
     # Every third reinforcement uses a portal. Keep the boss at the south gate.
     lanes = rift_lanes(wave)
+    if wave == 1:
+        # Feed the first rush through the nearby breach before the gate columns arrive.
+        return {i: lanes[0] for i in (*range(3, 15), *range(21, 33), *range(37, 43))}
     end = wave_size(wave) - int(wave % BOSS_INTERVAL == 0)
     return {i: lanes[n % len(lanes)] for n, i in enumerate(range(5, end, 3))}
 
@@ -218,6 +243,8 @@ def fresh(room):
         "next_crate": room.mode_state.get("next_crate", 0),
         "crates": {}, "drop_at": None, "last_drop": 0,
         "shots": [], "bolts": [],
+        "walls": [b[1] for b in BARRIERS],
+        "mounts": [dict(owner=None, heat=0, at=0, hot=False, ready=0) for _ in POSTS],
         "sync": 0.0,
         "clock": 0.0,
     }
@@ -235,6 +262,7 @@ def status(room, include_towers=True):
         "cash": s["cash"],
         "kills": s["kills"],
         "remaining": len(alive) + s["left"],
+        "walls": s["walls"][:],
         "hasTargets": bool(alive),
         "wait": math.ceil(s["wait"]),
         "distance": round(remaining(lead) / UNIT) if lead else None,
@@ -250,6 +278,11 @@ def status(room, include_towers=True):
     }
     if s["phase"] == "ready" or s["phase"] in WAIT_PHASES:
         payload["intel"] = forecast(route_wave, s["serial"])
+    payload["seats"] = [m["owner"] for m in s["mounts"]]
+    boss = next((z for z in alive if z.get("boss")), None)
+    if boss:
+        payload["boss"] = [boss["id"], boss["hp"], boss["max_hp"],
+                           round(remaining(boss)/UNIT), math.ceil(boss.get("siege", 0))]
     if include_towers:
         payload["towers"] = [[i, t["kind"], t["level"], t["pos"]] for i, t in s["towers"].items()]
     return payload
@@ -261,7 +294,7 @@ SPECIES = {
     "stalker": ("伏行异种", 0.84, 1.12, 8),
     "scout": ("浮空哨兵", 0.74, 1.18, 9),
     "herald": ("唤群者", 1.15, 0.92, 12),
-    "brood": ("巢母", 7, 0.8, 50),
+    "brood": ("巢母", 7, 0.72, 25),
     "infected": ("感染者", 1, 1, 10),
     "sprinter": ("疾行尸", 0.72, 1.38, 8),
     "leaper": ("跃行异种", 0.93, 1.15, 10),
@@ -272,13 +305,13 @@ SPECIES = {
     "hound": ("脊猎犬", 0.77, 1.21, 8),
     "oracle": ("垂星祭司", 1.34, 0.88, 13),
 }
-OPENING = ("stalker", "scout", "infected", "sprinter", "herald", "brute", "mantis", "leaper", "manta")
+OPENING = ("infected", "infected", "infected", "infected", "sprinter")
 FORMATION = ("hound", "leaper", "herald", "scout", "brute", "infected", "mantis", "stalker",
              "sprinter", "bastion", "oracle", "manta", "hound")
 AIR = frozenset(("scout", "manta", "oracle"))
 ARMORED = frozenset(("brute", "brood", "bastion"))
 # Shared with rendering so each silhouette scales with its hit volume.
-SIZES = {"brood": 2.32, "brute": 1.44, "sprinter": 0.89, "bastion": 1.52, "mantis": 1.08, "hound": 1.06}
+SIZES = {"brood": 4.6, "brute": 1.44, "sprinter": 0.89, "bastion": 1.52, "mantis": 1.08, "hound": 1.06}
 CONFIG["enemySizes"] = SIZES
 
 
@@ -326,7 +359,15 @@ def spawn(room):
     boss = kind == "brood"
     name, scale, speed, damage = SPECIES[kind]
     extra = max(0, w - len(WAVES))
-    hp = round((66 + min(w, len(WAVES)) * 35 + extra * 21) * scale * s["scale"])
+    if boss:
+        # Long-range preparation, then a sustained team DPS check at the arch.
+        hp = round((8000 + (w // BOSS_INTERVAL - 1) * 2400) * s["scale"])
+    elif w == 1:
+        # A rifle or a short Gatling burst kills even in a full room.
+        hp = 14 if kind == "sprinter" else 20
+        damage = 3
+    else:
+        hp = round((66 + min(w, len(WAVES)) * 35 + extra * 21) * scale * s["scale"])
     start = RIFT_START[lane] if rift else 0
     (x, y, z), yaw = sample(start, lane)
     room.zombies.append(
@@ -352,7 +393,10 @@ def spawn(room):
     )
     s["left"] -= 1
     # Short staggered packs, then a gap to reload. Never dump a stalled queue in one tick.
-    s["spawn"] = max(.50, .84 - w * .044) + (1.05 if (index + 1) % 6 == 0 else 0)
+    if w == 1:
+        s["spawn"] = 1.25 if (index + 1) % 12 == 0 else .15
+    else:
+        s["spawn"] = max(.50, .84 - w * .044) + (1.05 if (index + 1) % 6 == 0 else 0)
 
 
 def march_speed(wave, left, pace, nearby):
@@ -541,11 +585,20 @@ def damage_mob(s, z, damage, owner=None):
     return actual
 
 
+def mob_health(z):
+    packet = ["hp", z["id"], z["name"], z["hp"]]
+    if z["hp"] == 0:
+        # Final pose travels with the kill. No persistent corpse entities in the roster.
+        floor = sample(z["d"], z["lane"])[0][1] if z["type"] in AIR or z["type"] == "leaper" else z["y"]
+        packet.append([z["type"], position(z), round(z["yaw"], 3), floor])
+    return packet
+
+
 async def hit(hub, room, z, damage, owner=None):
     if z.get("dead"):
         return 0
     actual = damage_mob(room.mode_state, z, damage, owner)
-    await hub.broadcast_fun(["hp", z["id"], z["name"], z["hp"]], room_id=room.id)
+    await hub.broadcast_fun(mob_health(z), room_id=room.id)
     return actual
 
 
@@ -562,6 +615,8 @@ def ray_hit(z, origin, direction, limit, scatter):
     spread = 0.115 * depth if scatter else 0
     width = (0.53 if low else 0.42) * scale + spread
     height = (0.59 if low else 0.93) * scale + spread
+    if kind == "brood":
+        width, height = .76 * scale + spread, .76 * scale + spread
     if kind == "manta":
         width, height = 0.83 * scale + spread, 0.38 * scale + spread
     elif kind in ("hound", "bastion"):
@@ -873,7 +928,7 @@ async def fire_towers(hub, room, s):
         await hub.broadcast_fun(["df_shot", -index - 1, k + 3, pos, end, [], False, points], room_id=room.id)
     # Multiple towers may hit the same monster in this tick. Send its final HP once.
     for m in changed.values():
-        await hub.broadcast_fun(["hp", m["id"], m["name"], m["hp"]], room_id=room.id)
+        await hub.broadcast_fun(mob_health(m), room_id=room.id)
 
 
 def valid_point(pos):
@@ -967,6 +1022,151 @@ async def supply_action(hub, room, player, data, now):
     await hub.broadcast_fun(["df_state", status(room, False)], room_id=room.id)
 
 
+def siege(s, z, dt, events):
+    """The giant cannot fit under the arch. Smash the front, then bombard the core."""
+    z["d"] = ENDS[z["lane"]] - SIEGE_STOP
+    (z["x"], z["y"], z["z"]), _ = sample(z["d"], z["lane"])
+    z["x"] += 2.2  # Center the wide stance on the open plaza, clear of the brick wall.
+    z["velocity"] = 0
+    z["yaw"] = math.atan2(ROAD[-1][0]-z["x"], ROAD[-1][2]-z["z"])
+    if s["clock"] < z.get("jam", 0):
+        return False
+    if any(s["walls"]):
+        if s["clock"] >= z.get("bash", 0):
+            z["bash"] = s["clock"] + 1.6
+            for i, hp in enumerate(s["walls"]):
+                if hp:
+                    s["walls"][i] = max(0, hp - 110)
+                    events.append([i, s["walls"][i], z["id"]])
+        return False
+    z["siege"] = z.get("siege", SIEGE_PERIOD) - dt
+    if z["siege"] > 0:
+        return False
+    z["siege"] = SIEGE_PERIOD
+    s["hp"] = max(0, s["hp"] - z["damage"])
+    return True
+
+
+def breach(s, z, queues, events):
+    """Two files per barricade, only the front rank strikes. Keep the file's
+    path continuous when a slot opens or a panel collapses."""
+    left = remaining(z)
+    if left > 34 or left < 15 or z["type"] in AIR or (not any(s["walls"]) and not z.get("file")):
+        return False
+    track = (z["id"] - 64001) % 6
+    section = track % 3
+    closed = s["walls"][section] and left >= 19.5
+    if not closed and not z.get("file"):
+        return False
+    rank = queues[track]
+    stop = min(33.9, 21.55 + rank * 1.22)
+    if closed:
+        queues[track] += 1
+        if left <= stop:
+            left = stop
+            z["d"] = ENDS[z["lane"]] - stop
+            z["velocity"] = 0
+    z["file"] = True
+    x, _, depth = BARRIERS[section][0]
+    lateral = .54 if track >= 3 else -.54
+    gap = left - 20.45
+    tx = x + SIDE[0]*lateral - SIDE[1]*gap
+    tz = depth + SIDE[1]*lateral + SIDE[0]*gap
+    xyz, yaw = sample(z["d"], z["lane"])
+    mix = max(0, (left-24)/10, (20.45-left)/5.45)
+    z.update(x=tx+(xyz[0]-tx)*mix, y=xyz[1], z=tz+(xyz[2]-tz)*mix,
+             yaw=WALL_YAW-math.pi if mix < .5 else yaw)
+    if not closed or left > stop:
+        return True
+    if rank or s["clock"] < z.get("bash", 0) or s["clock"] < z.get("jam", 0):
+        return True
+    z["bash"] = s["clock"] + .85
+    amount = 31 if z["type"] in ARMORED else 10 if s["wave"] == 1 else 16
+    hp = s["walls"][section] = max(0, s["walls"][section]-amount)
+    events.append([section, hp, z["id"]])
+    return True
+
+
+def cool_post(post, now):
+    # Heat belongs to the emplacement. Leaving and remounting cannot reset it.
+    elapsed = max(0, now - post["at"])
+    post["heat"] = max(0, post["heat"] - POST_COOL*elapsed)
+    post["at"] = max(now, post["at"])
+    if post["heat"] <= POST_UNLOCK:
+        post["hot"] = False
+
+
+async def dismount(hub, room, player):
+    index = player.mode_stats.pop("post", None)
+    if index is None:
+        return
+    post = room.mode_state["mounts"][index]
+    if post["owner"] == player.id:
+        post["owner"] = None
+        await hub.broadcast_fun(["df_seat", index, None], room_id=room.id)
+
+
+async def mount(hub, room, player, index, now):
+    s, stats = room.mode_state, player.mode_stats
+    if "post" in stats:
+        if index == -1:
+            await dismount(hub, room, player)
+        return
+    pos = player.position()
+    if (not 0 <= index < len(POSTS) or not pos or player.hp <= 0 or player.car_mode
+            or s["phase"] == "lost" or math.dist(pos, POSTS[index]) > POST_REACH or abs(pos[1]-POSTS[index][1]) > 3):
+        return
+    post = s["mounts"][index]
+    if post["owner"] is not None:
+        await hub._send_text(player.ws, json.dumps(["df_error", "机枪已有队友操作"]))
+        return
+    await stop_spin(hub, player)
+    stats.pop("charge", None)
+    stats["post"] = index
+    stats["seated_at"] = now
+    post["owner"] = player.id
+    cool_post(post, now)
+    await hub.broadcast_fun(["df_seat", index, player.id, round(post["heat"], 2), post["hot"]], room_id=room.id)
+
+
+async def post_fire(hub, room, player, data, now):
+    s = room.mode_state
+    index = player.mode_stats.get("post")
+    if index is None or len(data) != 5 or s["phase"] == "lost" or player.hp <= 0:
+        return
+    post = s["mounts"][index]
+    pos = player.position()
+    if (post["owner"] != player.id or now < post["ready"] - .014 or not pos
+            or math.dist(pos, POSTS[index]) > 2.6 or not all(type(v) in (float,int) and -200 < v < 200 for v in data[1:])):
+        return
+    direction = data[1:4]
+    if abs(math.hypot(*direction)-1) > .001 or direction[2] < .10 or abs(direction[1]) > .78 or data[4] <= 0:
+        return
+    cool_post(post, now)
+    if post["hot"]:
+        return
+    post["ready"] = max(now, post["ready"]) + POST_INTERVAL
+    post["heat"] = min(100, post["heat"] + POST_HEAT)
+    post["hot"] = post["heat"] >= 100
+    post["at"] = now + .28
+    x, y, depth = POSTS[index]
+    origin = (x, y+POST_HEIGHT, depth)
+    limit = min(POST_RANGE, data[4])
+    impacts = []
+    for mob in room.zombies:
+        if mob.get("dead"):
+            continue
+        distance = ray_hit(mob, origin, direction, limit, False)
+        if distance is not None and geometry.visible(POSTS[index], position(mob), POST_HEIGHT):
+            impacts.append((distance, mob))
+    hits = []
+    for distance, mob in sorted(impacts, key=lambda row: row[0])[:3]:
+        hits.append([mob["id"], await hit(hub, room, mob, 46, player.id)])
+        limit = distance
+    end = [round(v + d * limit, 3) for v,d in zip(origin,direction)]
+    await hub.broadcast_fun(["df_mg", index, player.id, end, hits, round(post["heat"],2), post["hot"]], room_id=room.id)
+
+
 class Defense:
     id = "defense"
     name = "守护高三楼"
@@ -1011,6 +1211,15 @@ class Defense:
             s = room.mode_state
             stats = player.mode_stats
             value = data[1] if len(data) > 1 and type(data[1]) is int else -1
+            if cmd == "df_mount":
+                if len(data) == 2 and type(data[1]) is int:
+                    await mount(hub, room, player, value, now)
+                return True
+            if cmd == "df_mg":
+                await post_fire(hub, room, player, data, now)
+                return True
+            if "post" in stats and cmd not in ("df_scores","df_start","df_reset","df_guard"):
+                return True
             if cmd in ("df_open_crate", "df_use_supply"):
                 await supply_action(hub, room, player, data, now)
                 return True
@@ -1133,6 +1342,7 @@ class Defense:
             elif cmd == "df_reset" and s["phase"] == "lost":
                 fresh(room)
                 for p in hub._joined_players(hub, room.id):
+                    p.mode_stats.pop("post", None)
                     p.mode_stats.pop("threat_after", None)
                     p.mode_stats.pop("guard_end", None)
                     p.mode_stats.pop("guard_ready", None)
@@ -1170,6 +1380,10 @@ class Defense:
     def site_error(self, s, pos, moving=None, *, kind=0):
         if self.structural_site(pos) and not geometry.supports(pos, TOWER_HEIGHTS[kind] * UNIT):
             return "请选择平整、有足够空间的地面、楼板或屋顶"
+        if any(math.dist(pos, p) < 2.35 for p in POSTS) or any(
+            math.dist(pos, b[0]) < 2.4 for b in BARRIERS
+        ):
+            return "请避开拱门机枪和围挡"
         if any(math.dist(pos, c["pos"]) < 2.7 for c in s["crates"].values()):
             return "请避开补给宝箱"
         if math.dist(pos, ROAD[-1]) < 4.2 or any(
@@ -1254,6 +1468,11 @@ class Defense:
             return b""
         s = room.mode_state
         for player in players:
+            index = player.mode_stats.get("post")
+            if index is not None and (player.hp <= 0 or s["phase"] == "lost" or
+                    (now > player.mode_stats.get("seated_at", 0)+1.5 and
+                     (not player.position() or math.dist(player.position(), POSTS[index]) > 2.6))):
+                await dismount(hub, room, player)
             if player.hp <= 0 and player.mode_stats.get("guard_end", 0) > now:
                 await toggle_guard(hub, room, player, now)
             if "loading" in player.mode_stats:
@@ -1304,7 +1523,9 @@ class Defense:
             attacks, effects = [], []
             if s["bolts"]:
                 resolve_bolts(s, targets, attacks, effects)
-            for z in room.zombies:
+            queues, blows = [0] * 6, []
+            ordered = sorted(room.zombies, key=remaining) if any(s["walls"]) else room.zombies
+            for z in ordered:
                 if z.get("dead"):
                     continue
                 if z["type"] in RANGED and ranged_attack(z, s, targets, effects):
@@ -1333,12 +1554,25 @@ class Defense:
                     pace *= 1.35
                 z["velocity"] = march_speed(s["wave"], left, pace * (1.22 if boost else 1), nearby) * slow
                 z["d"] += dt * z["velocity"]
+                if z["boss"] and remaining(z) <= SIEGE_STOP:
+                    if siege(s, z, dt, blows):
+                        dirty = True
+                        await hub.broadcast_fun(["df_leak", z["damage"], position(z)], room_id=room.id)
+                    continue
+                if breach(s, z, queues, blows):
+                    continue
                 if remaining(z) <= UNIT:
                     s["hp"] = max(0, s["hp"] - z["damage"])
                     z["dead"] = True
                     await hub.broadcast_fun(["df_leak", z["damage"]], room_id=room.id)
                     continue
                 (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], z["lane"])
+                if z["boss"]:
+                    z["x"] += 2.2 * max(0, 1-(remaining(z)-SIEGE_STOP)/12)
+                if s["wave"] == 1 and 35 < remaining(z) < 68:
+                    # Fan out on the straight approach, then file into the barricades.
+                    blend = min(1, (remaining(z)-35)/5, (68-remaining(z))/6, z["d"]/5)
+                    z["x"] += ((z["id"] % 5)-2) * .68 * blend
                 if z["type"] == "leaper":
                     z["y"] += 0.55 * abs(math.sin(clock * 4))
                 elif z["type"] == "scout":
@@ -1349,6 +1583,8 @@ class Defense:
                     z["y"] += 0.76 + 0.16 * math.sin(clock * 2)
                 elif z["type"] == "stalker":
                     z["y"] += 0.079 * abs(math.sin(clock * 6 + z["id"]))
+            if blows:
+                await hub.broadcast_fun(["df_walls", blows], room_id=room.id)
             for event in attacks:
                 if event[0] == "hit" and guarded(*targets[event[2]], event[5], now):
                     event[0], event[3] = "block", 0
@@ -1373,6 +1609,7 @@ class Defense:
                 else:
                     if s["wave"] % BOSS_INTERVAL == 0:
                         s["hp"] = min(100, s["hp"] + 15)
+                        s["walls"] = [b[1] for b in BARRIERS]
                     s.update(phase="break", wait=BREAK_SECONDS, cash=s["cash"] + 50)
         if dirty:
             await hub.broadcast_roster(room.id)

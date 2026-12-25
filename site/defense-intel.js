@@ -4,7 +4,7 @@
   "use strict";
   const traits={
     mantis:"最后 30 米冲刺",manta:"高空滑翔",bastion:"重甲 · 怕重炮",
-    hound:"间歇扑进",oracle:"远射干扰 · 残血加速",brood:"首领 · 破防扣 50",
+    hound:"间歇扑进",oracle:"远射干扰 · 残血加速",brood:"巨型 · 轰击扣 25",
     stalker:"贴地潜行",leaper:"连续跳跃",scout:"低空远射 · 干扰炮塔",herald:"群体加速 22%",
     infected:"步行压阵",sprinter:"高速突进",brute:"重甲 · 高耐久"
   };
@@ -141,9 +141,9 @@
       <b>${config.enemyNames[k]}<em>×${counts[k]}</em></b><span>${traits[k]}</span></li>`).join("");
     const air=(counts.manta||0)+(counts.oracle||0)+(counts.scout||0);
     const shortcut="Shift + "+(window.__keyLabel?.("KeyF")||"F");
-    const tip=counts.brood?"巢母从南门来袭":n%3===2?"路口布地刺拦截猎犬":
+    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":counts.brood?"巢母从南门来袭 · 门前蓄力轰击水晶":n%3===2?"路口布地刺拦截猎犬":
       n%3===0?"优先击杀唤群者":("空中目标 "+air+" 只");
-    const scout=rifts.length?shortcut+" 侦察虚空门 · ":"";
+    const scout=n!==1&&rifts.length?shortcut+" 侦察虚空门 · ":"";
     panel.innerHTML=`<header><i></i>第 ${n} 波 · 敌情预报<b>${total} 只 / ${active.length} 路</b>
       <button type="button" id="dfIntelClose" aria-label="关闭敌情预报"><kbd data-code="KeyI"></kbd>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></header>

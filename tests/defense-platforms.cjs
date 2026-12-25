@@ -35,4 +35,12 @@ for (const fps of [10,30,60,120]) {
   assert.equal(m.position.y,0);
   pads.update([],catalog);
 }
+const arch={posts:[[1,2,3]],barriers:[[[4,0,6],150,"timber"]],wallYaw:0};
+pads.update([],arch,[150]);
+assert.equal(pads.ground({x:1,z:3},4,0),3.62);
+assert.equal(pads.ground({x:4.9,z:6},2,0),1.02);
+pads.update([],arch,[49]);
+assert.equal(pads.ground({x:4,z:6},2,0),.34);
+pads.update([],arch,[0]);
+assert.equal(pads.ground({x:4,z:6},2,0),0);
 console.log("Tower platforms: wall, double jump, stacked floors and removal passed at 10–120 FPS");

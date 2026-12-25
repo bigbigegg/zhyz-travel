@@ -88,6 +88,38 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info[6:], replies[events.index("room_members")][2:4])
         return replies[events.index("df_init")][2]
 
+    async def test_native_rtt_and_heartbeat(self):
+        ws = await self.client.ws_connect("/campus/ws", autoping=False)
+        await self.read_until(ws, "self")
+        await ws.send_json(["ping", 123.4, "ws"])
+        frame = await ws.receive(timeout=1)
+        self.assertEqual(frame.type, WSMsgType.PING)
+        await ws.pong(b"")
+        await ws.ping(b"other")
+        reply = await ws.receive(timeout=1)
+        self.assertEqual((reply.type, reply.data), (WSMsgType.PONG, b"other"))
+        await asyncio.sleep(.025)
+        await ws.pong(frame.data)
+        kind, token, rtt = await ws.receive_json(timeout=1)
+        self.assertEqual((kind, token), ("pong", 123.4))
+        self.assertGreaterEqual(rtt, 20)
+        await ws.close()
+
+    async def test_theme_fixed_at_creation(self):
+        host, guest = await self.connect(), await self.connect()
+        await host.send_json(["room_create", "夜战", "defense", True, "invalid"])
+        self.assertEqual(await host.receive_json(), ["room_error", "invalid_theme"])
+        await host.send_json(["room_create", "夜战", "defense", True, "dusk"])
+        kind, rid, title, theme = await host.receive_json()
+        self.assertEqual((kind, title, theme), ("room_created", "夜战", "dusk"))
+        await self.join(host, rid)
+        await guest.send_json(["room_join", rid])
+        self.assertEqual(await guest.receive_json(), ["room_hint", rid, "dusk"])
+        await self.join(guest, rid)
+        await host.send_json(["room_visibility", False])
+        await self.read_until(host, "room_members")
+        self.assertEqual((await self.rooms())[rid]["theme"], "dusk")
+
     async def test_appearance_reaches_teammates(self):
         actor, peer = await self.connect(), await self.connect()
         rid = await self.create(actor, public=True)

@@ -72,7 +72,7 @@ class RouteTests(unittest.TestCase):
     def test_wave_preview_matches_spawn(self):
         self.assertEqual(active_routes(0), (0, 1, 2))
         self.assertEqual(active_routes(1), (0, 1, 2))
-        self.assertEqual(df.WAVES, (18, 24, 30, 36, 44))
+        self.assertEqual(df.WAVES, (48, 24, 30, 36, 44))
         previous = set()
         for wave in range(1, 32):
             count = df.wave_size(wave)

@@ -38,6 +38,12 @@ listeners["campus-room-reply"]({detail:["room_info"]});
 const previous=sent;
 loading=true;advance(2000);assert.equal(sent,previous);
 loading=false;advance(500);assert.notEqual(sent,previous);
+for (const rtt of [43, 42, 41]) {
+  now = sent + 280;
+  socket.onmessage({data:JSON.stringify(["pong",sent,rtt]),timeStamp:now});
+  advance(500);
+}
+assert.equal(state().ping,42,"slow rendering should not inflate socket RTT");
 document.hidden=true;
 listeners.visibilitychange();
 echo(27);

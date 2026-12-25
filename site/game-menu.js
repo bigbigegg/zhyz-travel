@@ -118,7 +118,7 @@
     $("dfMenuTitle").textContent = battle ? "战斗菜单" : "游戏菜单";
     $("dfMenuNote").textContent = battle ? "联机战斗仍在继续，返回主页将退出当前房间。" : "返回主页将退出当前游戏，重新选择模式。";
     $("dfContinue").querySelector("span").textContent = battle ? "继续战斗" : "继续游戏";
-    $("dfPerspective").hidden = !document.body.classList.contains("walking");
+    $("dfPerspective").hidden = !document.body.classList.contains("walking") || !!window.__defense?.mounted;
     $("dfPerspective").querySelector("span").textContent = window.__campusWorld.firstPerson ? "切换至第三人称" : "切换至第一人称";
     $("dfPerspective").querySelector("kbd").textContent = window.__keyLabel?.("KeyC") || "C";
     if (battle) window.__defenseMenu.prepare();

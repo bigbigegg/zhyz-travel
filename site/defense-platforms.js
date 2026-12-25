@@ -4,16 +4,13 @@
   "use strict";
   const cells = new Map();
   const key = (x,z) => Math.floor(x/4) + 4096*Math.floor(z/4);
-  function update(towers, config) {
+  function update(towers, config, walls=[]) {
     const world = window.__campusWorld;
     const feet = cells.size && world?.getPlayer()?.position;
     const pos = feet && {x:feet[0], z:feet[2]};
     const stood = feet && Math.abs(ground(pos,feet[1]+.025,-Infinity)-feet[1]) < .03;
     cells.clear();
-    for (const [,kind,,[x,y,z]] of towers) {
-      const trap = kind === 14;
-      const top = y + (trap ? .22 : config.towerHeights[kind]) * config.unit;
-      const radius = (trap ? .97 : .55) * config.unit;
+    function index(x,y,z,top,radius,trap=false) {
       const pad = {x,y,z,top,radius,trap};
       const range = radius + .4;
       for (let i=Math.floor((x-range)/4); i<=Math.floor((x+range)/4); i++) {
@@ -24,6 +21,19 @@
         }
       }
     }
+    for (const [,kind,,[x,y,z]] of towers) {
+      const trap = kind === 14;
+      index(x,y,z,y+(trap?.22:config.towerHeights[kind])*config.unit,(trap?.97:.55)*config.unit,trap);
+    }
+    for (const [x,y,z] of config?.posts||[])index(x,y,z,y+1.62,.63);
+    walls.forEach((hp,i)=>{
+      if(!hp)return;
+      const [[x,y,z],max,kind]=config.barriers[i];
+      const top=y+Math.ceil(hp*3/max)*(kind==="bags"?.30:.34);
+      for(const offset of [-.88,0,.88]){
+        index(x+offset*Math.cos(config.wallYaw),y,z-offset*Math.sin(config.wallYaw),top,.39);
+      }
+    });
     if (stood && ground(pos,feet[1]+.025,-Infinity) < feet[1]-.03) world.recheckFooting();
   }
 

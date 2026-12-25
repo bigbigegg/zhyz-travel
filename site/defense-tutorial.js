@@ -18,6 +18,7 @@
       [["KeyB"],"选购武器或工事，左键建造，右键取消"],
       [["KeyU","KeyM","KeyX"],"靠近并瞄准工事，分别升级、移动、拆除"],
       [["KeyF","KeyH"],"传送到前线或回防水晶"],
+      [["KeyK"],"接管或离开拱门机枪，松开左键散热"],
       [["KeyG"],"开始倒计时，再按立即开波"]]]
   ];
   const style=document.createElement("style");

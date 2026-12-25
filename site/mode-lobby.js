@@ -16,17 +16,19 @@
   function showSizes() {
     if (!assets) return;
     const sizes = $("packSizes");
-    sizes.querySelector('[data-size="base"]').textContent = mb(baseBytes());
+    sizes.querySelector('[data-size="base"]').textContent = mb(assets.base);
     sizes.querySelector('[data-size="extra"]').textContent = "+" + mb(assets.extra);
-    sizes.querySelector('[data-size="total"]').textContent = mb(baseBytes() + assets.extra);
+    sizes.querySelector('[data-size="total"]').textContent = mb(assets.base + assets.extra);
     sizes.hidden = false;
     for (const label of modal.querySelectorAll("[data-pack-info]")) {
-      label.textContent = "完整包约 " + mb(baseBytes() + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
+      const themeBytes = lobby.contains(label) && $("roomTheme").value === "dusk" ? window.__campusTheme.packSize : 0;
+      label.textContent = "完整包约 " + mb(assets.base + themeBytes + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
       label.hidden = false;
     }
   }
   showSizes();
-  window.addEventListener("campus-theme", showSizes);
+  $("roomTheme").addEventListener("change", showSizes);
+
   const roomParam = new URLSearchParams(location.search).get("room");
   const query = Number(roomParam);
   const invite = Number.isInteger(query) && query >= 100000 && query <= 999999 ? query : null;
@@ -68,7 +70,7 @@
     enter.textContent = selected === 2 ? allowed ? "选择行动房间" : "仅支持电脑横屏" : "进入游戏";
     enter.disabled = selected === 2 && !allowed;
     $("roomBack").disabled = !!pending;
-    create.querySelector("button").disabled = name.disabled = access.disabled =
+    create.querySelector("button").disabled = name.disabled = access.disabled = $("roomTheme").disabled =
       !!pending || !allowed || rooms.length >= limit;
     $("roomRefresh").disabled = !!pending;
     for (const button of list.querySelectorAll("button")) {
@@ -91,7 +93,7 @@
       const phase = phases[r.info.phase] || "准备中";
       meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
         (r.loading ? " · " + r.loading + " 人加载中" : "") +
-        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase;
+        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
       const join = document.createElement("button");
       join.type = "button";
       join.textContent = me ? "返回" : locked ? "私有" : full ? "已满" : "加入";
@@ -152,8 +154,16 @@
     const toggle = $("mode");
     if (window.__campusRoomId >= 100000 && toggle?.textContent === "加入联机") toggle.click();
   }
-  function start(id) {
+  function start(id, dusk = false) {
     if (id >= 100000 && !supported()) return paint();
+    if (!window.__campusTheme.select(dusk)) {
+      // The scene's texture arrays are immutable. Rebuild once on a cross-theme transfer.
+      const next = new URL(location.href);
+      next.searchParams.set("room", id);
+      try { sessionStorage.setItem("dfTransfer",String(id)); } catch {}
+      location.replace(next.href);
+      return;
+    }
     if ($("loadSize") && assets) $("loadSize").textContent = "本模式资源约 " +
       mb(baseBytes() + (id >= 100000 ? assets.extra : 0)) + " · 已缓存的资源会复用";
     window.__campusRoomId = id;
@@ -299,7 +309,7 @@
     } else if (pending && kind === "room_error") {
       done();say(errors[value] || "暂时无法进入，请重试。", true);refresh();
     } else if (pending && (kind === "room_created" || kind === "room_hint")) {
-      done();start(value);
+      done();start(value, data[kind==="room_created"?3:2] === "dusk");
     }
   });
   function showPromo() {
@@ -352,6 +362,17 @@
     const promote = firstVisit && !kicked && !invite &&
       (roomParam === null || (query === 2 && !supported()));
     firstVisit = false;
+    let resume = false;
+    try {
+      resume = !kicked && sessionStorage.getItem("dfTransfer") === roomParam && roomParam !== null;
+      sessionStorage.removeItem("dfTransfer");
+    } catch {}
+    if (resume && invite && supported()) {
+      briefed = true;
+      open(true);
+      return request(["room_join",invite]);
+    }
+    if (resume && (query === 0 || query === 1)) return start(query);
     if (promote) return showPromo();
     open((kicked || !!invite) && supported(), kicked ? errors.kicked : "");
   };
@@ -366,7 +387,7 @@
   enter.onclick = () => selected === 2 ? open(true) : start(selected);
   $("roomBack").onclick = () => open();
   $("roomRefresh").onclick = () => { say("正在刷新…");refresh(); };
-  create.onsubmit = e => { e.preventDefault(); request(["room_create", name.value.trim(), "defense", access.checked]); };
+  create.onsubmit = e => { e.preventDefault(); request(["room_create", name.value.trim(), "defense", access.checked, $("roomTheme").value]); };
   function blockGame(e) {
     if (modal.hidden && $("roomOrientation").hidden) return;
     // Let already-pressed movement keys release when a window is resized or the lobby opens.

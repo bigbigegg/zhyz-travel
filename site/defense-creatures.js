@@ -51,7 +51,12 @@ window.createDefenseCreatures=function(kit,config,grain){
         lit+=vec3(.97,.89,.82)*pow(gloss,12.+shell*45.)*(.056+.57*shell+polish*.29);
         lit+=vec3(.97,.45,.26)*pow(max(0.,dot(N,normalize(vec3(-1.,.1,.14)))),8.)*.20;
         if(tint.w>1.5)lit=tint.rgb*(2.25+motion.y*.25)+vec3(.12)*pow(gloss,8.);
-        if(motion.z<0.)lit=lit*vec3(.35,.76,1.)+vec3(.06,.32,.6);
+        if(motion.z<=-2.){
+          // Screen-door dissolve keeps the opaque depth pass and avoids alpha sorting.
+          float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+          if(noise < -motion.z-2.)discard;
+          lit*=tint.w>1.5?.08:.55;
+        }else if(motion.z<0.)lit=lit*vec3(.35,.76,1.)+vec3(.06,.32,.6);
         else lit+=motion.z*vec3(.65,.14,.06);
         gl_FragColor=vec4(lit,1.);
         #include <colorspace_fragment>
@@ -207,7 +212,26 @@ window.createDefenseCreatures=function(kit,config,grain){
           move();
         }
       }
-      if(lord)pod(fire,0,.801,.613,.085,.114,.06);
+      if(lord){
+        // Layered carapace framing a split amber ocellus, batched with the head.
+        pod(pitch,0,.797,.61,.135,.157,.085,12);
+        pod(fire,0,.797,.671,.081,.112,.052,12);
+        if(!far){
+          pod(pitch,0,.797,.718,.018,.094,.012,8);
+          for(const s of signs){
+            spine(plate,[[s*.027,.634,.724,.018],[s*.123,.725,.683,.06],
+              [s*.149,.831,.619,.068],[s*.087,.986,.52,.03],[s*.037,1.095,.437,0]],10);
+            for(let n=0;n<4;n++){
+              const x=.127+.047*n;
+              spike(shell,[s*x,.851-.026*n,.577-.037*n],
+                [s*(x+.088),1.068-.041*n,.431-.047*n],.061);
+              strand(fire,.008,[s*(x-.017),.767-.02*n,.658-.035*n],
+                [s*(x+.026),.84-.024*n,.616-.035*n],[s*(x+.046),.924-.028*n,.512-.035*n]);
+            }
+            spike(bone,[s*.322,.527,.501],[s*.397,.386,.724],.057,-.05);
+          }
+        }
+      }
       if(!rhino&&!lord&&!leap){
         spine(shell,[[0,.46,-.49,.17],[0,.81,-.907,.12],[0,1.22,-.84,.078],[0,1.32,-.54,.05]]);
         spike(fire,[0,1.32,-.54],[0,1.124,-.276],.084,.055);
@@ -429,6 +453,7 @@ window.createDefenseCreatures=function(kit,config,grain){
       }
       swing=Math.sin(phase);flap=Math.cos(phase);
       impact=Math.max(0,1-(now-(group.userData.hit??-500))/176);
+      if(type==="brood")impact*=.32;
       body.rotation.x=(type==="sprinter"?.184:type==="hound"?.066*flap:0)-.19*Math.sin(impact*Math.PI);
       body.rotation.z=(hover?.074:.032)*swing;
       body.position.y=scale*(hover?.064*flap:.043*Math.abs(swing));
@@ -444,5 +469,54 @@ window.createDefenseCreatures=function(kit,config,grain){
     }};
     return {group,actor};
   }
-  return {monster,dispose(){for(const g of geometry.values())g.dispose();geometry.clear();surface.dispose()}};
+  // One FIFO for all species and all sources of kills. Only the small, shared
+  // LOD mesh survives. It has no AI, hit volume, nameplate or network updates.
+  const fallen=[],spares=[];
+  const limit=()=>document.body.classList.contains("siege-low")?8:16;
+  function retire(){
+    const body=fallen.shift();
+    body.removeFromParent();
+    spares.push(body);
+  }
+  function fall(id,[type,pos,yaw,floor]){
+    if(!Object.hasOwn(palettes,type)||Math.hypot(pos[0]-kit.camera.position.x,pos[2]-kit.camera.position.z)>72)return;
+    while(fallen.length>=limit())retire();
+    const geo=sculpt(type,true);
+    let body=spares.pop();
+    if(!body){
+      body=new Mesh(geo,surface);
+      body.name="FallenDefenderEnemy";
+      body.onBeforeRender=()=>{
+        motion.set(body.userData.bend,.12,-2-body.userData.fade);
+        surface.uniformsNeedUpdate=true;
+      };
+    }
+    const scale=config.unit*(config.enemySizes?.[type]||1);
+    const side=Math.sin(id*73.4),facing=yaw+.5*side;
+    body.geometry=geo;
+    body.scale.setScalar(scale);
+    body.userData={start:performance.now(),pos,floor,scale,facing,side,bend:side*.65,fade:0};
+    body.position.fromArray(pos);
+    body.rotation.set(0,facing,0,"YXZ");
+    kit.scene.add(body);fallen.push(body);
+    window.__campusRequestRender?.();
+  }
+  function remains(now,player){
+    while(fallen.length&&(fallen.length>limit()||now-fallen[0].userData.start>=4200))retire();
+    for(const body of fallen){
+      const d=body.userData,t=Math.max(0,now-d.start);
+      const [x,y,z]=d.pos;
+      body.visible=(player[0]-x)**2+(player[2]-z)**2<72**2;
+      if(!body.visible)continue;
+      const f=Math.min(1,t/490),turn=f*f*(3-2*f);
+      const drop=Math.min(y-d.floor,4.9*(t*.001)**2);
+      const slide=d.scale*.26*(2*f-f*f);
+      body.position.set(x-slide*Math.sin(d.facing),y-drop+d.scale*.245*turn,z-slide*Math.cos(d.facing));
+      body.rotation.set(-1.54*turn,d.facing,d.side*.29*turn,"YXZ");
+      d.fade=Math.max(0,(t-3350)/850);
+    }
+    if(fallen.length)window.__campusRequestRender?.();
+  }
+  function clearFallen(){while(fallen.length)retire()}
+  return {monster,fall,remains,clearFallen,dispose(){clearFallen();spares.length=0;for(const g of geometry.values())g.dispose();geometry.clear();surface.dispose()}};
 };
