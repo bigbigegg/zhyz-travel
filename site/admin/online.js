@@ -5,7 +5,7 @@ window.createOnlineChart = function(api, showView) {
   const range = $("historyRange"), form = $("historyDates"), chart = $("historyChart");
   const legend = $("historyLegend"), note = $("historyNote"), stamp = $("historyStamp");
   const colors = ["#eaffff","#50e4bb","#bb9bff","#ffb65c"];
-  const labels = ["总在线","自由漫游","僵尸模式","守护高三楼"];
+  const labels = ["总在线","自由漫游","僵尸模式","校园防线 2126"];
   const visible = labels.map(()=>true);
   let data, selected, request = 0, timer;
   const keys = labels.map((name,i)=>{

@@ -84,7 +84,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         events = [reply[0] for reply in replies]
         self.assertLess(events.index("df_init"), events.index("list"))
         info = replies[events.index("room_info")]
-        self.assertEqual(info[1:5], [rid, "defense", "守护高三楼", 6])
+        self.assertEqual(info[1:5], [rid, "defense", "校园防线 2126", 6])
         self.assertEqual(info[6:], replies[events.index("room_members")][2:4])
         return replies[events.index("df_init")][2]
 

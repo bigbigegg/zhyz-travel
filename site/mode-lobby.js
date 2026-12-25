@@ -23,7 +23,7 @@
     sizes.hidden = false;
     for (const label of modal.querySelectorAll("[data-pack-info]")) {
       const themeBytes = lobby.contains(label) && $("roomTheme").value === "dusk" ? window.__campusTheme.packSize : 0;
-      label.textContent = "完整包约 " + mb(campusBytes(lobby.contains(label) ? create.elements.campus.value : "zhyz") + themeBytes + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
+      label.textContent = "完整包约 " + mb(campusBytes(lobby.contains(label) ? create.elements.campus.value : "zhyz") + themeBytes + assets.extra) + " · 含防线专属 " + mb(assets.extra);
       label.hidden = false;
     }
   }
@@ -46,7 +46,7 @@
     !document.body.classList.contains("touchMode") &&
     !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) &&
     !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const restricted = "守护高三楼仅支持电脑横屏，请在电脑横屏下进入。";
+  const restricted = "校园防线 2126仅支持电脑横屏，请在电脑横屏下进入。";
   const access=$("roomPublic");
   access.checked=true;
   let limit=5;
@@ -79,7 +79,7 @@
     enter.textContent = selected === 2 ? allowed ? "选择行动房间" : "仅支持电脑横屏" : "进入游戏";
     enter.disabled = selected === 2 && !allowed;
     $("roomBack").disabled = !!pending;
-    create.querySelector("button").disabled = name.disabled = access.disabled = $("roomTheme").disabled =
+    create.querySelector("button:not(.moreCampus)").disabled = name.disabled = access.disabled = $("roomTheme").disabled =
       !!pending || !allowed || rooms.length >= limit;
     for(const radio of create.querySelectorAll("input[type=radio]"))radio.disabled=name.disabled;
     $("roomRefresh").disabled = !!pending;
@@ -177,7 +177,7 @@
     document.body.dataset.campus = campus;
     if (campus === "zh2z") {
       document.querySelector("#cover .loadTop").innerHTML = '珠海二中<span>中心广场</span>';
-      document.title = "珠海二中 · 守护高三楼";
+      document.title = "珠海二中 · 校园防线 2126";
       $("credit").querySelector("span").textContent="珠海二中 · 校园重绘";
       $("mapLegend").innerHTML='<span>▲ 自己</span><span style="color:#67ff9e">● 队友</span><span style="color:#ff6576">◆ 敌人</span><span style="color:#47ffe3">◆ 水晶</span><span style="color:#9fcbff">◆ 工事</span>';
     }
@@ -232,13 +232,13 @@
       say("下载超时，请重试。", true);
     }, 20000);
     paint();
-    say("正在加载守楼资源…");
+    say("正在加载防线资源…");
     try {
       await loadDefense();
     } catch {
       if (pending !== ticket) return;
       done();
-      say("守楼资源加载失败，请重试或刷新页面。", true);
+      say("防线资源加载失败，请重试或刷新页面。", true);
       return;
     }
     if (pending !== ticket) return;

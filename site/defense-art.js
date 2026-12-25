@@ -206,12 +206,12 @@ window.createDefenseArt = function (kit, config) {
   const red=0xff3823, phosphate=0x293742, alloy=0x9da9b3, webbing=0x525846, grip=0x242526;
   const ivory=0xc5beb0, burnished=0x80543c, bore=0x070a0e;
   const accents=[0x48d6ff,0x947aff,0xff772f];
-  const muzzles=[.991,.782,.732,0,0,.71,1.025,.206,.735,.286,.91,.612,.922,.509];
+  const muzzles=[.991,.782,.732,0,0,.71,1.025,.206,.735,.286,.91,.612,.922,.509,.527];
   const gunScale=.70;
-  const rifleLight=[0xffcc76,0x9bd6ff,0xffbb79,0xffa64a,0xffce87,0xffba64,0xffc98c,0xffac58,0xffe9a9];
+  const rifleLight=[0xffcc76,0x9bd6ff,0xffbb79,0xffa64a,0xffce87,0xffba64,0xffc98c,0xffac58,0xffe9a9,0xff8031];
   const riflePaint=[0x485660,0x526455];
-  const recoil=[.035,.114,.09,0,0,.038,.105,.058,.057,.119,.047,.032,.044,.029];
-  const foreGrip=[.268,.32,.385,0,0,.29,.316,.018,.302,.018,.354,.345,.313,.212];
+  const recoil=[.035,.114,.09,0,0,.038,.105,.058,.057,.119,.047,.032,.044,.029,.102];
+  const foreGrip=[.268,.32,.385,0,0,.29,.316,.018,.302,.018,.354,.345,.313,.212,.314];
   const servicePitch=[.69,.49,.89],serviceRoll=[.74,-.69,.95];
   // Upgrade hardware is baked into the receiver, never a separate draw call.
   const grade=[0,0,0x55ffe0,0xffbb42];
@@ -489,6 +489,10 @@ window.createDefenseArt = function (kit, config) {
     return lid;
   }
   function mechanism(k,l,rounds=6){
+    if(k===14)return model("gun-latch"+l,(_part,box)=>{
+      box(.078,.154,.112,.034,.034,.075,steel);
+      box(.086,.173,.137,.029,.04,.031,grade[l]||brass);
+    });
     return model(k===2?"gun-breech"+rounds:"gun-action"+k+"-"+l,(part,box,oval,face,ring,hull)=>{
       const c=grade[l]||brass;
       if(pistol(k)){
@@ -645,7 +649,69 @@ window.createDefenseArt = function (kit, config) {
     drum.position.y=.111;
     return drum;
   }
+  // Long shoulder tube, flared exhaust and a separate, front-loaded rocket.
+  function launcher(l){
+    return model("gun-launcher"+l,(part,box,oval,face,ring,hull)=>{
+      const shell=plate(0x475543,l),accent=grade[l]||0xe7bb6a;
+      const tube=(z,width,length,color,end=1)=>part(0,.123,z,width,length,width,color,20,end,true);
+      tube(-.075,.119,1.16,phosphate);
+      tube(-.659,.235,.174,gunmetal,.51);
+      tube(-.752,.237,.021,steel);tube(-.764,.21,.006,bore);
+      tube(-.37,.144,.39,0x70442c);
+      for(let i=0;i<9;i++){
+        const a=i*2*Math.PI/9;
+        part(.069*Math.sin(a),.123+.069*Math.cos(a),-.37,.018,.365,.018,i%2?0x9d6541:0x845234,6,1,true);
+      }
+      for(const z of [-.565,-.515,-.22,-.175,.136,.394,.496])tube(z,.159,.024,steel);
+      tube(.267,.138,.225,shell);tube(.452,.151,.079,gunmetal);
+      tube(.517,.17,.036,phosphate);tube(.536,.145,.006,bore);
+      for(let i=0;i<5;i++)tube(.175+i*.034,.142,.01,black);
+      for(const z of [-.128,.36,.464])tube(z,.151,.012,accent);
+      hull(0,gunmetal,[[-.134,.057,.028,.154],[-.09,.063,-.003,.182],[.093,.063,.035,.183],[.15,.051,.05,.158]]);
+      for(const z of [-.055,.288]){
+        hull(0,grip,[[z-.056,.026,-.133,-.126],[z-.037,.035,-.139,.072],[z+.024,.035,-.12,.071],[z+.044,.032,.04,.058]]);
+        for(let j=0;j<6;j++)box(0,-.105+j*.022,z,.078,.01,.067,black);
+      }
+      box(0,-.034,.048,.024,.012,.105,steel);box(0,.007,.093,.023,.09,.012,steel);
+      box(0,.013,.035,.012,.053,.012,black);
+      for(const side of [-1,1]){
+        box(side*.064,.11,.004,.012,.07,.169,shell);
+        for(let i=0;i<3;i++)box(side*.072,.112,-.046+i*.046,.009,.03,.018,accent);
+        box(side*.057,.231,.412,.012,.103,.019,steel);
+      }
+      box(0,.215,.412,.014,.064,.012,accent);
+      window.defenseReflex(box,accent);
+      if(l>1){
+        tube(.316,.159,.05,gunmetal);
+        for(const side of [-1,1])box(side*.077,.123,.291,.026,.043,.162,accent);
+      }
+      if(l===3)for(let i=0;i<5;i++)tube(-.68+i*.019,.194-i*.011,.008,brass);
+    });
+  }
+  function rocket(flying=false){
+    const item=model("gun-rocket"+flying,(part,box)=>{
+      const tube=(z,width,length,color,end=1)=>part(0,0,z,width,length,width,color,16,end,true);
+      tube(-.091,.076,.282,steel);
+      tube(.076,.087,.155,0x64704c,2.22);
+      tube(.176,.195,.048,0x576447);
+      tube(.18,.197,.014,0xf1ca68);
+      tube(.304,.194,.21,0x80905e,.222);
+      tube(.414,.046,.035,brass,.54);
+      tube(.436,.026,.014,steel,.67);
+      tube(.229,.173,.012,0x333d2c);
+      if(flying){
+        for(const side of [-1,1]){
+          box(side*.066,0,-.163,.095,.009,.12,gunmetal);
+          box(0,side*.066,-.163,.009,.095,.12,gunmetal);
+        }
+        tube(-.267,.034,.10,0xffdc79,2);
+      }
+    });
+    if(!flying)item.position.set(0,.123,.536);
+    return item;
+  }
   function gun(k,level,first=false){
+    if(k===14)return launcher(level);
     if(k===0)return minigun(level);
     if(k===13)return bullpup(level);
     if(pistol(k))return sidearm(k,level);
@@ -764,6 +830,7 @@ window.createDefenseArt = function (kit, config) {
   }
 
   function magazine(k){
+    if(k===14)return rocket();
     if(k>=5)return rifleFeed(k);
     const accent=accents[k];
     const feed=model("gun-feed"+k,(part,box,oval,face,ring,hull)=>{
@@ -1592,7 +1659,11 @@ window.createDefenseArt = function (kit, config) {
       .236-.008*raise-.021*kick+.017*service+.018*ads);
     mesh.rotation.set(.293*rest+.21*draw-raise*pitch-kick*recoil[k]*(1-ads*.52)-service*(servicePitch[k]??.67),
        .345+.051*rest+.193*service-.043*ads,-.143*rest-.118*draw+service*(serviceRoll[k]??.69),"YXZ");
-    if(k===0){
+    if(k===14){
+      mesh.position.set(-.159,.633+.028*raise-.046*service,.18-.032*kick);
+      mesh.rotation.set(.128*rest-raise*pitch-.099*kick-.19*service,.21-.12*raise-.52*service,.34*service,"YXZ");
+      hold(right,reach.set(0,-.036,-.055).multiplyScalar(gunScale).applyQuaternion(mesh.quaternion).add(mesh.position));
+    }else if(k===0){
       mesh.position.set(-.105,.39+.049*raise,.334-.019*kick);
       mesh.rotation.set(.13*rest-.64*raise*pitch-.15*service,.42-.18*raise,-.04+.32*service,"YXZ");
       hold(right,reach.set(0,.077,-.244).multiplyScalar(gunScale).applyQuaternion(mesh.quaternion).add(mesh.position));
@@ -1604,7 +1675,18 @@ window.createDefenseArt = function (kit, config) {
     palm.set(.059,k===1||k>=5?.047:.018,foreGrip[k]);
     // Animate both views on the server reload interval. The feed returns with
     // a fresh magazine after passing below the frame, before the bolt closes.
-    if(k===1){
+    if(k===14){
+      const lift=slide(.16,.27),center=slide(.39,.18),insert=slide(.57,.19),lock=slide(.75,.08);
+      const loaded=local?window.__defense.rocketLoaded:!state.empty;
+      feed.visible=t<1?t>.16:loaded;
+      feed.position.set(.27*(1-center),.123-.60*(1-lift),.536+.234*(1-insert)-.37*(1-lift));
+      feed.rotation.set(-.58*(1-lift),.36*(1-center),-.53*(1-lock));
+      action.position.y=-.018*travel(.12,.19,.75,.84);
+      palm.set(.042,.005,.29);
+      reach.copy(feed.position);reach.x+=.049;reach.y-=.03;reach.z+=.094;
+      palm.lerp(reach,travel(.015,.18,.776,.962));
+      if(t>=.82&&state.reloadTime)state.empty=false;
+    }else if(k===1){
       const pump=cycle(150,264,312,445);
       action.position.z=-.102*pump;
       palm.z+=action.position.z;
@@ -1669,7 +1751,7 @@ window.createDefenseArt = function (kit, config) {
         state.extracted=true;
         for(let i=state.remaining;i<6;i++)eject(state,local,i);
       }
-    }else if(!state.ejected&&age<1000&&age>=(k===1?242:k===6?345:0)){
+    }else if(k!==14&&!state.ejected&&age<1000&&age>=(k===1?242:k===6?345:0)){
       state.ejected=true;
       eject(state,local);
       if(belt(k)&&!lean)eject(state,local,-1);
@@ -2014,6 +2096,7 @@ window.createDefenseArt = function (kit, config) {
     const weapon=weapons.get(root);
     if(!weapon||weapon.k!==k)return;
     weapon.firedAt=now;
+    if(k===14){weapon.empty=true;weapon.reloadTime=0;weapon.feed.visible=false}
     weapon.index=(weapon.index+1)%6;
     weapon.ejected=false;
     poseMoving=true;
@@ -2024,7 +2107,7 @@ window.createDefenseArt = function (kit, config) {
   function muzzleFlash(k,level){
     return model("muzzle-"+k+"-"+level,(_part,_box,_oval,face)=>{
       const hot=0xff9a29,tip=0x610b00;
-      const scale=[1.04,1.36,1.16,0,0,.98,1.23,.68,1.06,1.04,1.15,.86,1.09,.93][k]*(1+.07*(level-1));
+      const scale=[1.04,1.36,1.16,0,0,.98,1.23,.68,1.06,1.04,1.15,.86,1.09,.93,1.6][k]*(1+.07*(level-1));
       const length=(k===9?.39:k===1?.23:.33)*scale;
       const point=(a,r,z)=>[Math.cos(a)*r*scale,Math.sin(a)*r*scale,z*length];
       const core=[0,0,0],accent=grade[level]||hot;
@@ -2100,6 +2183,24 @@ window.createDefenseArt = function (kit, config) {
         const glow=sprite(blastMat);
         add(glow,start,start,84,0,"glint");
       }
+    }
+    if(k===24){
+      const duration=Math.min(950,120+Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])*6.25);
+      const round=rocket(true);round.scale.setScalar(1.42);
+      add(round,start,end,duration,0,"shell");
+      const flame=sprite(blastMat);flame.scale.setScalar(1.82);
+      add(flame,start,end,duration,0);
+      const count=lean?5:12;
+      for(let i=0;i<count;i++){
+        const t=(i+.25)/count;
+        const p=start.map((v,j)=>v+(end[j]-v)*t);
+        const puff=sprite(glowMat);
+        puff.scale.setScalar(.47+.52*rand());
+        add(puff,p,[p[0],p[1]+.44,p[2]],350,0);
+        effects.at(-1).start+=duration*t;
+        puff.visible=false;
+      }
+      return;
     }
     if(k===2||k===5||k===6){
       const round=k===6?grenade(level):model("canister"+level,part=>{
@@ -2321,6 +2422,8 @@ window.createDefenseArt = function (kit, config) {
     const animate=effects.length!==0||contacts.length!==0;
     for(let i=effects.length-1;i>=0;i--){
       const e=effects[i],m=e.mesh,t=Math.max(0,(now-e.start)/e.life);
+      if(now<e.start)continue;
+      m.visible=true;
       if(t>=1){recycle(e);effects.splice(i,1);continue}
       const ease=1-(1-t)**2;
       m.position.lerpVectors(e.a,e.b,t);

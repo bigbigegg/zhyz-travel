@@ -17,7 +17,8 @@
     {lift:.41, punch:.22, cap:2.8, side:.13, ads:.61, rise:28, hold:102, recover:460},
     {lift:.23, punch:.14, cap:2, side:.13, ads:.56, rise:25, hold:88, recover:305},
     {lift:.39, punch:.21, cap:2.55, side:.095, ads:.54, rise:29, hold:114, recover:418},
-    {lift:.285, punch:.16, cap:1.93, side:.087, ads:.47, rise:26, hold:97, recover:326}
+    {lift:.285, punch:.16, cap:1.93, side:.087, ads:.47, rise:26, hold:97, recover:326},
+    {lift:2.1,punch:1.32,cap:2.1,side:.15,ads:.67,rise:63,hold:125,recover:625}
   ];
   const rad=Math.PI/180;
   const drift=[0,-.32,-.74,-.85,-.52,.15,.63,.92,.54,.12,-.56,-.73];

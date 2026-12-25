@@ -1628,6 +1628,26 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((stats["reserve"][4], stats["reserve"][7]), (2, 72))
             self.assertEqual((stats["spent"], self.s["cash"]), (40, 150))
 
+    async def test_rpg_delayed_blast_and_single_reload(self):
+        self.s["income"] = df.PRICES[df.RPG]
+        put(self.p, df.ROAD[-1])
+        await self.cmd("df_buy", 1, df.RPG)
+        stats = self.p.mode_stats
+        self.assertEqual(stats["gun"], df.RPG)
+        self.assertEqual((stats["ammo"][14], stats["reserve"][14]), (1, 6))
+        self.s.update(phase="fight", wave=2, spawn=50, left=1, scale=1)
+        mobs = self.targets((0, 23), (4, 23), (22, 23))
+        put(self.p, (0, 0, 0))
+        await self.cmd("df_fire", 0, 1, 0, 0, 0, 1, 130)
+        self.assertEqual(stats["ammo"][14], 0)
+        self.assertEqual(len(self.s["shots"]), 1)
+        self.assertEqual(mobs[0]["hp"], 1000)
+        self.assertIn("loading", stats)
+        await self.advance(.5)
+        self.assertEqual([m["hp"] for m in mobs], [560, 560, 1000])
+        await self.advance(df.RELOAD[14]-.5)
+        self.assertEqual((stats["ammo"][14], stats["reserve"][14]), (1, 5))
+
     async def test_partial_special_reload(self):
         self.heavy_kit()
         put(self.p, df.ROAD[-1])

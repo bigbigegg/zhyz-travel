@@ -14,7 +14,7 @@
         <path d="M24 10 35 22 24 41 13 22Z" fill="currentColor"/>
         <path d="m24 10 4 12-4 19 11-19Z" fill="#327f85"/><path d="M13 22h22L24 41Z" fill="#09273855"/>
       </svg>
-      <div><small>守护高三楼</small><h2 id="dfMenuTitle">战斗菜单</h2></div>
+      <div><small>校园防线 2126</small><h2 id="dfMenuTitle">战斗菜单</h2></div>
       <span><strong></strong><b></b></span>
     </header>
     <p id="dfMenuNote">联机战斗仍在继续，返回主页将退出当前房间。</p>
@@ -110,7 +110,7 @@
     // Release only held directions. The simulation, including jumps, keeps ticking.
     for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
     movement.clear();
-    menu.querySelector("header small").textContent = battle ? "守护高三楼" :
+    menu.querySelector("header small").textContent = battle ? "校园防线 2126" :
       (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId === 1 ? "僵尸模式" : "自由漫游");
     menu.querySelector("header > span").hidden = !battle;
     menu.querySelector("header strong").textContent = battle ? $("dfRoomName").textContent : "";

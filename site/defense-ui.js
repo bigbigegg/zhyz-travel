@@ -32,9 +32,12 @@
     `<path d="M2 19h33l12 5h10v-9h42v4h31l5 6h35V14h5v11h23v8h-55l13 20h-6l-15-19h-27v19H77V35H63l-7 17H44l6-20-48 6z"/><path class="dfEtch" d="M61 22h37M80 40h22m-22 6h22M112 24v7m6-7v7m6-7v7"/>`,
     `<path d="M2 28h38l8-7h10v-6h9v6h52v5h63v-6h5v6h13v7h-56l-3 7h-8l-4-7h-13a18 18 0 1 1-34 0H70l-7 18H51l3-18L2 48z"/><circle cx="99" cy="40" r="12" fill="none" class="dfEtch"/><path fill="var(--trim)" d="M7 31h26L7 43zm113-2h25v4h-25z"/>`,
     `<path fill-rule="evenodd" d="M3 18h24l16 5h9v-6h44v4h28v4h39V15h5v9h27v6h-28l17 23h-6l-17-20-17 20h-6l16-23h-30v5H97q3 15 16 20l-9 7Q86 55 82 36H69l-5 16H51l5-19H42L9 46H3zm65 12v4h11v-4z"/><path fill="var(--trim)" d="M6 22h19l13 5-30 13zm89 3h27v7H95z"/><path class="dfEtch" d="M48 26h39m0 12q4 14 18 20M185 24v6"/>`,
-    `<path fill-rule="evenodd" d="M21 19h47l10-10h36l16 11h19v6h37v-2h13v10h-14v-2h-35v6h-21l-6 11H98l-5 11H82l4-22H67l-3 22H51l1-21H37l-9 8h-7zm58-4-4 6h47l-11-6zm22 22-2 8h21l3-8z"/><path class="dfEtch" d="M24 21v18M41 26h25m-12 16v14m5-14v14m67-31v8m5-8v8m5-8v8m5-8v8"/><path fill="var(--trim)" d="M72 26h7v3h-7zM53 56h11v3H53z"/>`
+    `<path fill-rule="evenodd" d="M21 19h47l10-10h36l16 11h19v6h37v-2h13v10h-14v-2h-35v6h-21l-6 11H98l-5 11H82l4-22H67l-3 22H51l1-21H37l-9 8h-7zm58-4-4 6h47l-11-6zm22 22-2 8h21l3-8z"/><path class="dfEtch" d="M24 21v18M41 26h25m-12 16v14m5-14v14m67-31v8m5-8v8m5-8v8m5-8v8"/><path fill="var(--trim)" d="M72 26h7v3h-7zM53 56h11v3H53z"/>`,
+    `<path d="M2 17h6l19 7h22v-2h31v2h10v-9h7v-4h15v6h-7v6h29v-8h4v8h9v3h12l14-8h6l20 10h4v4h-4l-20 10h-6l-14-8h-13v3h-17v15h-8V37h-16l-4 17H90l4-17H78v2H48v-3H27L8 43H2z"/>
+      <path class="dfEtch" d="M15 22v16m37-14v12m22-12v12m71-11v11m16-10v8"/>
+      <path fill="var(--trim)" d="M173 18h5v24h-5zM84 26h6v8h-6z"/>`,
   ];
-  const tints=["#8aefdd","#c3afff","#ffb773","#84f0d5","#d4ec97","#ffcf81","#ffc3b3","#b6e5ff","#ecad6a","#ede6d5","#a8c9a3","#edb078","#dcb583","#a7dcce"];
+  const tints=["#8aefdd","#c3afff","#ffb773","#84f0d5","#d4ec97","#ffcf81","#ffc3b3","#b6e5ff","#ecad6a","#ede6d5","#a8c9a3","#edb078","#dcb583","#a7dcce","#ffbd60"];
   window.__defenseIcon=k=>`<svg class="dfWeaponIcon" viewBox="0 0 204 64" aria-hidden="true" style="--trim:${tints[k]}">
     <g fill="currentColor" stroke="none">${profiles[k]||""}</g></svg>`;
   window.__defenseTint=k=>tints[k];
@@ -53,7 +56,8 @@
     "M-22-3v6m44-6v6M-22 0h13m18 0h13M0 9v9M0-16v7",
     "M-14-5v5h8m12 0h8v-5M0 6v8",
     "M-18-3v6m36-6v6M-18 0h11m14 0h11M0 8v10M0-14v6",
-    "M-13 0h8m10 0h8M0 5v8M-3-9l3-3 3 3"
+    "M-13 0h8m10 0h8M0 5v8M-3-9l3-3 3 3",
+    "M-22-8v16h8M22-8v16h-8M-14 0h7m14 0h7M-6 9h12M0 9v10M-4 15h8"
   ];
   const ticks=Array.from({length:10},(_,i)=>{
     const d=(i+1)*17,h=(i+1)%5===0?7:3;
@@ -404,7 +408,7 @@
   `;
   document.head.append(css);
   const aim=hud.querySelector("#dfAim"),spread=aim.querySelector(".dfSpread"),bloom=aim.querySelector(".dfBloom");
-  const fovs=[42,48,43,0,0,36,0,44,39,41,42,45,39,35];
+  const fovs=[42,48,43,0,0,36,0,44,39,41,42,45,39,35,38];
   const sniper=6, label=hud.querySelector("#dfMagnification");
   let stage=0, power=2, sensitivity=1;
   let kind=0, held=false, progress=0, frame=0, last=0, expansion=0;

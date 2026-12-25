@@ -3009,7 +3009,7 @@ class CampusHub:
                 break
 
     async def mode_loop(self) -> None:
-        """僵尸与各守晶房间独立模拟，约 10Hz。"""
+        """僵尸与各防线房间独立模拟，约 10Hz。"""
         last = time.monotonic()
         next_gc = last
         while True:
@@ -3633,7 +3633,7 @@ class CampusHub:
 
         async with self.lock:
             joined_count = len(self._joined_players(self))
-            # 所有现有房间满座时，仍需允许在尚未加入的连接上新建守晶房。
+            # 所有现有房间满座时，仍需允许在尚未加入的连接上新建防线房。
             if (joined_count >= sum(r.max_players for r in self.rooms.values())
                     and sum(r.mode_id == DefenseMode.id for r in self.rooms.values()) >= self._defense_max_rooms()):
                 await ws.close(code=4013, message=b"full")
@@ -3805,7 +3805,7 @@ class CampusHub:
                     await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=None)
                 if mode.allow_coins and player.coin_player_id:
                     await self._send_text(player.ws, compact_json(self._coin_state_event(player)))
-                # 守晶中途加入时必须在实体名单之前发路线和敌人模型配置。
+                # 防线中途加入时必须在实体名单之前发路线和敌人模型配置。
                 if mode.id == DefenseMode.id:
                     await mode.on_join(self, room, player)
                 await self.broadcast_roster(room_id)
@@ -5138,7 +5138,7 @@ class CampusHub:
         return "full" if taken + held >= room.max_players else None
 
     async def _defense_lobby_locked(self, player: Player, data: list[Any]) -> bool:
-        """守晶独立建房。预留席位仅绑定当前连接，不会提前让角色入场或推进波次。"""
+        """防线独立建房。预留席位仅绑定当前连接，不会提前让角色入场或推进波次。"""
         now = time.monotonic()
         command = data[0]
         self._expire_defense_rooms_locked(now)
@@ -5166,7 +5166,7 @@ class CampusHub:
             rid = 100000 + secrets.randbelow(900000)
             while rid in self.rooms:
                 rid = 100000 + secrets.randbelow(900000)
-            room = Room(rid, name or f"守护高三楼 {rid}", DefenseMode.id, system=False,
+            room = Room(rid, name or f"校园防线 2126 {rid}", DefenseMode.id, system=False,
                         owner_id=player.id, owner_name=player.name)
             room.owner_guest = player.guest
             room.owner_deadline = now + DEFENSE_SEAT_S
@@ -5345,7 +5345,7 @@ def game_assets():
     # Count published file sizes, including the already compressed campus,
     # excluding historical recordings, admin, support and runtime API data.
     entry = (SITE_DIR / "index.html").read_text(encoding="utf-8")
-    shared = {"index.html", "mode-cover.webp", "mob-marker.svg"}
+    shared = {"index.html", "front-2126.webp", "mob-marker.svg"}
     shared.update(re.findall(r'"/?([a-z0-9-]+\.js)"', entry))
     shared.discard("deploy-config.js")  # Runtime configuration, not a static asset.
     models = {"large/" + name for name in re.findall(r'/local-assets/([a-z0-9-]+\.glb)', entry)}

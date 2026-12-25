@@ -29,9 +29,9 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(assets["digest"], hashlib.sha256(bundle).hexdigest()[:16])
         audio = site / "audio"
         extra = [site / "defense-portraits.webp", *audio.glob("turrets-*.wav"),
-                 *audio.glob("defense-*.wav"), audio / "dispatch-c60579e60bd16928.m4a"]
+                 *audio.glob("defense-*.wav"), audio / "dispatch-74cd2bb43a350f51.m4a", audio / "riftwind-51a2ea01ec582911.m4a"]
         self.assertEqual(assets["extra"], len(bundle) + sum(p.stat().st_size for p in extra))
-        shared = [site / "index.html", site / "mode-cover.webp", site / "mob-marker.svg",
+        shared = [site / "index.html", site / "front-2126.webp", site / "mob-marker.svg",
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
         shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense"))
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
@@ -46,12 +46,12 @@ class RouteTests(unittest.TestCase):
 
         plans = {"".join(map(str, active_routes(wave))) for wave in range(1, 102)}
         digits = {f"count{n}" for n in range(1, 11)}
-        self.assertEqual(set(cues), plans | digits | {"brief"})
+        self.assertEqual(set(cues), plans | {"p"+key for key in plans} | digits | {"brief", "plaza"})
         end = 0
         for key, (offset, duration) in sorted(cues.items(), key=lambda item: item[1][0]):
             self.assertGreaterEqual(offset, end, key)
             self.assertGreater(duration, 0, key)
-            if key != "brief":
+            if key not in ("brief", "plaza"):
                 # Leave headroom before the next second or the ten-second countdown.
                 self.assertLess(duration, 0.85 if key in digits else 4.55, key)
             end = offset + duration

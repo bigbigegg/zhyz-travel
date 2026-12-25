@@ -23,14 +23,14 @@
         <path fill="#88fff7" d="M456 101l10 15-10 27-10-27z"/><path fill="#28b4cf" d="M456 101l10 15-10 27 3-27z"/>
         <path stroke="#b8faff" opacity=".7" d="M408 155h96m-114 5h132"/>
         <path fill="#081827" opacity=".84" d="M0 0h311l-41 164H0z"/>
-        <text x="22" y="76" fill="#effbff" font-size="46" font-weight="900">守护高三楼</text>
-        <text x="25" y="114" fill="#83f8df" font-size="16" letter-spacing="4">高三楼　/　紧急增援</text>
+        <text x="22" y="76" fill="#effbff" font-size="35" font-weight="900">校园防线 2126</text>
+        <text x="25" y="114" fill="#83f8df" font-size="16" letter-spacing="4">裂隙警报　/　紧急增援</text>
       </svg>
       <div id="dfDispatch">
-        <p>你好，一中学子。这里是校园指挥部，收到请回答。</p>
-        <p>你的时光机实验成功了。你跨过了整整一百年，现在是 <b>2126 年</b>。</p>
-        <p>外星舰队盯上了图书馆地下的神秘资源。南门、东门、西门同时告急！</p>
-        <p>高三楼是图书馆前最后一道防线。去三拱内院，<b>守住水晶，保卫母校！</b></p>
+        <p>一中行动组，收到请回答。现在是 <b>2126 年</b>。</p>
+        <p>昨晚九点，停了整整一百年的校钟，突然响了。</p>
+        <p>时空裂隙在操场上空打开，异种正在向校园聚集。</p>
+        <p>三拱内院的水晶，是维持屏障的最后一颗能源核心。<b>守住它，让同学们平安撤离！</b></p>
       </div>
     </div>
     <div id="dfCastPage" hidden><h2 id="dfCastTitle">选择出战形象</h2><div id="dfCastHost"></div></div>
@@ -64,27 +64,134 @@
   // Pre-recorded dispatches share one decoded buffer. Route keys follow the
   // ordered server plan, including which approach carries the boss.
   const regions={
-    "brief": [0.0, 24.05079],
-    "012": [24.20079, 4.18375],
-    "315": [28.53454, 4.28117],
-    "0423": [32.96571, 4.01896],
-    "3452": [37.13467, 3.89192],
-    "012345": [41.17658, 3.87254],
-    "342": [45.19913, 3.90704],
-    "0154": [49.25617, 4.02025],
-    "3450": [53.42642, 4.11104],
-    "01245": [57.68746, 2.97342],
-    "345012": [60.81088, 3.91662],
-    "count1": [64.8775, 0.37354],
-    "count2": [65.40104, 0.41875],
-    "count3": [65.96979, 0.49112],
-    "count4": [66.61092, 0.41925],
-    "count5": [67.18017, 0.44283],
-    "count6": [67.773, 0.38375],
-    "count7": [68.30675, 0.56683],
-    "count8": [69.02358, 0.39796],
-    "count9": [69.57154, 0.48638],
-    "count10": [70.20792, 0.69508]
+    "brief": [
+      0.0,
+      19.935625
+    ],
+    "plaza": [
+      20.085667,
+      19.599625
+    ],
+    "012": [
+      39.835333,
+      2.198375
+    ],
+    "315": [
+      42.18375,
+      2.399875
+    ],
+    "0423": [
+      44.733667,
+      2.780417
+    ],
+    "3452": [
+      47.664125,
+      2.382917
+    ],
+    "012345": [
+      50.197083,
+      2.633042
+    ],
+    "342": [
+      52.980167,
+      2.597125
+    ],
+    "0154": [
+      55.727333,
+      2.137625
+    ],
+    "3450": [
+      58.015,
+      2.235875
+    ],
+    "01245": [
+      60.400917,
+      2.143583
+    ],
+    "345012": [
+      62.694542,
+      2.418292
+    ],
+    "p012": [
+      65.262875,
+      2.594542
+    ],
+    "p315": [
+      68.007458,
+      2.100292
+    ],
+    "p0423": [
+      70.257792,
+      2.536417
+    ],
+    "p3452": [
+      72.94425,
+      2.244458
+    ],
+    "p012345": [
+      75.33875,
+      2.432583
+    ],
+    "p342": [
+      77.921375,
+      2.005333
+    ],
+    "p0154": [
+      80.07675,
+      2.643917
+    ],
+    "p3450": [
+      82.870708,
+      2.749625
+    ],
+    "p01245": [
+      85.770375,
+      2.14275
+    ],
+    "p345012": [
+      88.063167,
+      2.401083
+    ],
+    "count1": [
+      90.614292,
+      0.293375
+    ],
+    "count2": [
+      91.057708,
+      0.305958
+    ],
+    "count3": [
+      91.513708,
+      0.358958
+    ],
+    "count4": [
+      92.022708,
+      0.419792
+    ],
+    "count5": [
+      92.592542,
+      0.421125
+    ],
+    "count6": [
+      93.163708,
+      0.35025
+    ],
+    "count7": [
+      93.664,
+      0.489042
+    ],
+    "count8": [
+      94.303083,
+      0.307208
+    ],
+    "count9": [
+      94.760333,
+      0.452875
+    ],
+    "count10": [
+      95.36325,
+      0.55975
+    ]
   };
   const radioDuration=Math.max(...Object.values(regions).map(([start,length])=>start+length));
   let decoded,loading,source,ticket=0;
@@ -92,7 +199,7 @@
     if(decoded)return Promise.resolve(decoded);
     if(loading)return loading;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-    loading=fetch("/audio/dispatch-c60579e60bd16928.m4a",{cache:"force-cache",signal:controller.signal})
+    loading=fetch("/audio/dispatch-74cd2bb43a350f51.m4a",{cache:"force-cache",signal:controller.signal})
       .then(res=>{if(!res.ok)throw Error("radio "+res.status);return res.arrayBuffer()})
       .then(bytes=>new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,24000).decodeAudioData(bytes))
       .then(clip=>{if(clip.duration<radioDuration)throw Error("radio incomplete");return decoded=clip})
@@ -100,17 +207,9 @@
       .finally(()=>clearTimeout(timer));
     return loading;
   }
-  let second=false, speaking=false;
+  let second=false;
   const dispatchText=$("dfDispatch").innerHTML;
-  function announce(text){
-    if(!window.speechSynthesis)return;
-    silence();
-    const speech=new SpeechSynthesisUtterance(text);
-    speech.lang="zh-CN";speech.volume=.65;speaking=true;
-    speechSynthesis.speak(speech);
-  }
   function silence(){
-    if(speaking){speechSynthesis.cancel();speaking=false}
     ticket++;
     if(source){source.stop();source=null}
   }
@@ -128,9 +227,9 @@
   }
   let ambience;
   function ambient(){
-    const url=window.__DEPLOY_CONFIG__?.defenseAudio?.ambience;
+    const url="/audio/riftwind-51a2ea01ec582911.m4a";
     if(!url||document.hidden||!window.__defense?.active)return;
-    ambience||=new Audio(url);ambience.volume=.12;ambience.loop=true;
+    ambience||=new Audio(url);ambience.volume=.16;ambience.loop=true;
     ambience.play().catch(()=>{});
   }
   function stop(){silence();ambience?.pause()}
@@ -144,7 +243,7 @@
     $("dfNext").textContent=select?"确认出战":"选择出战形象　›";
     screen.querySelector("small").textContent=select?"02　/　02":"01　/　02";
     if(select)window.__defenseCast.mount($("dfCastHost"));
-    else if(second)announce($("dfDispatch").textContent);else dispatch("brief",.78);
+    else dispatch(second?"plaza":"brief",.78);
     screen.scrollTop=0;
   }
   function back(){
@@ -164,9 +263,9 @@
     campus(id){
       second=id==="zh2z";
       screen.querySelector("header span").innerHTML="<i></i> 珠海"+(second?"二":"一")+"中　/　校园应急频道";
-      $("dfDispatch").innerHTML=second?
-        "<p>你好，二中学子。这里是校园指挥部。</p><p>你的时光机把你带到了 <b>2126 年</b>。图书馆的能源信号暴露了。</p><p>北校门、田径场和教学区均已发现入侵者。小心架空层！</p><p>到中心广场集合，<b>守住水晶，保卫母校！</b></p>":dispatchText;
-    },
+      $("dfDispatch").innerHTML=second?dispatchText.replace("一中行动组","二中行动组")
+        .replace("操场上空打开，异种正在向校园聚集","教学区上空打开，异种正穿过架空层").replace("三拱内院","中心广场"):dispatchText;
+        },
     open(done,returnToRooms){
       accept=done;cancel=returnToRooms;screen.hidden=false;
       $("modeSelectModal").setAttribute("aria-labelledby","dfNext");step(false);
@@ -187,7 +286,7 @@
       ambient();
     },
     preload, silence,
-    warn(routes){if(second)return announce(routes.map(i=>["北校门","教学区","田径场"][i%3]).join("、")+"发现敌情");dispatch(routes.join(""),.50)},
+    warn(routes){dispatch((second?"p":"")+routes.join(""),.50)},
     count(n){if(n)dispatch("count"+n,.65);else silence()}
   };
 })();

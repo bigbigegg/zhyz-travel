@@ -35,7 +35,7 @@
         {duration:440,easing:"ease-out"});
     }
   }
-  const names=["M134 加特林","M870","MGL 榴弹","战术刀","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊","RPK","QBZ-95"];
+  const names=["M134 加特林","M870","MGL 榴弹","战术刀","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊","RPK","QBZ-95","RPG 火箭筒"];
   const store=window.__defenseStore,gates=["南门","东门","西门"];
   const baseName=()=>config?.campus==="zh2z"?"中心广场":"三拱内院";
   let reserve=[],spent=0,loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0,lastPrimary=0;
@@ -567,7 +567,7 @@
     const drift=k===0&&at-nextFire<32?Math.min(14,at-nextFire):0;
     nextFire=at-drift+(k===4?460:delay*1000);
     if(k===4){grenadeAt=at+delay*1000;stowAt=at+590;paintGun()}
-    if(k===7||k===9)holding=false;
+    if(k===7||k===9||k===14)holding=false;
   }
   function press(){
     if(performance.now()<takingUntil)return;
@@ -591,7 +591,7 @@
       const now=performance.now();
       if(!reserve[4])return notice("手雷已耗尽 · "+resupplyHint());
       if(guns[self]===4&&pinAt==null&&now>=Math.max(grenadeAt,nextFire)){
-        pinAt=now;sound(24);paintGun();window.__campusRequestRender?.();
+        pinAt=now;sound(25);paintGun();window.__campusRequestRender?.();
       }
       return;
     }
@@ -657,7 +657,7 @@
   window.addEventListener("keyup",e=>{if(active&&e.code==="KeyJ")release()});
   const board=document.createElement("aside");
   board.id="dfBoard";board.hidden=true;
-  board.innerHTML=`<header><div><small>守护高三楼　/　本局战绩</small><strong></strong></div><b></b></header>
+  board.innerHTML=`<header><div><small>校园防线 2126　/　本局战绩</small><strong></strong></div><b></b></header>
     <div><table><thead><tr><th>房间成员</th><th>生命</th><th>击杀</th><th>死亡</th></tr></thead><tbody></tbody></table></div>
     <footer>击杀含本人建造的炮塔　·　松开 <kbd></kbd> 收起</footer>`;
   const boardStyle=document.createElement("style");
@@ -809,8 +809,8 @@
       const t=Math.max(0,Math.min(1,(now-loading.start)/loading.duration));
       $("dfProgress").style.width=t*100+"%";
       const k=guns[self];
-      if(!loading.inserted&&t>.58&&k!==1&&k!==2){sound(6);loading.inserted=true}
-      if((k===0||k===10)&&t>.76&&!loading.latch){sound(5);loading.latch=true}
+      if(!loading.inserted&&t>(k===14?.73:.58)&&k!==1&&k!==2){sound(6);loading.inserted=true}
+      if((k===0||k===10||k===14)&&t>.81&&!loading.latch){sound(5);loading.latch=true}
     }
     if(guns[self]===4){
       const remaining=Math.max(0,Math.ceil((grenadeAt-now)/1000));
@@ -871,8 +871,8 @@
         return;
       }
       active=entering=true;window.__campusActionAudio?.loadGuns();keys();
-      const roomName=f || "守护高三楼";
-      $("dfRoomName").textContent=roomName==="守护高三楼 "+a?"守护高三楼":roomName;
+      const roomName=f || "校园防线 2126";
+      $("dfRoomName").textContent=roomName==="校园防线 2126 "+a?"校园防线 2126":roomName;
       $("dfRoom").textContent="#"+a;
       document.body.classList.add("mode-defense");
       window.__campusHands?.select("empty");
@@ -1099,10 +1099,11 @@
       if(a===self)report(f);
       if(origin&&wall){
         const marks=decals||=window.__createDefenseDecals(window.__campusMobKit);
-        if(b===2)setTimeout(()=>{if(decals===marks)marks.mark(2,d,origin)},400);
+        if(b===24)setTimeout(()=>{if(decals===marks)marks.mark(14,d,origin)},Math.min(950,120+Math.hypot(c[0]-d[0],c[1]-d[1],c[2]-d[2])*6.25));
+        else if(b===2)setTimeout(()=>{if(decals===marks)marks.mark(2,d,origin)},400);
         else marks.mark(b>=15?b-10:b,d,origin);
       }
-      if(wall&&!f.length&&(b<2||b>=15))art.burst(d,b,tier);
+      if(wall&&!f.length&&b!==24&&(b<2||b>=15))art.burst(d,b,tier);
       if(b===1){
         for(const [id] of f.slice(0,3)){
           const group=world().getRemoteGroup(id);
@@ -1164,6 +1165,7 @@
     get gun(){return station>=0?0:guns[self]??0}, get names(){return names},
     get sword(){return station<0&&active&&guns[self]===3},
     get placing(){return placing!=null},
+    get rocketLoaded(){return ammo[14]>0},
     get reloading(){return !!loading},
     cycle(step){
       const count=loadout.length-1; // Throwables have a dedicated binding.

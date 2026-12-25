@@ -160,7 +160,7 @@
 
   function legend(ctx,active,next) {
     // All annotations live in the open space east of the original campus boundary.
-    type(ctx,"守护高三楼",145,19,13,pale);
+    type(ctx,"校园防线 2126",145,19,13,pale);
     plate(ctx,145,38,104,16,3);fill(ctx,"#0a1726df");line(ctx,"#79b4c95e",.7);
     path(ctx,[[214,43],[219,59],[214,55],[209,59]],true);fill(ctx,pale);
     type(ctx,"N",214,35,9,pale);

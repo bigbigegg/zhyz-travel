@@ -29,14 +29,14 @@ def lengths(road):
 
 
 # Magazine capacity and reload time. The shotgun inserts one shell per interval.
-CAPACITY = (200, 8, 6, 0, 0, 30, 5, 12, 30, 7, 100, 50, 40, 30)
-RELOAD = (3.4, 0.46, 3.05, 0, 0, 1.86, 2.65, 1.46, 2.22, 1.75, 3.85, 2.48, 2.62, 2.04)
+CAPACITY = (200, 8, 6, 0, 0, 30, 5, 12, 30, 7, 100, 50, 40, 30, 1)
+RELOAD = (3.4, 0.46, 3.05, 0, 0, 1.86, 2.65, 1.46, 2.22, 1.75, 3.85, 2.48, 2.62, 2.04, 3.35)
 SPIN_UP, SPIN_DOWN = 0.48, 0.72
 FIRE_GRACE = 0.025
-PRICES = (390, 145, 310, 0, 0, 0, 265, 0, 180, 95, 285, 155, 230, 195)
+PRICES = (390, 145, 310, 0, 0, 0, 265, 0, 180, 95, 285, 155, 230, 195, 420)
 UPGRADE_COSTS = (160, 320)
 # Reserves exclude the loaded magazine. Slot 4 holds individual grenades.
-RESERVE = (600, 56, 18, 0, 2, 240, 35, 72, 210, 49, 400, 300, 240, 240)
+RESERVE = (600, 56, 18, 0, 2, 240, 35, 72, 210, 49, 400, 300, 240, 240, 6)
 DEPOT_REACH = 3.5
 SHOP_RADIUS = 12 * UNIT
 START_FUNDS = 40
@@ -47,9 +47,10 @@ EFFECT_RANGE = (1, 1.1, 1.2)
 TOWER_POWER = (1, 1.58, 2.16)
 TOWER_RANGE = (1, 1.08, 1.16)
 GATLING, SWORD, GRENADE = 0, 3, 4
-BLAST_RADIUS = {2: 8, GRENADE: 10}
+RPG = 14
+BLAST_RADIUS = {2: 8, GRENADE: 10, RPG: 11}
 # Stable network IDs; the throwable is separate from the five cycling slots.
-WEAPON_GROUPS = ((5, 8, 13), (10, 12, GATLING), (11,), (6,), (1,), (2,))
+WEAPON_GROUPS = ((5, 8, 13), (10, 12, GATLING), (11,), (6,), (1,), (2, RPG))
 PRIMARY = tuple(k for group in WEAPON_GROUPS for k in group)
 SIDEARMS = (7, 9)
 WEAPON_SLOTS = (PRIMARY, PRIMARY, PRIMARY, SIDEARMS, (SWORD,))
@@ -71,6 +72,7 @@ GUNS = (
     (0.076, 42, 22),  # Thompson
     (0.105, 82, 32),  # RPK
     (0.094, 70, 25),  # QBZ-95
+    (0.9, 105, 440),  # RPG
 )
 # cost, reach, cooldown, damage
 TOWERS = (
@@ -913,6 +915,7 @@ def resupply(s, player, now):
     if all(stats["ammo"][k] == CAPACITY[k] and stats["reserve"][k] == RESERVE[k] for k in weapons):
         return "弹药已满"
     stats.pop("loading", None)
+    stats.pop("load_limit", None)
     stats["depot_after"] = now + .85
     for k in weapons:
         stats["ammo"][k], stats["reserve"][k] = CAPACITY[k], RESERVE[k]
@@ -1088,12 +1091,13 @@ async def shoot(hub, room, player, ray, now):
     depth = impacts[0][0] if impacts and k != 1 else limit
     end = [v + d * depth for v, d in zip(origin, direction)]
     hits = []
-    if k in (2, GRENADE):
+    if k in BLAST_RADIUS:
         # Ballistic delay, fixed point of impact. Leading a moving target is up to the player.
         if k == GRENADE:
             end[1] = min(end[1], max(pos[1], 0.08) + 0.26)
         # Damage and radius follow the launch tier even after a swap, upgrade or disconnect.
-        due = s["clock"] + (0.85 if k == GRENADE else 0.4)
+        flight = min(.95, .12 + math.dist(pos, end)/160) if k == RPG else .85 if k == GRENADE else .4
+        due = s["clock"] + flight
         s["shots"].append((due, end, int(damage * power + 0.5), player.id, k, level))
         s["shots"].sort(key=lambda shot: shot[0])
     else:
@@ -1669,7 +1673,7 @@ async def post_fire(hub, room, player, data, now):
 
 class Defense:
     id = "defense"
-    name = "守护高三楼"
+    name = "校园防线 2126"
     allow_coins = allow_npcs = allow_teams = allow_items = False
 
     def info(self, hub, room):
