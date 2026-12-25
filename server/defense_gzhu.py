@@ -6,12 +6,12 @@ else:
 
 geometry = CampusGeometry("gzhu")
 walkable, supports, visible = geometry.walkable, geometry.supports, geometry.visible
-DEPOT = (-235, .08, 184)
-POSTS = ((-245.6, .08, 193.7), (-234.4, .08, 193.7))
+DEPOT = (5, .08, 94)
+POSTS = ((-5.6, .08, 103.7), (5.6, .08, 103.7))
 YAW = (-.7, .7)
-SPAWN = ((-242.8, .08, 183.5), -2.78)
+SPAWN = ((-2.8, .08, 93.5), -2.78)
 
-# 40% horizontal scale. The objective is 100 campus metres south of the library.
+# The objective is 100 campus metres south of the library.
 PLAN = (
     [(22,454),(17,368),(10,275),(7,210),(3,132),(0,100)],
     [(-290,-5),(-182,-5),(-84,-5),(-78,40),(-51,42),
@@ -24,6 +24,6 @@ PLAN = (
     [(254,332),(254,242),(304,242),(304,141),(201,138),(106,159),
      (90,139),(53,139),(34,101),(0,100)],
 )
-PATHS = tuple(tuple((round(x*.4-240, 2), round((z-100)*.4+190, 2)) for x,z in path) for path in PLAN)
+PATHS = PLAN
 ROADS = tuple(tuple((x, .08, z) for x,z in path) for path in PATHS)
 BARRIERS = tuple(cover(PATHS))

@@ -1,10 +1,10 @@
 (() => {
   "use strict";
-  const {skins, kits, picker, profile, apply} = window.__campusAppearance;
-  let preview;
+  const {skins, kits, picker, apply, deploymentLook, remember} = window.__campusAppearance;
+  let preview, previewCampus;
 
   const styles = `
-    .dfCast {display:grid;grid-template-columns:29% 1fr;gap:20px;min-width:0;height:clamp(224px,43vh,300px);
+    .dfCast {display:grid;grid-template-columns:29% 1fr;gap:20px;min-width:0;height:clamp(316px,50vh,400px);
       color:#e7f2fa;font:600 14px/1.4 "PingFang SC","Microsoft YaHei UI",sans-serif}
     .dfCast * {box-sizing:border-box}
     .dfCastModel,.dfCastGrid button {position:relative;overflow:hidden;border:1px solid #a2cfed35;
@@ -18,15 +18,16 @@
     .dfCastModel svg,.dfCastGrid [data-kit] svg {display:block;position:relative;width:100%;height:100%;min-height:0;min-width:0;pointer-events:none}
     .dfCastModel svg {padding:6px 0 0}
     .dfCastModel strong {text-align:center;color:#eefaff;font-size:15px;padding:0 2px 13px}
-    .dfCastGrid {display:grid;grid-template-rows:auto 1fr auto 1.4fr;gap:8px;min-width:0;min-height:0}
+    .dfCastGrid {display:grid;grid-template-rows:auto 1fr auto 2.4fr;gap:8px;min-width:0;min-height:0}
     .dfCastGrid .lookHead {display:flex;align-items:center;justify-content:space-between}
     .dfCastGrid .lookSwatches,.dfCastGrid .lookKits {display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr));min-height:0}
-    .dfCastGrid .lookKits {grid-template-columns:repeat(${kits.length},minmax(0,1fr))}
+    .dfCastGrid .lookKits {grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
     .dfCastGrid button {display:flex;align-items:center;justify-content:center;gap:8px;font:inherit;cursor:pointer;white-space:nowrap;padding:0}
     .dfCastGrid button[data-shuffle] {color:#95ffed;font-size:13px;border-color:#77fae763;background:#17524f66;padding:5px 12px}
     .dfCastGrid [data-color] i {width:18px;height:18px;border-radius:50%;box-shadow:inset 0 1px 3px #fff8,inset 0 -2px 4px #18263d50}
     .dfCastGrid button[data-kit] {display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-columns:1fr;gap:0;padding-top:4px}
     .dfCastGrid [data-kit] span {position:relative;background:#091620a8;border-top:1px solid #aac7e122;padding:4px 0;font-size:clamp(10px,1.64vw,14px)}
+    .dfCastGrid [data-featured]::before{content:"推荐";inset:0 auto auto 0;z-index:1;opacity:1;font-size:10px;background:#ffcc78;color:#301a0c;padding:2px 5px;border-radius:0 0 5px 0}
     .dfCastGrid button:hover {border-color:#a2dfea;color:white}
     .dfCastGrid button:focus-visible {outline:2px solid white;outline-offset:2px}
     .dfCastGrid button[aria-pressed=true] {border-color:#77fae7;color:#95ffed;
@@ -74,11 +75,30 @@
       </g>`;
   }
 
+  function fieldJacket(kit,id,jacket) {
+    const {pants,body,trim,sleeve,panels,mark,collar}=kit;
+    const sailor=collar==="sailor";
+    return `<clipPath id="${id}Cut"><path d="${jacket}"/></clipPath>
+      <g clip-path="url(#${id}Cut)">
+        <path d="${jacket}" fill="${body}"/>
+        ${panels.map(([part,path])=>`<path d="${path}" fill="${kit[part]}"/>`).join("")}
+        <path d="M90 55V${sailor?78:132}" stroke="${pants}" stroke-width="3"/>
+        <path d="M90 55V${sailor?78:132}" stroke="#ffffff78" stroke-width=".7"/>
+        ${collar==="varsity"?[68,82,96,110,124].map(y=>`<circle cx="90" cy="${y}" r="1.65" fill="${trim}"/>`).join(""):""}
+        <path d="M45 126Q90 132 135 126" stroke="${pants}" stroke-width="8" fill="none"/>
+        <path d="M45 125Q90 131 135 125" stroke="${trim}" stroke-width="2" fill="none"/>
+        <g transform="translate(108 81) scale(.55)"><circle r="15" stroke="${trim}" fill="${pants}"/><path d="${mark}" fill="${trim}"/></g>
+      </g>
+      <path d="${sailor?'M64 50Q90 56 116 50L122 60L90 78L58 60Z':'M65 49Q90 55 115 49L119 59Q90 67 61 59Z'}" fill="${pants}" stroke="${trim}" stroke-width="1.7"/>
+      <path d="M65 54Q90 60 115 54" stroke="${sleeve}" stroke-width="3" fill="none"/>`;
+  }
+
   function portrait(i, kit, armed = false) {
+    const field=window.__campusTailor.collection[kit];
     const polo = kit === "polo", formal = kit === "zhongshan", second = kit === "zh2z";
     const color = skins[i][1], id = "dfFace" + (armed ? "Live" : kit);
     const shine = "url(#" + id + "Light)", iris = "url(#" + id + "Iris)";
-    const pant = !kit ? color : formal ? "#263b50" : second ? "#161c24" : polo ? "#517fcc" : "#18264c";
+    const pant = field ? field.pants : !kit ? color : formal ? "#263b50" : second ? "#161c24" : polo ? "#517fcc" : "#18264c";
     const mirror = draw => [-1,1].map(s => `<g transform="translate(90 0) scale(${s} 1)">${draw(s)}</g>`).join("");
     const torso = "M90 8C107 8 112 22 109 38C106 54 119 60 125 77C137 107 139 133 116 145C102 153 78 153 64 145C41 133 43 107 55 77C61 60 74 54 71 38C68 22 73 8 90 8Z";
     const jacket = "M65 53Q90 60 115 53C123 69 143 99 132 130Q90 137 48 130C37 99 57 69 65 53Z";
@@ -86,7 +106,7 @@
       : "M24 65C37 63 50 84 52 99Q53 111 41 127L34 124Q41 101 24 86Q16 72 24 65";
     const gloves = `<path fill="#605442" d="M-7 0Q-7-6 1-6Q9-5 7 2L5 8Q3 11 2 8Q0 12-2 8Q-5 10-5 5Q-10 6-7 0Z"/>
       <path fill="#887960" d="M-6 0Q-4-7 4-4L5-1Q-3-3-6 0Z"/>`;
-    const uniform = !kit ? "" : `<path d="${jacket}" fill="${formal ? "#394f64" : polo ? "#517fcc" : "#f4f6ff"}"/>
+    const uniform = !kit ? "" : field ? fieldJacket(field,id,jacket)+`<path d="${jacket}" fill="${shine}"/>` : `<path d="${jacket}" fill="${formal ? "#394f64" : polo ? "#517fcc" : "#f4f6ff"}"/>
       ${formal ? tunic(mirror) : second ? secondSchool() : polo ? `<path fill="#f4f6ff" d="M65 51Q90 59 115 51L127 75Q90 79 53 75Z"/>
         <path d="M53 75Q90 79 127 75" fill="none" stroke="#18264c" stroke-width="2"/>
         <path d="M51 81Q90 85 129 81" fill="none" stroke="#f4f6ff" stroke-width="3"/>
@@ -132,8 +152,10 @@
       <path fill="none" stroke="#d98f25" stroke-width="1.7" d="M81 30Q90 32 99 30"/>
       <path fill="none" stroke="#46220b" stroke-width="1" stroke-linecap="round" d="M81 29.6Q90 31.4 99 29.6"/>
       ${mirror(s=>`<g transform="rotate(${armed ? s<0?20:10 : 0} 28 76)">
-        <path d="${arm}" fill="${formal ? '#394f64' : kit==='track'?'#f4f6ff':color}"/>
-        ${formal ? `<path d="${armed ? 'M31 101L39 113' : 'M37 117L44 120'}" stroke="#1e3346" stroke-width="2"/>`
+        <path d="${arm}" fill="${field ? field.sleeve : formal ? '#394f64' : kit==='track'?'#f4f6ff':color}"/>
+        ${field ? `<path d="M29 73L41 66M33 81L46 74" stroke="${field.trim}" stroke-width="3"/>
+          <path d="${armed?'M31 101L39 113':'M37 117L44 120'}" stroke="${field.pants}" stroke-width="4"/>`
+        : formal ? `<path d="${armed ? 'M31 101L39 113' : 'M37 117L44 120'}" stroke="#1e3346" stroke-width="2"/>`
         : second ? `<path d="M24 65C37 63 50 84 51 94L36 101L24 86Q16 72 24 65" fill="#f7faff"/>
           <path d="M34 98L50 91" stroke="#161c24" stroke-width="3"/>`
         : kit ? `<path d="M24 65C37 63 50 84 51 94L36 101L24 86Q16 72 24 65" fill="#f4f6ff"/>
@@ -154,7 +176,9 @@
     </svg>`;
   }
 
-  function mount(host) {
+  function mount(host,campus) {
+    previewCampus=campus;
+    const initial=deploymentLook(campus);
     host.innerHTML = `<style>${styles}</style>
       <div class="dfCast">
         <div class="dfCastModel" aria-live="polite"></div>
@@ -173,8 +197,12 @@
         button.firstElementChild.outerHTML = portrait(color, button.dataset.kit);
       }
     }
-    preview = picker(grid, profile(), render);
+    preview = picker(grid, initial, render, campus);
     render(preview.value());
   }
-  window.__defenseCast = {mount, apply: () => apply(preview.value())};
+  window.__defenseCast = {mount, apply() {
+    const look=preview.value();
+    remember(previewCampus,look.uniform);
+    apply(look);
+  }};
 })();

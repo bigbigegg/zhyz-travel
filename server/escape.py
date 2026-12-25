@@ -4,10 +4,10 @@ import math
 import random
 
 if __package__:
-    from . import defense as df, stairs
+    from . import defense as df, stairs, horde
 else:
     import defense as df
-    import stairs
+    import stairs, horde
 
 
 DURATION = 300
@@ -120,7 +120,7 @@ def spawn(room, targets, walkable):
     ))
 
 
-def pursue(z, arena, walkable, targets, climb, clock, dt, wave):
+def pursue(z, arena, surface, targets, climb, clock, dt, wave, state):
     step = dt * z["speed"] * (3.5 + min(1.5, wave * .13))
     if z["slow"] > clock:
         step *= .5
@@ -136,7 +136,9 @@ def pursue(z, arena, walkable, targets, climb, clock, dt, wave):
     distance = math.hypot(dx, dz)
     if clock >= z["check"]:
         # Recycle stranded enemies without awarding a kill or growing the roster.
-        if distance > 65 or (distance > 3 and math.dist((x, depth), z["previous"]) < .9):
+        stuck = distance > 3 and math.dist((x,depth),z["previous"]) < .9
+        z["_stalls"] = z.get("_stalls",0)+1 if stuck else 0
+        if distance > 65 or z["_stalls"] >= 2:
             z["dead"] = True
             return
         z.update(check=clock + 6, previous=(x, depth))
@@ -147,13 +149,16 @@ def pursue(z, arena, walkable, targets, climb, clock, dt, wave):
     jump = z["leap"] and elapsed < .72
     if jump:
         step *= 1.85 if z["type"] == "leaper" else 1.35
-    step = min(step, max(0, distance - 1.25))
+    dx,dz=horde.steer(z,target,surface,clock,state)
+    reserve = 0 if z.get("_detour") or abs(z["ground"]-target[1])>1.2 else 1.25
+    step = min(step, max(0, math.hypot(dx,dz) - reserve))
     bearing = math.atan2(dx, dz)
     for offset in (0, .75, -.75, 1.5, -1.5):
         angle = bearing + offset * z["turn"]
         nx, nz = x + math.sin(angle) * step, depth + math.cos(angle) * step
-        y = ground(arena, walkable, nx, nz)
-        if y is None or abs(y - z["ground"]) > .55:
+        mid = surface((x+nx)*.5, (depth+nz)*.5)
+        y = surface(nx,nz)
+        if mid is None or y is None or abs(mid-z["ground"])>.43 or abs(y-mid)>.43:
             continue
         z.update(x=nx, z=nz, ground=y, yaw=angle)
         break
@@ -168,7 +173,7 @@ def separate(mobs, arena, walkable):
     """A local hash keeps space between attackers without scanning every pair."""
     grid = {}
     for mob in mobs:
-        if mob.get("dead") or "_stairs" in mob:
+        if mob.get("dead") or "_stairs" in mob or "_stack" in mob:
             continue
         x, z, y = mob["x"], mob["z"], mob["ground"]
         i, j = math.floor(x), math.floor(z)
@@ -203,15 +208,31 @@ def chase(mode, room, targets, dt):
     if len(room.zombies) < cap and s["spawn"] <= 0:
         spawn(room, targets, walkable)
         s["spawn"] = max(.35, 1.15 - .1 * len(targets) - .06 * s["wave"])
-    climbs = {}
+    climbs, elevated = {}, {}
     if arena is df.ATRIUM:
         elevated = {pid: node for pid, (_, pos) in targets.items()
-                    if pos[1] > .8 and (node := stairs.nearest(pos))}
-        climbs = stairs.assign(room.zombies, elevated, mode.nav, clock, 55)
+                    if pos[1] > .8 and (node := stairs.nearest(pos,arena.geometry.visible))}
+        climbs = stairs.assign(room.zombies, elevated, mode.nav, clock, 55, limit=5)
+    surface = (lambda x,z: ground(arena,walkable,x,z)) if arena is df.ATRIUM else arena.geometry.geometry.surface
+    # Other campuses model climbable stairs as a continuous height field.
+    # A survivor already on a walkable tread needs no human ladder.
+    routed = set(elevated)
+    for pid, (_, (x, y, z)) in targets.items():
+        if pid not in routed and 1.45 < y < 8:
+            floor = surface(x, z)
+            if floor is not None and abs(y - floor) < .5:
+                routed.add(pid)
+    columns = horde.towers(s, room.zombies, {pid: p for pid, (_, p) in targets.items()},
+                           routed, clock, dt, arena.geometry.visible)
     attacks, effects = [], []
     df.resolve_bolts(s, targets, attacks, effects)
     for z in room.zombies:
         if z.get("dead"):
+            continue
+        if z["id"] in columns:
+            pid=columns[z["id"]]
+            if pid is not None and z.get("frozen",0)<=clock:
+                df.passing_attack(z,{pid:targets[pid]},clock,walkable,attacks,s)
             continue
         if z["type"] in df.RANGED and df.ranged_attack(z, s, targets, effects):
             continue
@@ -219,7 +240,7 @@ def chase(mode, room, targets, dt):
             continue
         striking, _ = df.passing_attack(z, targets, clock, walkable, attacks, s)
         if not striking:
-            pursue(z, arena, walkable, targets, climbs.get(z["id"]), clock, dt, s["wave"])
+            pursue(z, arena, surface, targets, climbs.get(z["id"]), clock, dt, s["wave"], s)
     separate(room.zombies, arena, walkable)
     return attacks, effects
 
@@ -244,6 +265,8 @@ async def tick(mode, hub, room, players, now, dt):
     survived = any(p.hp > 0 for p in players)
     if not s["wait"] or not survived:
         room.zombies.clear()
+        for key in ("_perches", "_columns", "_next_column", "_planned"):
+            s.pop(key, None)
         s["shots"].clear()
         s["bolts"].clear()
         dirty = True

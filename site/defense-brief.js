@@ -268,7 +268,7 @@
     $("dfPrev").textContent=select?"返回简报":"返回房间列表";
     $("dfNext").textContent=select?"确认出战":"选择出战形象　›";
     screen.querySelector("small").textContent=select?"02　/　02":"01　/　02";
-    if(select)window.__defenseCast.mount($("dfCastHost"));
+    if(select)window.__defenseCast.mount($("dfCastHost"),$("dfScene").dataset.campus);
     else dispatch(mission.opening,.78);
     screen.scrollTop=0;
   }

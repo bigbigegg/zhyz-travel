@@ -15,7 +15,7 @@
 | 玩法 | 如何过关 | 第一次玩可以这样做 |
 | --- | --- | --- |
 | **校园防线 2126** | 守住水晶，清完一波继续下一波。每 5 波迎战巨型首领。 | 按 `M` 看来袭路线，用工事金在路口架塔。瞄准附近的固定机枪按 `K` 接管，短点射让枪管有时间降温。 |
-| **生化大逃亡** | 每波 5 分钟，至少一人活到倒计时结束，全队就能满血归队。全灭则本局结束。 | 先在出生点整备，再和队友一起移动。怪物会从附近出现并跳跃追击，在一中还能沿楼梯追上天桥。记好回补给点的路。 |
+| **生化大逃亡** | 每波 5 分钟，至少一人活到倒计时结束，全队就能满血归队。全灭则本局结束。 | 先在出生点整备，再和队友一起移动。怪物会从附近出现并跳跃追击，在一中还能沿楼梯追上天桥。落地才能再次跳跃，无法蹬墙或空中冲刺。在夜雾里听叫声判断方位。遇到叠人墙的感染者，优先攻击底层。 |
 
 也可以在珠海一中玩两种经典模式，手机上同样能玩。**自由漫游**可以打篮球、找金币、组队建基地。**僵尸模式**里可以挥剑、蹬墙，和同学一起对付四种「姜诗」。
 
@@ -32,7 +32,7 @@
 
 | 操作 | 默认键位 |
 | --- | --- |
-| 移动、跳跃、加速或空中冲刺 | `W A S D`、空格、`Shift` |
+| 移动、跳跃、加速或空中冲刺（大逃亡仅加速跑） | `W A S D`、空格、`Shift` |
 | 开火、瞄准、换弹 | 鼠标左键、右键、`R`。狙击枪点按右键切换开镜 |
 | 主武器、副武器、近战、手雷 | `1`、`2`、`3`、`4`。连按 `1` 轮换三把主武器，手雷按住左键准备、松开投掷 |
 | 循环切换武器、正面护盾 | 滚轮或 `Q`、`E`。面向来袭方向，最多格挡 5 秒 |
@@ -45,9 +45,9 @@
 
 ## 校园地图与鸣谢
 
-| 中山大学东校园 | 华南理工大学 | 广州大学城 | 浙江大学 |
+| 中山大学东校园 | 华南理工大学 | 广州大学 · 大学城校区 | 浙江大学 |
 | :---: | :---: | :---: | :---: |
-| ![中大东校园](site/maps/east-front.webp) | ![华工大学城校区](site/maps/scut-front.webp) | ![广州大学主战区](site/maps/gzhu-front.webp) | ![浙大紫金港校区](site/maps/zju-front.webp) |
+| ![中大东校园](site/maps/east-full-v2.webp) | ![华工大学城校区](site/maps/scut-full-v2.webp) | ![广州大学主战区](site/maps/gzhu-full-v2.webp) | ![浙大紫金港校区](site/maps/zju-full-v2.webp) |
 
 感谢以下 GitHub 项目的作者、校友和地图贡献者。点击项目名可以查看原始场景及制作过程。两种合作模式共用选图大厅，房主建房时确定地图。末日主题目前仅在珠海一中提供。
 
@@ -58,12 +58,14 @@
 | 中山大学珠海校区 | 公共教学楼东侧草坪 | [lichh53/sysu-zhuhai-3d](https://github.com/lichh53/sysu-zhuhai-3d) |
 | 中山大学东校园 | 图书馆前广场 | [xy3xy3/sysueast-blender](https://github.com/xy3xy3/sysueast-blender) |
 | 华南理工大学大学城校区 | 中心广场 | [Geezer565/scut-campus-walk](https://github.com/Geezer565/scut-campus-walk) |
-| 广州大学城 | 广州大学图书馆南广场 | [RenardYu/gzhu-3d](https://github.com/RenardYu/gzhu-3d) |
+| 广州大学 · 大学城校区 | 广州大学图书馆南广场 | [RenardYu/gzhu-3d](https://github.com/RenardYu/gzhu-3d) |
 | 浙江大学紫金港校区 | 主图书馆南广场 | [ZJU-LAPUTA/zju-laputa-campus](https://github.com/ZJU-LAPUTA/zju-laputa-campus) |
 
-**地图范围**　[中大东校园](maps/east/README.md)以北门牌坊和图书馆为地标。华工地图聚焦大学城校区中心广场至南门一带。广州大学城以广州大学为主要战区，岛上另外九所高校使用简化轮廓和道路。浙大地图依据校园路网重建主图书馆周边。场景比例、通行范围和路线为游戏做过调整，请勿用于现实导航。
+**选图建议**　大厅按校园完整度、场景细节和可进入空间综合评出 8–10 分。评分是当前版本的编辑推荐，最高分会自动标注。想走楼梯、探索连廊和教学楼，推荐珠海一中。喜欢远距离转移，可以尝试浙大紫金港。
 
-**数据和许可**　部分校园底图来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，相关衍生地图数据按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。一中保留[上游 MIT 许可](maps/zh1z/LICENSE)。华工模型由 Geezer565《云游华园》提供，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 裁剪、简化并重新分块，详见[华工来源说明](maps/scut/README.md)。广州大学建筑由程序生成，[地理参考和全岛数据说明](maps/gzhu/README.md)列出了来源与限制。公开仓库中的模型、贴图和数据各有权利归属，再分发前请核实相应许可。
+**地图范围**　[中大东校园](maps/east/README.md)采用上游完整 Web 场景。华工直接使用原有 869 个区块。浙大保留原版校园地标和路网。[广州大学](maps/gzhu/README.md)覆盖大学城校区，广州大学城全岛待接入。各地图沿用上游实际覆盖范围，游戏中的碰撞、光照和室内开放程度存在差异，请勿用于现实导航。
+
+**数据和许可**　部分校园底图来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，相关衍生地图数据按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。一中保留[上游 MIT 许可](maps/zh1z/LICENSE)。华工模型由 Geezer565《云游华园》提供，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用原始模型并适配材质，详见[华工来源说明](maps/scut/README.md)。公开仓库中的模型、贴图和数据各有权利归属，再分发前请核实相应许可。
 
 ## 本地启动
 
@@ -81,7 +83,7 @@ python3 -m venv .venv
 
 **Windows**　安装带 `py` 启动器的 Python，双击 [start.cmd](start.cmd)。默认开放局域网访问，本机打开 [http://localhost/](http://localhost/)。如 80 端口已被占用，可在命令提示符运行 `set PORT=4173` 后运行 `start.cmd`。
 
-中大珠海、中大东校园和华工需要额外准备模型文件。详见[模型准备与地图维护](guides/maps.md)和[部署、联机与管理后台](guides/operations.md)。
+中大珠海、中大东校园、华工、广州大学和浙大需要额外准备模型文件。详见[模型准备与地图维护](guides/maps.md)和[部署、联机与管理后台](guides/operations.md)。
 
 ## 动作音效素材
 

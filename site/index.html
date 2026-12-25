@@ -7,6 +7,8 @@
 *{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block;width:100%;height:100%;cursor:grab;outline:none}canvas:active{cursor:grabbing}
 button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none;border:0;background:transparent}
 button{white-space:nowrap;padding:9px 15px;line-height:20px;border-radius:7px}button:hover,a:hover{background:#e0efed}button.active{color:white;background:var(--ink)}
+body[data-escape="1"] #stage::after{content:"";position:absolute;inset:0;pointer-events:none;
+ background:radial-gradient(ellipse at 50% 47%,transparent 40%,#040b171c 69%,#02071094 104%)}
 #stage,#labels,#cover{position:fixed;inset:0}#cover{display:grid;place-items:center;background:#d8dfe2;z-index:6}
 #labels{pointer-events:none;overflow:hidden}
 #labels span{display:block;position:absolute;top:0;left:0;padding:4px 8px;font-size:12px;font-weight:600;white-space:nowrap;border-radius:5px;background:#ffffffeb;box-shadow:0 1px 6px #1328312a;border-bottom:2px solid #608d89}
@@ -173,7 +175,6 @@ nav{scrollbar-width:thin;scrollbar-color:#9dbbb4 transparent}
 #cover{z-index:20;background:radial-gradient(ellipse at 75% 10%,#fffdf4 0%,transparent 62%),linear-gradient(148deg,#d5ede7,#d5e6f5)}
 .loading{width:min(76vw,360px);color:#183941}
 .loading strong{display:block;font-size:clamp(34px,6vw,46px);letter-spacing:.08em;margin:10px 0 24px}
-.cover-fan-badge{display:inline-block;margin-left:10px;padding:2px 10px 3px;border-radius:8px;background:#b83718;color:#fff9df;font-size:clamp(14px,2.6vw,19px);line-height:1.35;letter-spacing:2px;font-weight:700;vertical-align:middle;text-shadow:none;box-shadow:0 2px 8px #3d110b33}
 .loadTop{display:flex;justify-content:space-between;align-items:center;font-weight:bold;font-size:17px;color:#00685e}
 .loadTop span{font-size:12px;font-weight:400;letter-spacing:.12em}
 #loadState{font-size:13px;line-height:1.7;color:#365760;margin-top:10px;font-variant-numeric:tabular-nums}
@@ -503,8 +504,6 @@ body.touchMode.walking #tourBox .tourLegend{display:flex}
 
 
 
-.fan-badge{display:inline-block;margin-left:8px;padding:1px 8px 2px;border-radius:6px;background:#b83718;color:#fff9df;font-size:12px;line-height:1.6;letter-spacing:1px;font-weight:700;vertical-align:middle;box-shadow:0 1px 5px #3d110b33;text-shadow:none}
-@media(max-width:520px){.fan-badge{margin-left:5px;padding:1px 5px;font-size:10px;letter-spacing:.2px}}
 
 #danger-overlay{position:fixed;inset:0;z-index:55;pointer-events:none;opacity:0;box-shadow:inset 0 0 0 6px rgba(255,72,62,.85),inset 0 0 95px rgba(220,20,20,.55)}
 #danger-overlay.show{animation:dangerFade 1.15s ease-out forwards}
@@ -557,7 +556,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 #tourBox.map-only.map-expanded #mapCloseBtn:hover{background:rgba(22,62,76,.95)}
 </style></head><body data-start="frog" data-live="2">
 <div id="stage"></div><div id="labels" hidden></div>
-<header id="head"><h1>觉醒吧，我的重炮<span class="fan-badge">私服二创</span></h1><small>梅华西路校本部　/　V2.3 联机版　·　照片参考 · 尺度估算</small></header>
+<header id="head"><h1>觉醒吧，我的重炮</h1><small>梅华西路校本部　/　V2.3 联机版　·　照片参考 · 尺度估算</small></header>
 <div id="tools">
 <button id="fly" title="按 F 切换自由飞行" aria-pressed="false">自由飞行</button><button id="whole">奶娃漫游</button><button id="night" class="lightSwitch" aria-pressed="false" aria-label="切换到夜景" title="切换到夜景 (N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20.6 14.8A9 9 0 0 1 9.2 3.4 9 9 0 1 0 20.6 14.8Z"/><g class="sun"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.6 1.6m10.8 10.8L19 19M19 5l-1.6 1.6M6.6 17.4 5 19"/></g></svg><span>夜景</span></button><button id="names" aria-pressed="false">楼名</button><button id="reset">复位</button>
 <details id="extras"><summary>更多</summary><div id="actions">
@@ -596,7 +595,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 <div><button id="autoQuality" class="active" aria-pressed="true">自动</button><button id="fullQuality" aria-pressed="false">原画</button><button id="fastMotion" aria-pressed="false">流畅</button></div>
 <p id="perfNote">自动调节分辨率和远景。</p></aside>
 <div id="cover" data-model="/local-assets/campus-fffea98764ad63f8.glb" data-bytes="162904692"><div class="loading"><div class="loadTop">珠海一中<span>梅华西路校本部</span></div>
-<strong>觉醒吧，我的重炮<span class="cover-fan-badge">私服</span></strong><progress id="progress" max="100" value="0"></progress>
+<strong>觉醒吧，我的重炮</strong><progress id="progress" max="100" value="0"></progress>
 <div role="status" id="loadState">请选择模式后进入游戏</div><div id="loadEta" hidden></div><small id="loadSize"></small><button id="retry" hidden>重新加载</button></div></div>
 <script defer src="campus-net.js"></script>
 <script defer src="appearance.js"></script>
@@ -884,24 +883,28 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   <section id="dfPromo" hidden aria-labelledby="dfPromoTitle">
     <div class="promo-scene" aria-hidden="true"></div>
     <div class="promo-copy">
-      <div class="promo-kicker"><b>热门推荐</b>七张校园地图 · 2126</div>
+      <div class="promo-kicker"><b>合作模式</b>七张校园地图 · 2126</div>
       <h2 id="dfPromoTitle">觉醒吧，<em>我的重炮</em></h2>
-      <div class="promo-features">1–6 人合作　/　校园塔防　/　限时生存</div>
-      <p>在「校园防线」架起炮塔，守住水晶。<br>在「生化大逃亡」躲过追击，带队撑过五分钟。</p>
+      <div class="promo-features">1–6 人合作　/　限时生存　/　校园塔防</div>
+      <p>生化大逃亡，躲过追击，带队撑过五分钟。<br>校园防线 2126，架起炮塔，守住水晶。</p>
       <div class="promo-device">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-6 0h12"/></svg>
         <span>建议使用<strong>电脑横屏</strong>打开，畅玩 3D 校园合作模式</span>
       </div>
       <small data-pack-info hidden></small>
       <div class="promo-actions">
-        <button type="button" id="promoGo">校园防线 2126</button>
-        <button type="button" id="promoEscape">生化大逃亡</button>
+        <button type="button" id="promoEscape" class="promo-mode"><span class="mode-hot">推荐</span>生化大逃亡</button>
+        <button type="button" id="promoGo" class="promo-mode">校园防线 2126</button>
+        <button type="button" id="promoCopy" hidden>复制电脑端链接</button>
         <button type="button" id="promoSkip">查看其他模式</button>
       </div>
       <div class="mapThanks" aria-label="校园地图贡献项目"></div>
       <div id="promoResult" role="status"></div>
       <input type="text" id="promoLink" readonly hidden aria-label="电脑端链接">
     </div>
+    <button type="button" id="promoSupport" aria-haspopup="dialog" aria-controls="supportDialog">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21C9 18.8 2 13.8 2 8.5A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.5c0 5.3-7 10.3-10 12.5Z"/></svg>打赏
+      </button>
     <button type="button" id="promoClose" aria-label="关闭推荐">×</button>
   </section>
   <div class="mode-card">
@@ -915,6 +918,14 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
       <b>本次更新</b>
       <span>新增生化大逃亡。两种合作模式都可按学校或城市查找地图，邀请好友一起出战。</span>
     </section>
+    <button class="mode-opt" type="button" data-room="3">
+      <span class="mode-opt-head"><b>生化大逃亡</b><em class="mode-new-tag mode-hot">推荐</em><span class="mode-online" data-online="3"></span></span>
+      <span class="mode-desc">电脑横屏 · 1–6 人生存。每波 5 分钟，至少一人撑到最后，下一波全员复活。</span>
+    </button>
+    <button class="mode-opt" type="button" data-room="2">
+      <span class="mode-opt-head"><b>校园防线 2126</b><span class="mode-online" data-online="2"></span></span>
+      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防。架设炮塔，升级武器，守住三路进攻下的水晶。</span>
+    </button>
     <button class="mode-opt selected" type="button" data-room="0">
       <span class="mode-opt-head"><b>自由漫游 · 珠海一中</b><span class="mode-online" data-online="0"></span></span>
       <span class="mode-desc">经典校园漫游：鞭炮、水枪、篮球、火箭、金币、散步 NPC、组队与基地回血</span>
@@ -922,14 +933,6 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     <button class="mode-opt" type="button" data-room="1">
       <span class="mode-opt-head"><b>僵尸模式 · 珠海一中</b><span class="mode-online" data-online="1"></span></span>
       <span class="mode-desc">挥剑抵挡追来的僵尸，击败它们赢取积分。支持组队。</span>
-    </button>
-    <button class="mode-opt" type="button" data-room="2">
-      <span class="mode-opt-head"><b>校园防线 2126</b><em class="mode-new-tag mode-hot">火热 · 推荐</em><span class="mode-online" data-online="2"></span></span>
-      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防。架设炮塔，升级武器，守住三路进攻下的水晶。</span>
-    </button>
-    <button class="mode-opt" type="button" data-room="3">
-      <span class="mode-opt-head"><b>生化大逃亡</b><em class="mode-new-tag mode-hot">新模式</em><span class="mode-online" data-online="3"></span></span>
-      <span class="mode-desc">电脑横屏 · 1–6 人生存。每波 5 分钟，至少一人撑到最后，下一波全员复活。</span>
     </button>
     <div id="packSizes" hidden>
       <div><b>完整资源包 <span data-size="total"></span></b><span>首次加载估算 · 缓存可减少流量</span></div>
@@ -948,11 +951,12 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         <div class="missionHead">
           <h3>选择战场</h3>
           <input id="campusSearch" type="search" aria-label="按学校或城市搜索地图" autocomplete="off" placeholder="搜索学校或城市">
-          <button type="button" class="moreCampus" disabled>其他地图 · 正在接入中</button>
+          <button type="button" class="moreCampus" title="广州大学城全岛等地图待接入" disabled>其他地图 · 接入中</button>
         </div>
         <p id="escapeRules" hidden>在出生点买枪、补弹。丧尸和怪物会随机出现，能上楼、跳跃追击。每波 5 分钟，只要一人幸存，下一波全队复活。全灭即失败。</p>
         <div id="campusChoice" class="campusChoice" role="radiogroup" aria-label="创建房间 · 选择地图"></div>
         <p id="campusEmpty" role="status" hidden>找不到匹配的地图，请换个校名或城市试试。</p>
+        <div id="campusReview" aria-live="polite"></div>
         <div class="mapFacts"><span id="missionRoutes" aria-live="polite"></span><p data-pack-info hidden></p></div>
         <div class="roomSetup">
           <input id="roomName" type="text" maxlength="14" autocomplete="off" aria-label="房间名称" placeholder="房间名称（可选）">
@@ -1032,13 +1036,18 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
 #dfPromo .promo-device{display:flex;align-items:center;gap:8px;font-size:clamp(12px,1.4vw,14px);font-weight:600;line-height:1.6;text-shadow:0 1px 4px #021327}
 #dfPromo .promo-device svg{flex:none}
 #dfPromo .promo-device :is(svg,strong),#promoResult{color:#ffca7f}
-#dfPromo .promo-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
-#dfPromo #promoEscape{background:#103c4a;color:#91fff1;border-color:#5cf1d8ad}
-#dfPromo #promoSkip{padding-inline:11px}
-#dfPromo .promo-actions button{white-space:nowrap}
+#dfPromo .promo-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-top:24px;max-width:450px}
 #dfPromo button{font-weight:700;border:1px solid #aac7de66;background:#0a203699;color:#ecf8ff;font-size:15px;border-radius:7px;padding:14px 20px}
-#dfPromo #promoGo{background:linear-gradient(105deg,#ffd489,#ffa743);color:#2b1909;font-size:17px;border-color:#ffd99a;box-shadow:0 5px 22px #ff9c1921}
-#promoGo:after{content:"";display:inline-block;margin:0 2px 1px 13px;width:8px;height:8px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
+#dfPromo .promo-mode,#dfPromo #promoCopy{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;padding:15px 4px;
+ background:linear-gradient(105deg,#ffd489,#ffa743);color:#2b1909;font-size:clamp(14px,1.6vw,18px);border-color:#ffd99a;box-shadow:0 5px 22px #ff9c1921}
+#dfPromo .promo-mode:after{content:"";width:7px;height:7px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
+#dfPromo #promoSkip{grid-column:1/-1;justify-self:center;padding:5px 14px;color:#c9deef;background:#081c30aa;font-size:14px;border-color:transparent}
+#dfPromo .mode-hot{position:absolute;top:-13px;left:10px;font-size:12px;line-height:14px;box-shadow:0 2px 5px #4e220629}
+#dfPromo #promoCopy:not([hidden])+#promoSkip{grid-column:auto;justify-self:stretch;border-color:#aac7de66}
+#dfPromo #promoSupport{position:absolute;top:13px;right:64px;display:flex;gap:6px;align-items:center;justify-content:center;
+ height:40px;padding:0 15px;border-radius:22px;background:#071928e6;border-color:#ffb5ad99;color:#ffdfd3;font-size:14px}
+#dfPromo #promoSupport svg{color:#ff817c}
+#dfPromo #promoSupport:hover{background:#732c3d}
 #dfPromo #promoClose{position:absolute;top:12px;right:12px;width:42px;height:42px;padding:0;font:26px/1 Arial;border-radius:50%}
 #dfPromo button:hover{filter:brightness(1.15);border-color:white}
 #dfPromo button:focus-visible{outline:3px solid #80faff;outline-offset:3px}
@@ -1046,14 +1055,14 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
 #promoLink{width:100%;margin-top:6px;padding:8px;border:0;border-radius:4px;font-size:16px;user-select:text}
 @media(max-width:800px),(max-height:520px){
  #dfPromo .promo-actions{gap:8px}
- #dfPromo button,#dfPromo #promoGo{padding:12px 13px;font-size:14px}
+ #dfPromo .promo-mode{padding:12px 2px;gap:5px}
 }
 @media(max-height:520px) and (min-width:641px){
  #dfPromo{width:min(100%,820px)}
  #dfPromo .promo-copy{padding:20px 0 20px 4%;width:58%}
  #modeSelectModal #dfPromoTitle{font-size:clamp(39px,11vh,54px);margin:10px 0 8px}
  #dfPromo p{margin:12px 0 16px;font-size:14px;line-height:1.6}
- #dfPromo .promo-actions{margin-top:8px}
+ #dfPromo .promo-actions{margin-top:18px}
 }
 @media(max-width:640px){
  #dfPromo{width:min(100%,440px)}
@@ -1063,8 +1072,7 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
  #dfPromo .promo-features{letter-spacing:0;font-size:clamp(12px,3.45vw,14px)}
  #dfPromo p{margin:16px 0;font-size:clamp(13px,3.6vw,15px);line-height:1.65}
  #dfPromo .promo-device{font-size:14px;align-items:flex-start;text-wrap:balance}
- #dfPromo button,#dfPromo #promoGo{padding:12px 4px;flex:1}
- #promoGo:after{display:none}
+ #dfPromo #promoCopy,#dfPromo #promoSkip{padding:12px 3px;font-size:13px}
 }
 #modeSelectModal #dfPromoTitle em{font:900 .72em/1 system-ui;color:#82ffef;letter-spacing:-.05em}
 #modeSelectModal #dfPromoTitle{white-space:nowrap;font-size:min(5.85vw,9.4vh,62px)}
@@ -1089,7 +1097,7 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
 
 #campusLive #roomActions{margin-top:9px;font-size:12px;order:5}
 #campusLive #roomActions button{padding:6px 9px;white-space:nowrap}
-#modeSelectModal .mode-opt .mode-hot{display:inline-flex;background:linear-gradient(110deg,#c42e1b,#e75820);color:white;align-items:center;padding:4px 7px;border-radius:6px}
+#modeSelectModal .mode-opt .mode-hot,#dfPromo .mode-hot{display:inline-flex;background:linear-gradient(110deg,#c42e1b,#e75820);color:white;align-items:center;padding:4px 7px;border-radius:6px}
 #modeSelectModal .mode-hot:before{content:"";display:inline-block;width:10px;height:13px;margin-right:4px;background:#ffeb9b;clip-path:polygon(42% 0,83% 38%,92% 23%,100% 66%,84% 91%,52% 100%,18% 92%,0 60%,11% 32%,36% 54%,50% 31%)}
 #roomCreate .access{cursor:pointer;display:flex;align-items:center;white-space:nowrap;gap:3px;font-size:13px}
 #roomPublic{accent-color:#007463;width:16px;height:16px}
@@ -1158,7 +1166,13 @@ body.mode-defense #campusLive #look .bottom{display:none}
 .campusChoice label:is(:hover,:has(:checked)):before{filter:none;transform:translate(-50%,-35%) scale(1.03)}
 .campusChoice label:has(:checked){border-color:var(--teal);box-shadow:0 0 22px #57edcb2d}
 .campusChoice label:has(:focus-visible){outline:3px solid #ffce79;outline-offset:-4px}
-.campusChoice i{position:absolute;top:14px;left:13px;padding:5px 8px;background:#061726b8;color:#fff;font:700 12px system-ui;border-radius:4px}
+#defenseLobby #campusReview{font:500 13px/1.55 system-ui;color:#cbdae6;margin-top:0}
+#campusReview b{color:#ffcf78;margin-right:9px}
+.campusChoice .mapScore{display:flex;align-items:center;gap:5px;position:absolute;top:11px;left:11px;
+ background:#071826ea;color:#ffd27d;padding:5px 9px;font:800 17px/1.1 system-ui;border-radius:6px;font-variant-numeric:tabular-nums}
+.campusChoice .mapScore::before{content:"★";font-size:13px}
+.campusChoice .mapScore b{font:800 12px/1.4 system-ui;color:#281808;background:#ffca68;border-radius:3px;padding:1px 5px}
+.campusChoice i{color:#f0f8ff;font:650 12px/1.4 system-ui;margin-bottom:4px;text-shadow:0 1px 4px #000}
 .campusChoice input{appearance:none;position:absolute;right:12px;top:14px;width:23px;height:23px;border-radius:50%;border:2px solid #f1ffff94;margin:0;background:#11263877;cursor:pointer}
 .campusChoice input:checked{background:var(--teal);border-color:var(--teal)}
 .campusChoice input:checked:after{content:"";display:block;transform:rotate(43deg);margin:2px auto;width:6px;height:11px;border:solid #083135;border-width:0 3px 3px 0}
@@ -1196,6 +1210,13 @@ body.mode-defense #campusLive #look .bottom{display:none}
  #modeSelectModal #defenseLobby{padding-block:12px}
  #defenseLobby footer{padding-top:8px}
  #modeSelectModal #roomCreate,#defenseLobby .missionRooms{gap:10px}
+}
+@media(max-height:830px){
+ #modeSelectModal #defenseLobby{padding:16px 22px}
+ #modeSelectModal #roomCreate{gap:10px}
+ #defenseLobby .missionGrid{margin:13px 0}
+ #defenseLobby header{padding-bottom:10px}
+ .campusChoice label{padding:11px}
 }
 @media(max-height:670px){#defenseLobby .missionGrid{margin:12px 0}.campusChoice{max-height:190px}#defenseLobby header{padding-bottom:12px}}
 @media(prefers-reduced-motion:reduce){.campusChoice label,.campusChoice label:before{transition:none}}
@@ -1261,7 +1282,7 @@ body.mode-defense #campusLive #look .bottom{display:none}
   const image = document.getElementById("supportImage");
   const status = document.getElementById("supportStatus");
   const actions = dialog.querySelector(".support-actions");
-  open.onclick = () => {
+  document.getElementById("promoSupport").onclick = open.onclick = () => {
     dialog.showModal();
     if (!image.hasAttribute("src")) {
       status.textContent = "正在加载收款码…";

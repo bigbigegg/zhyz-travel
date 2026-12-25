@@ -1,37 +1,44 @@
 {
   "zhyz": {
+    "score":9.8,"review":"教学楼、楼梯与连廊可深入探索，室内外路线丰富。",
     "name":"珠海一中","full":"珠海市第一中学","city":"珠海","repo":"revalue-o/zh1z-campus",
     "home":"三拱内院","gates":["南门","东门","西门"],"roads":["中轴","东道","外环","田径场","转盘","教学区"],
     "tag":"隘口阻击","hint":"守住台阶，封锁拱门","preview":"/maps/lineup-2126.webp","osm":true
   },
   "zh2z": {
+    "score":8.7,"review":"教学区与球场细节丰富，架空层可穿行，楼内探索有限。",
     "name":"珠海二中","full":"珠海市第二中学","city":"珠海","repo":"MiaoYoH/zh2z-campus",
     "home":"中心广场","gates":["北校门","教学区","田径场"],"roads":["林荫道","架空层","球场南侧","篮球场","东南广场","球场北侧"],
     "tag":"广场围攻","hint":"提防架空层绕袭","preview":"/maps/lineup-2126.webp","osm":true
   },
   "sysu": {
+    "score":8.6,"review":"湖岸与楼群覆盖广，适合沿湖探索，主要开放室外。",
     "name":"中大珠海","full":"中山大学珠海校区","city":"珠海","repo":"lichh53/sysu-zhuhai-3d",
     "home":"教学楼草坪","gates":["逸仙大道","海琴楼","槿园"],"roads":["教学楼中段","若海北岸","运动场","教学楼北段","湖畔支线","东侧林道"],
     "tag":"山海夹击","hint":"扼守湖岸与大道","preview":"/maps/lineup-2126.webp","osm":false,"radio":"zhuhai","modelBytes":10967756
   },
   "east": {
+    "score":9.0,"review":"图书馆、牌坊与宿舍区细节出色，以地面通行为主。",
     "name":"中大东校园","full":"中山大学广州校区东校园","city":"广州","repo":"xy3xy3/sysueast-blender",
     "home":"图书馆前广场","gates":["北门牌坊","公共教学楼","行政中心"],"roads":["逸仙大道","教学楼南路","行政西路","纪念广场","图书馆东路","西林道"],
-    "tag":"中轴防御","hint":"把火力集中在逸仙大道","preview":"/maps/east-front.webp","osm":true,"modelBytes":3031713
+    "tag":"中轴防御","hint":"把火力集中在逸仙大道","preview":"/maps/east-full-v2.webp","osm":true,"modelBytes":13760883
   },
   "zju": {
+    "score":9.2,"review":"校园路网完整，地标与材质细腻，主要开放室外。",
     "name":"浙大紫金港","full":"浙江大学紫金港校区","city":"杭州","repo":"ZJU-LAPUTA/zju-laputa-campus",
     "home":"主图书馆南广场","gates":["宜山路西口","海洋试验大厅","湖畔步道"],"roads":["图书馆西路","图书馆东路","求是大讲堂","宜山路","建工试验大厅","湖畔西路"],
-    "tag":"湖畔合围","hint":"注意湖畔步道的侧袭","preview":"/maps/zju-front.webp","osm":true
+    "tag":"湖畔合围","hint":"注意湖畔步道的侧袭","preview":"/maps/zju-full-v2.webp","osm":true,"modelBytes":45904104
   },
   "scut": {
+    "score":8.9,"review":"植被与楼群细致，图书馆台阶可登，室内空间有限。",
     "name":"华工大学城","full":"华南理工大学大学城校区","city":"广州","repo":"Geezer565/scut-campus-walk",
     "home":"中心广场","gates":["正南门","学术大讲堂","运动场"],"roads":["棕榈大道","讲堂西路","运动场南路","广场东路","韵湖支线","广场西路"],
-    "tag":"纵深防线","hint":"封锁棕榈大道与讲堂西路","preview":"/maps/scut-front.webp","osm":true,"modelBytes":2650212
+    "tag":"纵深防线","hint":"封锁棕榈大道与讲堂西路","preview":"/maps/scut-full-v2.webp","osm":true,"modelBytes":7560070
   },
   "gzhu": {
-    "name":"广州大学城","full":"广州大学城 · 广州大学主战区","city":"广州","repo":"RenardYu/gzhu-3d",
+    "score":8.4,"review":"六处精细地标串联校区，其余楼群以外观为主。",
+    "name":"广州大学","full":"广州大学 · 大学城校区","city":"广州","repo":"RenardYu/gzhu-3d",
     "home":"图书馆南广场","gates":["正门","校训塔","文科楼"],"roads":["正门中轴","校训塔广场","文科楼西路","正门西径","校训塔南路","文科楼北路"],
-    "tag":"全岛探索","hint":"依托广州大学图书馆布防","preview":"/maps/gzhu-front.webp","osm":true
+    "tag":"大学城校区","hint":"依托广州大学图书馆布防","preview":"/maps/gzhu-full-v2.webp","osm":false,"modelBytes":213304
   }
 }

@@ -8,8 +8,11 @@
   ];
   const kits = [
     ["", "原皮"], ["polo", "蓝精灵"], ["track", "红蓝校服"],
-    ["zh2z", "珠海二中校服"], ["zhongshan", "中山装"]
+    ["zh2z", "珠海二中校服"], ["zhongshan", "中山装"],
+    ["coast", "逸仙潮汐"], ["arch", "红楼印记"], ["lake", "启真夜航"],
+    ["palm", "棕榈校队"], ["loop", "环岛速递"]
   ];
+  const signature = {zhyz:"polo",zh2z:"zh2z",sysu:"coast",east:"arch",zju:"lake",scut:"palm",gzhu:"loop"};
   const key = "zhyz.look.v2";
   let live, confirmed;
 
@@ -36,25 +39,47 @@
     return {...data, ...(live?.value() || confirmed)};
   }
 
+  function remember(campus, uniform) {
+    if (!signature[campus]) return;
+    try { localStorage.setItem("zhyz.cast."+campus,uniform); } catch {}
+  }
+
+  function deploymentLook(campus) {
+    const initial=normalize(profile());
+    let stored;
+    try { stored=localStorage.getItem("zhyz.cast."+campus); } catch {}
+    // An empty string means the player deliberately chose the original skin.
+    initial.uniform=kits.some(([id])=>id===stored) ? stored : signature[campus] ?? initial.uniform;
+    return initial;
+  }
+
   function apply(look) {
     confirmed = normalize(look);
     if (live) return live.select(confirmed);
     try { localStorage.setItem(key, JSON.stringify(profile())); } catch {}
   }
 
-  function picker(host, initial, change) {
+  function picker(host, initial, change, campus) {
+    const featured = signature[campus];
+    const choices = featured ? [...kits].sort(([a],[b]) => (b===featured)-(a===featured)) : kits;
     host.innerHTML = `
       <div class="lookHead"><b>肤色</b><button type="button" data-shuffle>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3"/></svg>随机搭配</button></div>
       <div class="lookSwatches" role="group" aria-label="肤色">
         ${skins.map(([name, hex], i) => `<button type="button" data-color="${i}"><i style="background:${hex}"></i>${name}</button>`).join("")}
       </div>
-      <b>服装</b>
+      <b>服装${featured ? "　·　" + window.__DEPLOY_CONFIG__.campuses[campus].name + " 推荐" : ""}</b>
       <div class="lookKits" role="group" aria-label="服装">
-        ${kits.map(([id, name]) => `<button type="button" data-kit="${id}"><i></i><span>${name}</span></button>`).join("")}
+        ${choices.map(([id, name]) => `<button type="button" data-kit="${id}"${id===featured ? ' data-featured' : ''}><i></i><span>${name}</span></button>`).join("")}
       </div>`;
     const colors = host.querySelectorAll("[data-color]");
     const outfits = host.querySelectorAll("[data-kit]");
+    for(const button of outfits){
+      const kit = window.__campusTailor.collection[button.dataset.kit];
+      if(!kit)continue;
+      button.dataset.field = "";
+      for(const part of ["body","sleeve","trim"])button.style.setProperty("--"+part,kit[part]);
+    }
     let selected;
     function select(look, notify = true) {
       const next = normalize(look);
@@ -73,7 +98,12 @@
   }
 
   window.__campusAppearance = {
-    skins, kits, normalize, shuffle, profile, apply, picker,
-    mountLive(host, initial, change) { live = picker(host, initial, change); }
+    skins, kits, signature, deploymentLook, remember, normalize, shuffle, profile, apply, picker,
+    mountLive(host, initial, change) {
+      live = picker(host, initial, look => {
+        if (window.__defense?.active) remember(document.body.dataset.campus, look.uniform);
+        change(look);
+      });
+    }
   };
 })();

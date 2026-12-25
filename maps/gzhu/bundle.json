@@ -1,0 +1,29 @@
+{
+  "uri": "/maps/gzhu-838013df53460486.bin",
+  "ranges": {
+    "./models/boya_bridge.glb": [
+      0,
+      93648
+    ],
+    "./models/gymnasium.glb": [
+      93648,
+      229036
+    ],
+    "./models/library_main.glb": [
+      229036,
+      1284012
+    ],
+    "./models/main_gate.glb": [
+      1284012,
+      1302116
+    ],
+    "./models/motto_tower.glb": [
+      1302116,
+      1380036
+    ],
+    "./models/performing_arts.glb": [
+      1380036,
+      1440600
+    ]
+  }
+}

@@ -16,18 +16,9 @@ export function build(){
   architecture(draw,baked)
   garden(draw,baked,scene)
   draw.finish()
-  // Keep the building shells, drop distant cosmetic batches at reduced quality.
-  const details=scene.children.filter(o=>o.userData.detail)
-  for(const o of details)o.computeBoundingSphere()
   scene.updateMatrixWorld(true)
   scene.traverse(o=>{o.matrixAutoUpdate=false})
-  const update=(camera,_,tier)=>{
-    const far=tier===3?62:tier===2?100:Infinity
-    for(const o of details){
-      const b=o.boundingSphere
-      o.visible=b.center.distanceToSquared(camera.position)<(far+b.radius)**2
-    }
-  }
+  const update=()=>{}
   return {scene,geometry:collisionWorld(collision),update}
 }
 export const radar=createRadar(map,[['北校门',-63,-97],['教学区',129,-12],['田径场',-122,7],['图书馆',44,85],['礼堂',5,-52],['篮球场',-53,-58],['宿舍区',137,100],['中心广场',19,-24]])

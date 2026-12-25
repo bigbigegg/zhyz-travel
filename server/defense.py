@@ -612,7 +612,8 @@ def close_enough(z, pos, distance, walkable):
     # outdoor ground grid excludes the raised landing and the arch steps.
     x, y, depth = pos
     if "ground" in z:
-        return abs(y - z["ground"]) <= 1.25 and abs(y - z["y"]) <= 2.05
+        floor = z["y"] if "_stack" in z else z["ground"]
+        return abs(y - floor) <= 1.25 and abs(y - z["y"]) <= 2.05
     ground = sample(z["d"], z["lane"], field(z))[0][1]
     if abs(y - ground) > 1.25 or abs(y - z["y"]) > 2.05:
         return False

@@ -13,6 +13,12 @@ from server.defense_routes import ROADS, active_routes
 
 
 class RouteTests(unittest.TestCase):
+    def test_campus_reviews(self):
+        for key, meta in df.CAMPUSES.items():
+            self.assertTrue(8 <= meta["score"] <= 10, key)
+            self.assertTrue(meta["review"].strip(), key)
+            self.assertTrue((app.SITE_DIR / meta["preview"].lstrip("/")).is_file(), key)
+
     def test_defense_pack_is_optional_and_sizes_match_published_files(self):
         site = app.SITE_DIR
         entry = (site / "index.html").read_text(encoding="utf-8")
@@ -36,7 +42,7 @@ class RouteTests(unittest.TestCase):
             "bytes": len(sysu) + 10967756 + radio.stat().st_size,
             "modelBytes": 10967756, "digest": hashlib.sha256(sysu).hexdigest()[:16],
         })
-        extra = [site / "defense-portraits.webp", site / "maps/lineup-2126.webp", *site.glob("maps/*-front.webp"),
+        extra = [site / "defense-portraits.webp", *(site / f for f in {m["preview"].lstrip("/") for m in df.CAMPUSES.values()}),
                  *audio.glob("survival-*.m4a"),
                  *audio.glob("turrets-*.wav"), *audio.glob("defense-*.wav"),
                  audio / "dispatch-74cd2bb43a350f51.m4a", audio / "riftwind-51a2ea01ec582911.m4a"]

@@ -7,8 +7,9 @@ const source = fs.readFileSync(path.join(__dirname, "../site/tour-3c5557f5aaed.j
 const start = source.indexOf("function x9(world");
 const end = source.indexOf(";var{sin:je", start);
 assert(start > 0 && end > start);
+const game = {};
 const { motor, config } = vm.runInNewContext(
-  source.slice(start, end) + ";({motor:x9,config:g8})", { window: {} }
+  source.slice(start, end) + ";({motor:x9,config:g8})", { window: game }
 );
 
 for (const fps of [10, 15, 30, 60, 120]) {
@@ -80,3 +81,21 @@ for (const fps of [10, 15, 30, 60, 120]) {
   land();
 }
 console.log("PASS 10–120 FPS: three dashes, linked jumps, wall kick, ceiling and landing");
+
+for (const fps of [10,30,60,120]) {
+  game.__defense={active:true, escape:true};
+  const m=motor({killY:-3,ground:()=>0,ceiling:()=>10,
+    slide(p,next,air,r,contact){
+      if(contact) Object.assign(contact,{x:0,z:-1,depth:.1});
+    }},config);
+  assert(m.jump());
+  for(let i=0; i<fps*2 && m.state.air; i++){
+    assert(!m.jump() && !m.dash(0));
+    m.step({x:0,z:2},1/fps);
+    assert(!m.state.wallReady && !m.state.wallJump && !m.state.qinggong);
+  }
+  assert(!m.state.air && m.jump());
+  game.__defense.escape=false;
+  assert(m.jump() && m.dash(0));
+}
+console.log("Survival: single ground jump, no wall kick, dash or air jump");

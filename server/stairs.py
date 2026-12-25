@@ -28,14 +28,15 @@ def _load():
 EDGES, BUCKETS, GATES = _load()
 
 
-def nearest(pos):
+def nearest(pos, visible=None):
     x, y, z = pos
-    best, score = None, 3.3**2
-    for i in (-1, 0, 1):
-        for j in (-1, 0, 1):
+    best, score = None, (5.5 if visible else 3.3)**2
+    for i in range(-2, 3):
+        for j in range(-2, 3):
             for p in BUCKETS.get((x // 4 + i, z // 4 + j), ()):
                 d = (x - p[0]) ** 2 + 4 * (y - p[1]) ** 2 + (z - p[2]) ** 2
-                if abs(y - p[1]) <= 1.15 and d < score:
+                if (abs(y - p[1]) <= 1.15 and d < score and
+                        (not visible or (visible(p,pos,.92) and visible(p,pos,.32)))):
                     best, score = p, d
     return best
 
@@ -63,12 +64,14 @@ def approach(start, gate, nav):
     rows, cols, walk = nav["rows"], nav["cols"], nav["walk"]
 
     def cell(p):
-        return int((p[0] - ox) / size), int((p[2] - oz) / size)
+        return math.floor((p[0] - ox) / size), math.floor((p[2] - oz) / size)
 
     def valid(x, z):
         return 0 <= x < cols and 0 <= z < rows and walk[x * rows + z]
 
     src, dst = cell(start), cell(gate)
+    if not valid(*dst):
+        return None
     heap, cost, prev = [(0, 0, src)], {src: 0}, {}
     for _ in range(650):
         if not heap:
@@ -91,10 +94,11 @@ def approach(start, gate, nav):
     return None
 
 
-def assign(mobs, elevated, nav, now, radius):
-    """At most two climbers per player and one outdoor path search per tick."""
+def assign(mobs, elevated, nav, now, radius, limit=2):
+    """Bound climbers per player and allow one outdoor path search per tick."""
     assigned = {}
     budget = 1
+    # A moving player should not steal a squad already ascending to another floor.
     for pid, goal in elevated.items():
         cost, _ = routes(goal)
         gates = [g for g in GATES if g in cost]
@@ -104,13 +108,14 @@ def assign(mobs, elevated, nav, now, radius):
         for m in mobs:
             if (
                 m["id"] in assigned
-                or m.get("dead")
+                or m.get("dead") or "_stack" in m or m.get("_wave")
                 or m.get("leap_phase") == "leap"
                 or m.get("_path_retry", 0) > now
             ):
                 continue
             route = m.get("_stairs")
-            if route and route["gate"] not in cost:
+            if route and (route["gate"] not in cost or
+                          (route.get("pid",pid) != pid and route.get("pid") in elevated)):
                 continue
             pos = m["x"], m["y"], m["z"]
             distance = math.dist(pos, goal)
@@ -122,17 +127,23 @@ def assign(mobs, elevated, nav, now, radius):
                 if not budget:
                     break
                 pos = m["x"], m["y"], m["z"]
-                gate = min(gates, key=lambda g: math.dist(pos, g) + cost[g])
+                # A gate may be on the wrong side of an impassable courtyard wall.
+                blocked = m.get("_failed_gate")
+                choices = [g for g in gates if g != blocked] or gates
+                gate = min(choices, key=lambda g: math.dist(pos, g) + cost[g])
                 budget -= 1
                 path = approach(pos, gate, nav)
                 if not path:
-                    m["_path_retry"] = now + 3
+                    m.update(_failed_gate=gate, _path_retry=now+.55)
                     continue
+                m.pop("_detour", None)
+                m.pop("_failed_gate", None)
                 m["_stairs"] = {"gate": gate, "path": path, "node": gate}
                 m.update(leap_phase="", dash_until=0)
+            m["_stairs"]["pid"] = pid
             assigned[mid] = (pid, goal)
             count += 1
-            if count == 2:
+            if count == limit:
                 break
     return assigned
 

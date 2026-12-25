@@ -3,7 +3,7 @@
   "use strict";
   const $ = id => document.getElementById(id);
   const modal = $("modeSelectModal"), modes = modal.querySelector(".mode-card");
-  const promo = $("dfPromo"), promoGo = $("promoGo"), promoLink = $("promoLink"), promoResult = $("promoResult");
+  const promo = $("dfPromo"), promoGo = $("promoGo"), promoEscape = $("promoEscape"), promoCopy = $("promoCopy"), promoLink = $("promoLink"), promoResult = $("promoResult");
   const lobby = $("defenseLobby"), list = $("roomList"), message = $("roomMessage");
   const enter = $("modeEnter"), name = $("roomName"), create = $("roomCreate");
   const coopCards = [...modes.querySelectorAll('[data-room="2"],[data-room="3"]')];
@@ -12,6 +12,7 @@
   const deploy = window.__DEPLOY_CONFIG__ || {};
   $("modeVersion").textContent = (deploy.env === "test" ? "测试服 · " : "") + "版本 " + (deploy.version || "开发版");
   const campuses = deploy.campuses;
+  const topScore = Math.max(...Object.values(campuses).map(m => m.score || 0));
   const spritePosition = {zhyz:"left",zh2z:"center",sysu:"right"};
   const cards = Object.entries(campuses).map(([id,map],index) => {
     const label = document.createElement("label"), radio = document.createElement("input");
@@ -23,7 +24,19 @@
     label.style.setProperty("--preview", 'url("' + preview + '")');
     label.style.setProperty("--pos", spritePosition[id] || "center");
     if (spritePosition[id]) label.style.setProperty("--size","300% auto");
-    label.title = map.full || map.name;
+    label.title = [map.full || map.name, map.review].filter(Boolean).join(" · ");
+    if (map.score) {
+      const badge = document.createElement("div");
+      badge.className = "mapScore";
+      badge.textContent = map.score.toFixed(1);
+      badge.setAttribute("aria-label", "地图评分 " + badge.textContent + " 分");
+      if (map.score === topScore) {
+        const pick = document.createElement("b");
+        pick.textContent = "推荐";
+        badge.append(pick);
+      }
+      label.append(badge);
+    }
     const tag = document.createElement("i"), school = document.createElement("strong");
     const home = document.createElement("span"), tip = document.createElement("small");
     school.textContent = map.name;
@@ -64,6 +77,14 @@
     const id = chosenCampus(), map = campuses[id];
     $("missionRoutes").textContent = !map ? "" : selected === 3 ? "出生点　" + map.home + "　·　买枪 / 补弹" :
       "进攻方向　" + map.gates.join(" / ");
+    const review = $("campusReview");
+    review.hidden = !map?.review;
+    if (map?.review) {
+      const title = document.createElement("b");
+      title.textContent = "地图评测 " + map.score.toFixed(1) + " / 10";
+      title.title = "综合校园完整度、场景细节与空间可探索性";
+      review.replaceChildren(title, map.review);
+    }
     const classicOnly = id !== "zhyz";
     if (classicOnly) $("roomTheme").value = "classic";
     $("roomTheme").options[1].disabled = classicOnly;
@@ -121,7 +142,7 @@
     disabled:"当前服务器未开放行动房间。", timeout:"暂时连不上服务器，请重试。"
   };
   const phases = {countdown:"即将来袭", ready:"准备中", fight:"战斗中", break:"布防中", lost:"已结束"};
-  let selected = invite ? 2 : [1,2,3].includes(query) ? query : 0;
+  let selected = invite ? 2 : roomParam === null ? 3 : [1,2,3].includes(query) ? query : 0;
   let resolveInvite = !!invite;
   const matchesMode = (room, mode) => (room.escape === true) === (mode === 3);
   const activeMode = () => document.body.dataset.escape === "1" ? 3 : 2;
@@ -137,8 +158,8 @@
   function paint() {
     const allowed = supported();
     if (!promo.hidden) {
-      promoGo.textContent = allowed ? "校园防线 2126" : "复制电脑端链接";
-      $("promoEscape").hidden = !allowed;
+      promoEscape.hidden = promoGo.hidden = !allowed;
+      promoCopy.hidden = allowed;
       if (allowed) {
         promoLink.hidden = true;
         promoResult.textContent = "";
@@ -449,7 +470,7 @@
     lobby.hidden = modes.hidden = true;
     modal.setAttribute("aria-labelledby", "dfPromoTitle");
     paint();
-    promoGo.focus({preventScroll:true});
+    (supported() ? promoEscape : promoCopy).focus({preventScroll:true});
   }
   function dismissPromo() {
     if (!supported()) selected = 0;
@@ -457,19 +478,15 @@
     modes.querySelector(".selected").focus({preventScroll:true});
   }
   $("promoClose").onclick = $("promoSkip").onclick = dismissPromo;
-  $("promoEscape").onclick = () => {
+  function enterCoop(mode) {
     if (!supported()) return;
-    selected = 3;
+    selected = mode;
     open(true);
     $("roomBack").focus({preventScroll:true});
-  };
-  promoGo.onclick = async () => {
-    if (supported()) {
-      selected = 2;
-      open(true);
-      $("roomBack").focus({preventScroll:true});
-      return;
-    }
+  }
+  promoEscape.onclick = () => enterCoop(3);
+  promoGo.onclick = () => enterCoop(2);
+  promoCopy.onclick = async () => {
     // Share only the mode, never an invitation or other page parameters.
     const url = new URL(selected === 3 ? "?room=3" : "?room=2", location.href).href;
     let copied = false;
@@ -485,7 +502,7 @@
       try { copied = document.execCommand("copy"); } catch {}
       if (copied) {
         promoLink.hidden = true;
-        promoGo.focus({preventScroll:true});
+        promoCopy.focus({preventScroll:true});
       }
     }
     if (promo.hidden || supported()) return;
@@ -537,6 +554,7 @@
     // Let already-pressed movement keys release when a window is resized or the lobby opens.
     if (e.type === "keyup" && started) return;
     e.stopImmediatePropagation();
+    if ($("supportDialog")?.open) return;
     if (e.target === search && e.key === "Enter") e.preventDefault();
     if (e.target === search && e.key === "Escape" && search.value) {
       e.preventDefault();

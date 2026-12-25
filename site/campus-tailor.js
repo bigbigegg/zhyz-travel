@@ -26,7 +26,136 @@
     c.restore();
   }
 
+  // Coordinates are shared by the portrait and the fabric atlas. Each motif is
+  // centred on (0,0) so it can be embroidered on the chest and on the back.
+  const collection = {
+    coast: {
+      body:"#12677d", sleeve:"#e5f4ec", trim:"#6ff0d2", pants:"#112f49", number:"03", collar:"sailor",
+      mark:"M-10 3Q-6 -5 1 -5L4 -10L5 -4Q9 -3 11 0Q4 -1 1 2L-3 6L-3 2L-8 5L-11 8ZM-10 9Q-5 5 0 7T11 6Q6 11 0 9T-10 9Z",
+      panels:[["sleeve","M8 45H172V76Q132 61 90 76Q48 91 8 76Z"],
+        ["trim","M8 80Q48 95 90 80T172 80V86Q132 71 90 86T8 86Z"],
+        ["pants","M8 123Q60 122 92 104T172 103V136H8Z"]]
+    },
+    arch: {
+      body:"#8d3036", sleeve:"#ffefd0", trim:"#ffc163", pants:"#292939", number:"04", collar:"varsity",
+      mark:"M-12 -6L-7 -5L0 -9L7 -5L12 -6L9 -2H-9ZM-10 0H10V2H-10ZM-9 3H-6V9H-9ZM-3 3H0V9H-3ZM5 3H8V9H5Z",
+      panels:[["pants","M5 40H175V64L130 72L90 60L50 72L5 64Z"],
+        ["trim","M10 68L50 76L90 64L130 76L170 68V70L130 78L90 66L50 78L10 70Z"],
+        ["sleeve","M47 105L54 102L66 120L60 123ZM133 105L126 102L114 120L120 123Z"]]
+    },
+    lake: {
+      body:"#342969", sleeve:"#57469c", trim:"#c6b2ff", pants:"#1a1b40", number:"05", collar:"stand",
+      mark:"M-12 -8L-2 -4L1 -8L3 -7L2 -3L12 -8L8 -1L0 4L-7 -1ZM-9 5H9L5 7H-5ZM-4 9H4L2 11H-2Z",
+      panels:[["sleeve","M4 95L49 91L71 73L90 85L117 61L176 103V133H4Z"],
+        ["pants","M4 102L65 84L90 98L108 84L176 102V133H4Z"],
+        ["trim","M4 106L60 97L90 107L120 97L176 106V109L120 100L90 110L60 100L4 109Z"]]
+    },
+    palm: {
+      body:"#135447", sleeve:"#0a3533", trim:"#ffda66", pants:"#122d32", number:"06", collar:"varsity",
+      mark:"M0 -3Q-11 -3 -11 3Q-8 0 -2 0L-5 11H-1L1 0Q7 2 8 6Q10 0 4 -3L12 -2Q10 -8 2 -6Q1 -10 -5 -11L-2 -6Q-9 -9 -11 -4Z",
+      panels:[["sleeve","M10 46H170V69L90 99L10 69Z"],
+        ["trim","M8 60L90 92L172 60V66L90 98L8 66ZM8 70L90 102L172 70V72L90 104L8 72Z"]]
+    },
+    loop: {
+      body:"#273449", sleeve:"#435873", trim:"#ff7439", pants:"#141d2b", number:"07", collar:"stand",
+      mark:"M0 -11A11 11 0 1 1 -10 5L-6 5A8 8 0 1 0 0 -8ZM-12 2L-3 -6L-4 -1L6 -1L-4 8L-2 2Z",
+      panels:[["trim","M8 38H93L48 94L8 111ZM101 48H108L43 125H36Z"],
+        ["sleeve","M96 78H132V105L116 111H96Z"],
+        ["pants","M96 79H132V85H96ZM99 113H137V119H99Z"]]
+    }
+  };
+
+  function fieldAtlas(kit,c) {
+    const {body,sleeve,trim,pants,mark,collar}=kit;
+    const fill=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
+    function patch(x,y,size) {
+      c.save();
+      c.translate(x,y);
+      c.scale(size,size*1.12);
+      c.fillStyle=pants;
+      c.strokeStyle=trim;c.lineWidth=.9;
+      c.beginPath();c.arc(0,0,15,0,Math.PI*2);c.fill();c.stroke();
+      c.fillStyle=trim;c.fill(new Path2D(mark));
+      c.restore();
+    }
+    fill("#fff",0,0,1024,1024);
+    fill(body,0,0,1024,554);
+    c.save();
+    c.beginPath();c.rect(0,0,1024,495);c.clip();
+    c.translate(512,268);c.scale(5.45,5.6);c.translate(-90,-94);
+    for(const [part,path] of kit.panels){
+      c.fillStyle=kit[part];c.fill(new Path2D(path));
+    }
+    c.restore();
+    // The rear seam crosses the atlas boundary. Duplicate the badge across it.
+    for(const x of [16,1008]){
+      c.save();
+      c.translate(x,0);
+      // A continuous back panel hides the cut ends of the front graphics.
+      for(const [inset,tint] of [[0,pants],[5,trim],[9,body]]){
+        const w=191-inset;
+        c.fillStyle=tint;
+        c.beginPath();
+        c.moveTo(-w,90);c.lineTo(w,90);c.lineTo(w-32,396);
+        c.lineTo(0,455-inset);c.lineTo(32-w,396);
+        c.closePath();c.fill();
+      }
+      c.restore();
+      fill(sleeve,x-220,35,440,104);
+      fill(trim,x-222,139,444,6);
+      patch(x,254,5.5);
+      c.fillStyle=trim;c.font="900 30px system-ui";c.textAlign="center";
+      c.fillText("2126   /   "+kit.number,x,396);
+    }
+    for(const x of [270,754]){
+      const g=c.createLinearGradient(x-85,0,x+85,0);
+      g.addColorStop(0,"#03152b00");g.addColorStop(.5,"#03152b55");g.addColorStop(1,"#03152b00");
+      fill(g,x-85,0,170,490);
+    }
+    const end=collar==="sailor"?190:465;
+    fill(pants,503,40,18,end);
+    fill("#ffffff60",510,40,3,end);
+    if(collar==="stand"){
+      for(let y=65;y<465;y+=6) fill("#efffff91",507,y,9,2);
+      fill(trim,506,136,12,30);
+    }
+    patch(605,208,2.13);
+    fill(pants,0,458,1024,42);
+    fill(trim,0,467,1024,6);
+    fill(trim,0,480,1024,2);
+    fill(sleeve,0,570,330,195);
+    for(const y of [625,639,746])fill(trim,0,y,330,7);
+    fill(pants,0,730,330,11);
+    fill(pants,0,796,330,175);
+    fill(body,58,796,39,168);
+    fill(trim,69,796,6,168);
+    fill(trim,0,987,330,6);
+    fill(pants,0,994,330,6);
+  }
+
+  function fieldDetails(kit,low,strip,color) {
+    const edge=color(kit.trim),rib=color(kit.pants),cloth=color(kit.sleeve);
+    const high=kit.collar==="stand",sailor=kit.collar==="sailor";
+    const bands=[[0,rib],[.12,rib],[.14,edge],[.24,edge],[.27,cloth],[.72,cloth],[.75,edge],[.86,edge],[.89,rib],[1,rib]];
+    strip(low?24:64,bands,(u,[v,tint])=>{
+      const a=(u-.5)*(Math.PI*2-.13)+Math.PI;
+      return [a,.712+v*(high?.091:.05)-.013*Math.cos(a),.023+.009*Math.sin(v*Math.PI),tint];
+    });
+    if(sailor)for(const side of [-1,1]){
+      strip(low?10:26,[[0,rib],[.08,rib],[.09,edge],[.18,edge],[.2,rib],[1,rib]],(u,[v,tint])=>{
+        const t=side>0?u:1-u;
+        const base=.61+.1*t;
+        return [side*(.055+t*1.83),(1-v)*base+v*.748,.036-v*.005,tint];
+      });
+    }
+    if(kit.collar==="varsity")for(const y of [.688,.61,.532,.454,.383]){
+      strip(low?6:10,[[1,0,rib],[.81,.003,edge],[0,.005,edge]],(u,[r,z,tint])=>
+        [.045*r*Math.cos(2*Math.PI*u),y+.009*r*Math.sin(2*Math.PI*u),.021+z,tint]);
+    }
+  }
+
   function atlas(style, c) {
+    if(collection[style])return fieldAtlas(collection[style],c);
     const suit=style==="zhongshan";
     const rect=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
     const disc=(color,x,y,r)=>{
@@ -74,6 +203,7 @@
   }
 
   function details(style,low,strip,color) {
+    if(collection[style])return fieldDetails(collection[style],low,strip,color);
     const suit=style==="zhongshan",pi=Math.PI;
     const cloth=color(suit?"#435970":linen), edge=color(suit?"#62768b":ink);
     const shade=color(suit?"#223449":"#c1cad4");
@@ -112,5 +242,5 @@
       for(const y of [.695,.64])button(0,y,.009,.02);
     }
   }
-  window.__campusTailor={atlas,details,crest};
+  window.__campusTailor={atlas,details,crest,collection};
 })();

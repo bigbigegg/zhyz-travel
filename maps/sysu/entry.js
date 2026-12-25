@@ -1,5 +1,6 @@
 // Original campus, network and spatial partitioning by lichh53/sysu-zhuhai-3d.
 import * as T from 'three'
+import {water} from './water.js'
 import {partition} from './spatial.js'
 import data from './collision.json' with {type:'json'}
 import {collisionWorld,createRadar} from '../shared.js'
@@ -20,8 +21,13 @@ export function locationName(x,z){
   return name
 }
 const plan={...data,buildings:data.buildings.map(points=>({points}))}
-export const radar=createRadar(plan,[['逸仙大道',-85,-45],['海琴楼',155,-12],['槿园',21,-80],
+const nearRadar=createRadar(plan,[['逸仙大道',-85,-45],['海琴楼',155,-12],['槿园',21,-80],
   ['若海桥',67,101],['隐湖',-55,9],['东草坪',12,26],['图书馆',-8,153],['教学楼',-27,-3]],.53,32,17)
+const allRadar=createRadar(plan,places.map(([name,x,z])=>[name,x*.31+95,z*.31+20]),.31,95,20)
+export function radar(ctx,player,yaw,config,state,large){
+  const near=Math.abs(player[0])<330&&Math.abs(player[1])<245
+  return (near&&!large?nearRadar:allRadar)(ctx,player,yaw,config,state,large)
+}
 const uri='/maps/sysu-c277e5868457350e.bin'
 let source
 export async function download(){
@@ -33,7 +39,7 @@ export async function download(){
 export async function build(parse){
   const {scene}=await parse(source)
   source=null
-  const trees=[]
+  const trees=[],lake=water()
   scene.traverse(o=>{
     if(!o.isMesh)return
     if(o.name.startsWith('Trees'))trees.push(o)
@@ -42,6 +48,8 @@ export async function build(parse){
     o.material=new T.MeshLambertMaterial({color:o.name==='Lakes'?0x369caf:mat.color,
       side:T.DoubleSide,flatShading:!o.isInstancedMesh&&o.name!=='Mountains',
       vertexColors:!!o.geometry.attributes.color,map:mat.map||null})
+    if(o.name==='Lakes')o.material=lake
+    if(mat.map)mat.map.anisotropy=8
     o.receiveShadow=true
     o.castShadow=['Haiqin','Teaching','Avenue','Bay'].includes(o.name)
   })
@@ -50,13 +58,6 @@ export async function build(parse){
   scene.scale.setScalar(scale)
   scene.updateMatrixWorld(true)
   scene.traverse(o=>{o.matrixAutoUpdate=false})
-  const update=(camera,_,tier)=>{
-    const far=tier===3?60:tier===2?90:155
-    for(const t of trees){
-      const {center,radius}=t.boundingSphere
-      const dx=(center.x-815)*scale-camera.position.x,dz=(center.z-680)*scale-camera.position.z
-      t.visible=dx*dx+dz*dz<(far+radius*scale)**2
-    }
-  }
+  const update=()=>{}
   return {scene,geometry:collisionWorld(data),update}
 }

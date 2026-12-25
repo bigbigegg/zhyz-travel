@@ -99,7 +99,6 @@ export function kit(scene){
     for(const {shape,shadow,parts} of batches.values()){
       const mesh=new T.InstancedMesh(shapes[shape],['window','lamp'].includes(shape)?windows:white,parts.length)
       parts.forEach(([matrix,tint],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,tint)})
-      mesh.userData.detail=['crown','leaf','cone','cylinder','window'].includes(shape)
       mesh.castShadow=shadow;mesh.receiveShadow=true;scene.add(mesh)
     }
     for(const {m,shadow,parts} of polys.values()){

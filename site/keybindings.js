@@ -119,8 +119,12 @@
   let editing, conflict;
   const hint = "选中操作后按新键。支持字母、数字、空格、Tab 和 Shift。";
   function paint(message = hint) {
+    const escape = window.__defense?.escape;
+    dialog.querySelector("h3").textContent = escape ? "地面移动" : groups[0][0];
+    actions.ShiftLeft = escape ? "加速跑" : groups[0][1].ShiftLeft;
     for (const b of buttons) {
       const code = b.dataset.action;
+      if (code === "ShiftLeft") b.firstChild.nodeValue = actions.ShiftLeft;
       b.setAttribute("aria-pressed", String(editing === code));
       b.firstElementChild.textContent = editing === code ? "…" : label(bindings[code]);
     }

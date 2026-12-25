@@ -170,6 +170,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             ([7, "zh2z"], (7, "zh2z")),
             ([7, "zhongshan"], (7, "zhongshan")),
             ([0, "zhongshan"], (0, "zhongshan")),
+            *(([4, kit], (4, kit)) for kit in ("coast", "arch", "lake", "palm", "loop")),
             ([2, ""], (2, "")),
             ([8], (0, "polo")),
             ([9], (0, "track")),

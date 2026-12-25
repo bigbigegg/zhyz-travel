@@ -71,6 +71,25 @@ class CampusGeometry:
         return not any(o[0] < 2 and touches(x, z, o, radius) for o in self.nearby(x, z)) and inside(x, z, self.grid()[0])
 
 
+    def surface(self, x, z):
+        if self.walkable(x,z):
+            return .08
+        return self._tread(round(x*10),round(z*10))
+
+    @lru_cache(maxsize=16384)
+    def _tread(self, i, j):
+        # Follow the highest overlapping tread at foot radius. The caller checks
+        # the rise on every half-step, so walls cannot act as a stair shortcut.
+        x,z=i*.1,j*.1
+        top=None
+        for obj in self.nearby(x,z):
+            if obj[0] >= 2 or not touches(x,z,obj,.22):
+                continue
+            if len(obj)!=3 or obj[1] > 6:
+                return None
+            top=max(top or .08,obj[1])
+        return top if top and inside(x,z,self.grid()[0]) else None
+
     def supports(self, pos, height):
         x, y, z = pos
         if abs(y-.08) < .3:

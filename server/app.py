@@ -41,9 +41,9 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import stairs, defense, online_history
+    from . import stairs, defense, online_history, horde
 else:
-    import stairs, defense, online_history
+    import stairs, defense, online_history, horde
 
 from aiohttp import WSMsgType, web
 
@@ -149,7 +149,7 @@ def is_local_or_lan_client(request: web.Request) -> bool:
     return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
 MAX_PLAYERS = 40
 # Colors 8 and 9 remain reserved for legacy yellow + uniform presets.
-PLAYER_UNIFORMS = ("polo", "track", "zh2z", "zhongshan")
+PLAYER_UNIFORMS = ("polo", "track", "zh2z", "zhongshan", "coast", "arch", "lake", "palm", "loop")
 COLOR_COUNT = 10
 NEAR_DISTANCE_M = 30.0
 # 鞭炮限流：客户端按 0.5 秒一个节流，服务端留一点网络抖动余量。
@@ -533,6 +533,10 @@ def _nav_walkable(x: float, z: float) -> bool:
     return bool(nav["walk"][ci * nav["rows"] + cj])
 
 
+def _outdoor_surface(x, z):
+    return .12 if _nav_walkable(x,z) else None
+
+
 def _nav_step_ok(x0: float, z0: float, x1: float, z1: float) -> bool:
     """一步移动是否合法：终点与中点都在室外可行走网格内（不穿墙、不上楼梯）。"""
     if not _nav_walkable(x1, z1):
@@ -690,6 +694,9 @@ def _npc_min_dist(x: float, z: float, npcs: list[dict[str, Any]], skip_id: int =
 
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{1,14}$")
+# Keep the legacy 11-byte record for small positions. Reserve 0xffff as a
+# per-record extension tag only when X/Z exceed int16 at 2 cm precision.
+WIDE_MOVE = struct.Struct("<HHihihB")
 MOVE_STRUCT = struct.Struct("<HhhhhB")  # id, x*50, y*50, z*50, yaw*1000, air
 LOG = logging.getLogger("campus")
 
@@ -770,6 +777,8 @@ class Player:
         return [round(self.x / 50.0, 2), round(self.y / 50.0, 2), round(self.z / 50.0, 2)]
 
     def movement_bytes(self) -> bytes:
+        if not (-32768 <= (self.x or 0) <= 32767 and -32768 <= (self.z or 0) <= 32767):
+            return WIDE_MOVE.pack(65535, self.id, self.x or 0, self.y or 0, self.z or 0, self.yaw, self.air)
         return MOVE_STRUCT.pack(
             self.id,
             self.x or 0,
@@ -979,7 +988,7 @@ class CampusHub:
             st = room.mode_state
             zombies = []
             for z in room.zombies:
-                if z.get("hidden") or "_stairs" in z:
+                if z.get("hidden") or "_stairs" in z or "_stack" in z:
                     continue
                 zombies.append({k: v for k, v in z.items() if not k.startswith("_")})
             payload = {
@@ -2141,7 +2150,7 @@ class CampusHub:
 
     @staticmethod
     def _zombie_separate(room: Room) -> None:
-        alive = [z for z in room.zombies if not z.get("dead") and "_stairs" not in z]
+        alive = [z for z in room.zombies if not z.get("dead") and "_stairs" not in z and "_stack" not in z]
         n = len(alive)
         if n < 2:
             return
@@ -2203,9 +2212,10 @@ class CampusHub:
             if pos is None or p.hp <= 0:
                 continue
             if pos[1] > 1.25:
-                node = stairs.nearest(pos)
+                node = stairs.nearest(pos, defense.geometry.visible)
                 if node and node[1] > .5:
                     elevated[p.id] = node
+                if node or pos[1] < 8:
                     alive_players[p.id] = pos
             elif _nav_reachable_near(pos[0], pos[2], 1):
                 alive_players[p.id] = pos
@@ -2234,14 +2244,16 @@ class CampusHub:
         attack_interval = float(cfg["attackInterval"])
         walk_speed_base = float(cfg["walkSpeed"])
         chase_speed_base = float(cfg["chaseSpeed"])
-        climbs = stairs.assign(room.zombies, elevated, _NAV_GRID, now, aggro)
+        climbs = stairs.assign(room.zombies, elevated, _NAV_GRID, now, aggro, limit=4)
+        columns = horde.towers(st,room.zombies,alive_players,elevated,now,dt,defense.geometry.visible)
         for z in list(room.zombies):
             if z.get("dead"):
                 if z.get("hidden") is False and now >= z.get("dead_at", 0.0) + 1.2:
                     z["hidden"] = True
                     dirty_roster = True
                 if z.get("hidden") and now >= z.get("respawn_at", 0.0) and target > 0:
-                    z.pop("_stairs", None)
+                    for key in ("_stairs","_stack","_detour","_path_retry","_failed_gate"):
+                        z.pop(key,None)
                     x, y, zz = self._pick_zombie_spawn_point(room, cfg)
                     tinfo0 = ZOMBIE_TYPES.get(z.get("type") or "normal", ZOMBIE_TYPES["normal"])
                     hp = max(1, int(round(int(cfg["hp"]) * float(tinfo0["hp"]))))
@@ -2313,6 +2325,15 @@ class CampusHub:
                 if (not pos or abs(pos[1]-z["y"]) > 1.2
                         or math.hypot(pos[0]-z["x"], pos[2]-z["z"]) > attack_range):
                     stairs.advance(z, goal, pos, z["cur_speed"] * dt)
+                    continue
+
+            if z["id"] in columns:
+                z["cur_speed"]=0
+                pid=columns[z["id"]]
+                tgt=pbyid.get(pid)
+                if not tgt or not defense.geometry.visible(horde.position(z),alive_players[pid],.93):
+                    continue
+                if math.dist(horde.position(z),alive_players[pid]) > attack_range + .4:
                     continue
 
             # 跳跳姜诗：蓄力下蹲阶段（原地不动）
@@ -2391,7 +2412,8 @@ class CampusHub:
                 dx = pos[0] - z["x"]
                 dz = pos[2] - z["z"]
                 dist = math.hypot(dx, dz)
-                if dist <= attack_range and abs(pos[1] - z["y"]) <= 1.2:
+                if (dist <= attack_range and abs(pos[1] - z["y"]) <= 1.2
+                        and defense.geometry.visible(horde.position(z),pos,.93)):
                     z["state"] = "attack"
                     z["cur_speed"] = 0.0
                     if dist > 1e-4:
@@ -2408,9 +2430,12 @@ class CampusHub:
                             await self._zombie_attack_locked(room, z, tgt, cfg)
                 else:
                     z["state"] = "chase"
+                    if "_stack" in z or "_stairs" in z:
+                        continue
                     if dist > 1e-4:
+                        dx,dz=horde.steer(z,pos,_outdoor_surface,now,st)
                         if (
-                            ztype == "hopper"
+                            ztype == "hopper" and not z.get("_detour")
                             and float(ab.get("pounce_min", 1e9)) <= dist <= float(ab.get("pounce_max", 0.0))
                             and now >= z.get("next_pounce_at", 0.0)
                         ):
@@ -2483,7 +2508,7 @@ class CampusHub:
 
         # 蹦跳节奏：追击时跳得快，空闲时慢慢蹦；不同僵尸类型跳跃幅度不同
         for z in room.zombies:
-            if z.get("dead") or z.get("leap_phase"):
+            if z.get("dead") or z.get("leap_phase") or "_stack" in z:
                 continue
             if not z.get("jump_start") and now >= z.get("next_jump_at", 0.0):
                 tinfo = ZOMBIE_TYPES.get(z.get("type") or "normal", ZOMBIE_TYPES["normal"])
@@ -2635,11 +2660,16 @@ class CampusHub:
                     air = 1
                 y = n["y"] + 4.0 * n["jump_h"] * u * (1.0 - u)
             wrapped = ((n["yaw"] + math.pi) % (2 * math.pi)) - math.pi
+            x50,z50=round(n["x"]*50), round(n["z"]*50)
+            if not (-32768 <= x50 <= 32767 and -32768 <= z50 <= 32767):
+                parts.append(WIDE_MOVE.pack(65535,n["id"],x50,max(-32768,min(32767,round(y*50))),
+                                            z50,round(wrapped*1000),air))
+                continue
             parts.append(MOVE_STRUCT.pack(
                 n["id"],
-                max(-32768, min(32767, int(round(n["x"] * 50)))),
+                x50,
                 max(-32768, min(32767, int(round(y * 50)))),
-                max(-32768, min(32767, int(round(n["z"] * 50)))),
+                z50,
                 max(-32768, min(32767, int(round(wrapped * 1000)))),
                 air,
             ))
@@ -4196,7 +4226,9 @@ class CampusHub:
                 x, y, z, yaw, air = (int(value) for value in data[1:6])
             except (TypeError, ValueError):
                 return
-            if not 0 <= air <= 255 or not all(-32768 <= value <= 32767 for value in (x, y, z, yaw)):
+            horizontal = 320000 if player.room_id >= 100000 else 32768
+            if (not 0 <= air <= 255 or not all(-32768 <= value <= 32767 for value in (y, yaw))
+                    or not all(-horizontal <= value < horizontal for value in (x,z))):
                 return
             async with self.lock:
                 changed = (player.x, player.y, player.z, player.yaw, player.air) != (

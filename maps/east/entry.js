@@ -1,15 +1,23 @@
-// North Gate and Library modelled by xy3xy3/sysueast-blender (002cc58).
+// Original web release of xy3xy3/sysueast-blender, gh-pages cb77db6.
 import * as T from 'three'
-import data from './collision.json' with {type:'json'}
-import {kit,paving,rng} from '../zh2z/draw.js'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {collisionWorld,createRadar} from '../shared.js'
+import data from './collision.json' with {type:'json'}
 
-export const spawn=[[0,.08,-65],3.14]
+const scale=.73
+const loc=(x,z)=>[+(scale*(x+100)).toFixed(3),+(scale*(z-225)).toFixed(3)]
+export const spawn=[[73,.08,-211.7],3.14]
 export const places=[
   ['图书馆前广场',0,-89,180],['北门牌坊',0,-498,180],['逸仙大道',0,-384,180],
-  ['纪念广场',0,-249,180],['公共教学楼',50,-204,90],['行政会议中心',-50,-208,270],
-  ['兰园',-50,-400,270],['图书馆南侧',0,75,0],['东林道',177,-66,0]
-]
+  ['纪念广场',0,-269,180],['公共教学楼',50,-204,90],['行政会议中心',-50,-208,270],
+  ['兰园',-50,-400,270],['图书馆南侧',0,75,0],['东林道',177,-66,0],
+  ['东田径场',194,120,180],['西田径场',-310,324,180],['樱园校徽塔',-593,284,0],
+  ['体育馆',49,160,270],['综合训练馆',-224,212,0],['明德园',-57,432,270],
+  ['第一食堂',-46,653,270],['格致园',-310,610,180],['至善园',41,742,0],
+  ['慎思园',-69,916,270],['慎思园南',-58,959,270],['电子信息学院',68,-513,90],
+  ['实验楼',-374,44,270],['南学院楼',-167,-25,180]
+].map(([title,x,z,heading])=>[title,...loc(x,z),heading])
 export function locationName(x,z){
   let name='',distance=Infinity
   for(const [title,a,b] of places){
@@ -18,125 +26,133 @@ export function locationName(x,z){
   }
   return name
 }
-export const radar=createRadar(data,[['北门',20,-112],['教学楼',82,20],['行政中心',-32,14],
-  ['兰园',-37,-68],['纪念广场',18,-12],['图书馆',20,106],['逸仙大道',20,-63]],.44,20,104)
 
-const uri='/maps/east-72afa1d4f6f47cce.bin'
+const plan={...data,buildings:data.buildings.map(i=>({points:data.obstacles[i][2]}))}
+const near=createRadar(plan,[['北门',20,-112],['教学楼',82,20],['行政中心',-32,14],
+  ['兰园',-37,-68],['纪念广场',18,-12],['图书馆',20,106],['逸仙大道',20,-63]],.44/scale,-24,203)
+const whole=createRadar(plan,[['北门',43,-99],['图书馆',46,-12],['生活区',20,117],['樱园',-53,20],
+  ['教学楼',73,-46],['行政楼',15,-47],['格致园',-15,94],['西田径场',-8,34],['超算中心',88,-84],
+  ['体育馆',51,13],['兰园',4,-79],['东田径场',84,8],['明德园',30,63]],.21,30,18)
+export function radar(ctx,player,yaw,config,state,large){
+  const close=!large&&Math.abs(player[0]-73)<222&&Math.abs(player[1]-302)<210
+  const draw=close?near:whole
+  draw(ctx,player,yaw,config,state,large)
+}
+
+const uri='/maps/east-ce83d084af5f9386.bin'
 let source
 export async function download(){
   const response=await fetch(window.__DEPLOY_CONFIG__.ossUrls?.[uri]||uri)
-  if(!response.ok)throw Error('中大东校园地标下载失败 '+response.status)
+  if(!response.ok)throw Error('中大东校园地图下载失败 '+response.status)
   const bytes=await (window.__campusLoad?.read(response,'campus')??response.arrayBuffer())
   source=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
 
-function campus(scene){
-  const {box,stamp,surface,strip,ring,finish}=kit(scene)
-  const rand=rng(474)
-  // Keep all playable ground near the physics plane at +0.08 m.
-  surface(data.boundary,0x86ab62,.012)
-  for(const points of data.lakes)surface(points,0x4f9faa,.02)
-  for(const {points,width} of data.roads){
-    if(width>20)continue
-    for(let i=1;i<points.length;i++){
-      const a=points[i-1],b=points[i]
-      strip(0xd3cec2,a,b,.017,width+3,.025)
-      strip(width>15?0xc4ae91:0x7f8584,a,b,.034,width,.025)
+// Keep the author's original materials and water/glass settings.
+function prepare(root){
+  root.traverse(o=>{
+    if(!o.isMesh)return
+    const m=o.material
+    if(/river|pond/.test(m.name)){
+      m.roughness=Math.min(m.roughness,.16)
+      m.metalness=Math.max(m.metalness,.35)
     }
-  }
-  const tile=paving()
-  for(const [x,z,w,d] of [[0,-75,74,41],[0,-249,95,30],[0,-475,62,64],[0,66,92,20]]){
-    surface([[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]],tile,.056)
-    for(const s of [-1,1]){
-      box(0x987465,x+s*(w/2-1),.06,z,.62,.012,d,0,false)
-      box(0x987465,x,.06,z+s*(d/2-1),w,.012,.62,0,false)
+    if(m.name.includes('glass')){
+      m.roughness=Math.min(m.roughness,.18)
+      m.metalness=Math.max(m.metalness,.45)
     }
-  }
-  for(const [z,r] of [[-249,13],[-73,12]]){
-    ring(0,z,r,.55,0x806555,.07)
-    ring(0,z,r-.86,.27,0xba8d6d,.07)
-    ring(0,z,r-1.34,.13,0xa16f49,.07)
-    for(let i=0;i<24;i++){
-      const a=i*Math.PI/12
-      box(0xc6a071,(r-2.5)*Math.sin(a),.066,z+(r-2.5)*Math.cos(a),.21,.012,i%3 ? .7 : 1.45,a,false)
-    }
-  }
-  for(const s of [-1,1]){
-    for(const [z,length] of [[-298,22],[-189,34],[-114,22],[-389,32]]){
-      box(0x87b653,s*26,.037,z,21,.03,length,0,false)
-    }
-    for(let z=-437;z<-100;z+=8){
-      if([-346,-279,-249,-217,-143].some(n=>Math.abs(z-n)<9))continue
-      box(0xf3dfb1,s*9,.056,z,.23,.008,6,0,false)
-    }
-    // A low bridge over the canal, with horizontal rails off the central route.
-    for(const x of [-50,0,50]){
-      const side=x+s*(x===0?10.6:6.6)
-      box(0xd9d4c3,side,.54,-322,.29,.98,34)
-      box(0x927969,side,1.09,-322,.43,.11,34)
-      for(let z=-339;z<=-305;z+=3.4)box(0xf4eee2,side,.65,z,.62,1.25,.62)
-    }
-  }
-  // The massing model retains the parallel lecture blocks and their sun shades.
-  for(const {x,z,w,d,levels} of data.buildings){
-    if(!levels)continue
-    const h=levels*3.8
-    box(0xa2654f,x,h/2,z,w,h,d)
-    box(0xdfd5bd,x,h+.28,z,w+1.5,.56,d+1.5)
-    box(0x9e9990,x,h+.62,z,w-1,.06,d-1)
-    box(0xe7ddc5,x,h+1.72,z,Math.min(w/3,13),2.1,5.7)
-    for(const s of [-1,1]){
-      for(let i=0;i<levels;i++){
-        const y=2+i*3.8
-        box(0x4c6872,x,y,z+s*(d/2+.06),w-1.8,2.15,.14)
-        box(0xe5d4b6,x,y+1.22,z+s*(d/2+.36),w+.42,.21,1.24)
-        box(0x617b82,x+s*(w/2+.06),y,z,.14,1.98,d-3)
-      }
-      for(let i=-w/2+1;i<w/2;i+=3.6)
-        box(0xe4d7bb,x+i,h/2,z+s*(d/2+.21),.39,h,.42)
-      for(let i=-d/2+1;i<d/2;i+=4)
-        box(0x944936,x+s*(w/2+.17),h/2,z+i,.38,h,.82)
-    }
-  }
-  const colors=[0x56844d,0x77a550,0x43764a,0x92b550,0x689745]
-  for(const [x,z,h] of data.trees){
-    stamp('cylinder',0x725545,x,h*.33,z,.19,h*.66,.19)
-    stamp('crown',colors[Math.floor(rand()*5)],x,h*.71,z,h*.37,h*.34,h*.36,rand()*3)
-    stamp('leaf',0x87b758,x+.42,h*.86,z-.31,h*.28,h*.29,h*.32,rand()*3)
-    stamp('cylinder',0x608548,x,.043,z,1.21,.06,1.21,0,false)
-  }
-  finish()
+    o.receiveShadow=true
+  })
 }
 
-export async function build(parse){
-  const {scene}=await parse(source)
+export async function build(){
+  let offset=0
+  function read(){
+    const size=new DataView(source,offset,4).getUint32(0,true)
+    offset+=4
+    const buffer=source.slice(offset,offset+size)
+    offset+=size
+    return buffer
+  }
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  await MeshoptDecoder.ready
+  const scene=new T.Group(),batches=[]
+  const first=await loader.parseAsync(read(),'')
+  const second=await loader.parseAsync(read(),'')
+  for(const {scene:layer} of [first,second]){
+    for(const child of [...layer.children])if(/^漫步/.test(child.name))layer.remove(child)
+    prepare(layer)
+    scene.add(layer)
+  }
+  const {scene:props}=await loader.parseAsync(read(),'')
+  const manifest=JSON.parse(new TextDecoder().decode(read()))
+  const transforms=new Float32Array(read())
   source=null
-  const landmarks=[],detail=[]
-  const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
-  scene.traverse(o=>{
-    if(!o.isMesh)return
-    o.material=material
-    o.receiveShadow=true
-    landmarks.push(o)
-  })
-  campus(scene)
+  props.updateMatrixWorld(true)
+  const matrix=new T.Matrix4()
+  const prototypes=new Map(props.children.map(o=>[o.name,o]))
+  for(const group of manifest.groups){
+    if(group.category==='people')continue
+    const proto=prototypes.get(group.protoId)
+    const primitives=[]
+    proto.traverse(o=>{if(o.isMesh)primitives.push(o)})
+    // Reorder instances by location. A single batch per primitive, no duplicate
+    // GPU geometry. Compact its visible prefix only as the player changes cells.
+    const cells=new Map()
+    for(let i=0,j=group.floatOffset;i<group.count;i++,j+=12){
+      const cx=Math.floor(transforms[j+3]/96),cz=Math.floor(transforms[j+11]/96)
+      const key=cx*10000+cz
+      if(!cells.has(key))cells.set(key,{x:(cx+.5)*96,z:(cz+.5)*96,items:[]})
+      cells.get(key).items.push(j)
+    }
+    const ranges=[]
+    let start=0
+    for(const cell of cells.values()){
+      ranges.push({x:cell.x,z:cell.z,start,count:cell.items.length})
+      start+=cell.items.length
+    }
+    const meshes=[]
+    for(const prim of primitives){
+      const mesh=new T.InstancedMesh(prim.geometry,prim.material,group.count)
+      mesh.name=group.protoName
+      mesh.receiveShadow=true
+      mesh.frustumCulled=false
+      let n=0
+      for(const cell of cells.values())for(const j of cell.items){
+        matrix.set(...transforms.subarray(j,j+12),0,0,0,1)
+        matrix.multiply(prim.matrixWorld)
+        mesh.setMatrixAt(n++,matrix)
+      }
+      scene.add(mesh)
+      meshes.push([mesh,mesh.instanceMatrix.array.slice()])
+    }
+    batches.push([ranges,meshes])
+  }
+  scene.scale.setScalar(scale)
+  scene.position.set(73,0,-164.25)
   scene.updateMatrixWorld(true)
-  scene.traverse(o=>{
-    o.matrixAutoUpdate=false
-    if(o.isInstancedMesh&&o.userData.detail){
-      o.computeBoundingSphere()
-      detail.push(o)
-    }
-  })
+  scene.traverse(o=>{o.matrixAutoUpdate=false})
+  let last=''
   function update(camera,_,tier){
-    const far=tier===3?70:tier===2?106:160
-    for(const o of detail){
-      const {center,radius}=o.boundingSphere
-      o.visible=center.distanceToSquared(camera.position)<(far+radius)**2
-    }
-    for(const o of landmarks){
-      const reach=far+120+(o.name==='Library'?45:0)
-      o.visible=o.position.distanceToSquared(camera.position)<reach**2
+    const x=camera.position.x/scale-100,z=camera.position.z/scale+225
+    const radius=Math.max((tier===3?275:tier===2?380:520),camera.position.y*4)
+    const key=[Math.floor(x/24),Math.floor(z/24),Math.floor(radius/24)].join()
+    if(last===key)return
+    last=key
+    for(const [ranges,meshes] of batches){
+      let count=0
+      for(const cell of ranges){
+        if((cell.x-x)**2+(cell.z-z)**2>(radius+104)**2)continue
+        for(const [mesh,all] of meshes){
+          mesh.instanceMatrix.array.set(all.subarray(cell.start*16,(cell.start+cell.count)*16),count*16)
+        }
+        count+=cell.count
+      }
+      for(const [mesh] of meshes){
+        mesh.visible=count>0
+        mesh.count=count
+        if(count)mesh.instanceMatrix.needsUpdate=true
+      }
     }
   }
   return {scene,geometry:collisionWorld(data),update}
