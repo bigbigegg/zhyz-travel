@@ -10,9 +10,24 @@
   const summary = description.textContent;
   const deploy = window.__DEPLOY_CONFIG__ || {};
   $("modeVersion").textContent = (deploy.env === "test" ? "测试服 · " : "") + "版本 " + (deploy.version || "开发版");
+  const campuses={
+    zhyz:["珠海一中","三拱内院","bigbigegg/zhyz-travel"],
+    zh2z:["珠海二中","中心广场","MiaoYoH/zh2z-campus"],
+    sysu:["中大珠海","教学楼草坪","lichh53/sysu-zhuhai-3d"]
+  };
+  function credit(id,full=false){
+    const [title,,repo]=campuses[id];
+    const link=document.createElement("a");
+    link.href="https://github.com/"+repo;link.target="_blank";link.rel="noopener noreferrer";
+    link.textContent=(full?repo:title)+" ↗";link.title="感谢 "+repo+" 提供校园地图";
+    return link;
+  }
+  for(const nav of document.querySelectorAll(".mapThanks")){
+    nav.append("地图鸣谢",...Object.keys(campuses).map(id=>credit(id)));
+  }
   const assets = deploy.assets;
   const mb = bytes => (bytes / 1e6).toFixed(1) + " MB";
-  const campusBytes = id => id === "zh2z" ? assets.base - assets.models.campus + assets.maps.zh2z.bytes : assets.base;
+  const campusBytes = id => assets.maps?.[id] ? assets.base - assets.models.campus + assets.maps[id].bytes : assets.base;
   const baseBytes = () => campusBytes(document.body.dataset.campus) + (window.__campusTheme?.bytes || 0);
   function showSizes() {
     if (!assets) return;
@@ -28,7 +43,9 @@
     }
   }
   function selectCampus(){
-    const second = create.elements.campus.value === "zh2z";
+    const id=create.elements.campus.value;
+    $("missionRoutes").textContent="进攻方向　"+({zhyz:"南门 / 东门 / 西门",zh2z:"北校门 / 教学区 / 田径场",sysu:"逸仙大道 / 海琴楼 / 槿园"})[id];
+    const second = id !== "zhyz";
     if (second) $("roomTheme").value = "classic";
     $("roomTheme").options[1].disabled = second;
     $("roomTheme").closest("label").style.display = second ? "none" : "";
@@ -79,7 +96,7 @@
     enter.textContent = selected === 2 ? allowed ? "选择行动房间" : "仅支持电脑横屏" : "进入游戏";
     enter.disabled = selected === 2 && !allowed;
     $("roomBack").disabled = !!pending;
-    create.querySelector("button:not(.moreCampus)").disabled = name.disabled = access.disabled = $("roomTheme").disabled =
+    create.querySelector("button[type=submit]").disabled = name.disabled = access.disabled = $("roomTheme").disabled =
       !!pending || !allowed || rooms.length >= limit;
     for(const radio of create.querySelectorAll("input[type=radio]"))radio.disabled=name.disabled;
     $("roomRefresh").disabled = !!pending;
@@ -103,7 +120,7 @@
       const phase = phases[r.info.phase] || "准备中";
       meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
         (r.loading ? " · " + r.loading + " 人加载中" : "") +
-        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (r.campus === "zh2z" ? " · 珠海二中" : " · 珠海一中") + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
+        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (" · "+(campuses[r.campus]||campuses.zhyz)[0]) + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
       const join = document.createElement("button");
       join.type = "button";
       join.textContent = me ? "返回" : locked ? "私有" : full ? "已满" : "加入";
@@ -113,7 +130,7 @@
     }
     list.replaceChildren(fragment);
     if (!pending && !message.classList.contains("error")) {
-      say("房间 " + rooms.length + "/" + limit + (rooms.length>=limit ? " · 已达上限，可加入开放的房间" : " · 创建时可选择是否允许其他玩家加入"));
+      say("房间 " + rooms.length + "/" + limit + (rooms.length>=limit ? " · 已达上限，可加入开放的房间" : " · 加入后跟随房主地图"));
     }
     paint();
   }
@@ -175,11 +192,23 @@
       return;
     }
     document.body.dataset.campus = campus;
-    if (campus === "zh2z") {
-      document.querySelector("#cover .loadTop").innerHTML = '珠海二中<span>中心广场</span>';
-      document.title = "珠海二中 · 校园防线 2126";
-      $("credit").querySelector("span").textContent="珠海二中 · 校园重绘";
+    const [school,objective]=campuses[campus];
+    if (id>=100000) {
+      $("credit").querySelector("span").replaceChildren("地图鸣谢 ",credit(campus,true));
+      document.title=school+" · 校园防线 2126";
+    }
+    if (campus !== "zhyz") {
+      const load=document.querySelector("#cover .loadTop");
+      if(load)load.innerHTML=school+"<span>"+objective+"</span>";
+      if(campus==="sysu")$("credit").querySelector("a").hidden=true;
       $("mapLegend").innerHTML='<span>▲ 自己</span><span style="color:#67ff9e">● 队友</span><span style="color:#ff6576">◆ 敌人</span><span style="color:#47ffe3">◆ 水晶</span><span style="color:#9fcbff">◆ 工事</span>';
+    }
+    if(id>=100000){
+      const box=$("tourBox");
+      let credits=$("dfMapSources");
+      if(!credits){credits=document.createElement("div");credits.id="dfMapSources";box.append(credits)}
+      credits.replaceChildren("地图鸣谢 ",credit(campus,true));
+      if(campus!=="sysu")credits.append(" · ",$("credit").querySelector("a").cloneNode(true));
     }
     if ($("loadSize") && assets) $("loadSize").textContent = "本模式资源约 " +
       mb(baseBytes() + (id >= 100000 ? assets.extra : 0)) + " · 已缓存的资源会复用";

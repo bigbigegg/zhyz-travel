@@ -137,7 +137,7 @@
   body.mode-defense.walking #stage:after{content:"";position:absolute;inset:0;pointer-events:none;
     background:radial-gradient(ellipse at 50% 45%,transparent 38%,#08132828 66%,#071123aa 105%)}
   body.mode-defense :is(#jsHud,#campus-hp,#touchNav,#touchLocation,#fc-touch-dock,#sword-touch-btn,#sword-live,#gas-live,#firecracker-live,#sword-tools,#gas-tools,#firecracker-tools,#team-fab,[data-car-mode="car"],#jsTabBtn,#lookDot,#weaponDial,#demoWalk,#walkHeader,#walkPanel,#walkExit>:not(#warp),#meter,#downloadAssets,#pad){display:none!important}
-  body.mode-defense.walking #credit{right:50%!important;transform:translateX(50%);bottom:5px!important;white-space:nowrap}
+  body.mode-defense #credit{display:none!important}
   body.mode-defense #status-hud{
     left:auto!important;right:164px!important;top:22px!important;z-index:8;opacity:.78;
     height:38px;gap:8px;color:white;font:600 13px/1.25 system-ui;font-variant-numeric:tabular-nums;
@@ -354,12 +354,12 @@
   #dfBar[data-item="3"] #dfReload,#dfBar[data-item="4"] #dfReload{cursor:default;pointer-events:none}
   #dfBar[data-item="3"] #dfReload strong,#dfBar[data-item="4"] #dfReload strong{font-size:2em;font-family:system-ui;line-height:1.2;letter-spacing:.03em}
   #dfBar:is([data-item="3"],[data-item="4"]) #dfTrack{height:2px;mask-image:none}
-  #dfPrompt{bottom:clamp(28px,4vh,54px);padding:10px 11px 10px 17px;display:grid;align-items:center;
+  #dfPrompt{bottom:clamp(15px,3vh,38px);padding:14px 15px 14px 23px;display:grid;align-items:center;
     grid-template-columns:1fr auto;gap:2px 18px}
-  #dfPrompt strong{font-size:15px;letter-spacing:.04em;color:var(--dfMint)}
-  #dfPrompt span{color:#c4d9e7;grid-row:2;font-size:12px}
-  #dfPrompt #dfPlay{grid-column:2;grid-row:1/3;align-self:stretch;padding:8px 15px;border-radius:5px}
-  #dfPlay kbd{background:#fff4ce5c;font-size:13px}
+  #dfPrompt strong{font-size:clamp(18px,1.36vw,23px);letter-spacing:.04em;color:var(--dfMint)}
+  #dfPrompt span{color:#c4d9e7;grid-row:2;font-size:clamp(13px,1vw,16px)}
+  #dfPrompt #dfPlay{grid-column:2;grid-row:1/3;align-self:stretch;padding:11px 21px;border-radius:7px;font-size:clamp(17px,1.4vw,22px)!important;gap:10px}
+  #dfPlay kbd{background:#fff4ce5c;font-size:1.05em;padding:3px 8px}
   #dfAim,#dfHit{left:50%;top:var(--dfSight,43%);transform:translate(-50%,-50%)}
   #df #dfScope{display:none;left:50%;top:var(--dfSight,43%);transform:translate(-50%,-50%);z-index:11;
     width:min(80dvh,84vw);aspect-ratio:1;border-radius:50%;box-shadow:0 0 0 120vmax #030910ef;
@@ -399,9 +399,21 @@
     #dfPrompt strong{font-size:13px}#dfPrompt span{font-size:11px}#dfPrompt #dfPlay{padding:7px 10px}
     body.mode-defense #campusLive #liveName{max-width:70px}
   }
+  @media(max-width:1520px){
+    #dfPrompt{padding:11px 14px;gap:3px 12px}
+    #dfPrompt span{white-space:normal;text-wrap:balance;line-height:1.4;max-width:clamp(158px,calc(100vw - 1060px),265px)}
+    #dfPrompt #dfPlay{padding-inline:14px}
+  }
+  @media(min-width:1150px) and (max-width:1520px){#dfPrompt{left:calc(50% + 35px)}}
+  @media(max-width:1070px){
+    #dfPrompt span{display:none}
+    #dfPrompt strong{grid-row:1/3;font-size:15px}
+    #dfPrompt #dfPlay{padding-inline:9px}
+  }
+  @media(max-width:915px){#dfPrompt{bottom:105px}}
+  @media(max-width:830px){#dfPrompt{bottom:185px}}
   @media(max-height:580px){#dfBar,#dfTools{bottom:18px}}
   @media(max-width:900px){
-    #dfPrompt{bottom:109px}
     #dfNotice{top:57%}
     #dfBar{font-size:11px}
   }

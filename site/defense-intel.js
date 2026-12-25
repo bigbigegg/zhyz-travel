@@ -138,6 +138,10 @@
     const total=lanes.reduce((a,b)=>a+b,0);
     const rifts=s.rifts||[];
     const extra=new Map(rifts);
+    if(config.campus==="sysu"){
+      gates.splice(0,3,"逸仙大道","海琴楼","槿园");
+      roads.splice(0,6,"教学楼中段","若海北岸","运动场","教学楼北段","湖畔支线","东侧林道");
+    }
     if(config.campus==="zh2z"){
       gates.splice(0,3,"北校门","教学区","田径场");
       roads.splice(0,6,"林荫道","架空层","球场南侧","篮球场","东南广场","球场北侧");

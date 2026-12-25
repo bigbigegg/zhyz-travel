@@ -6,6 +6,18 @@
 
 喜欢这款校园游戏？[请我买点 Token](#支持开发) ❤️
 
+## 校园地图鸣谢
+
+感谢三个项目的作者和贡献者。点击项目名可以查看原始场景和制作过程。
+
+| 校园 | 《校园防线 2126》防守目标 | GitHub 项目 |
+|---|---|---|
+| 珠海一中 | 三拱内院 | [bigbigegg/zhyz-travel](https://github.com/bigbigegg/zhyz-travel) |
+| 珠海二中 | 中心广场 | [MiaoYoH/zh2z-campus](https://github.com/MiaoYoH/zh2z-campus) |
+| 中山大学珠海校区 | 公共教学楼东侧草坪 | [lichh53/sysu-zhuhai-3d](https://github.com/lichh53/sysu-zhuhai-3d) |
+
+一中和二中的底图数据来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，衍生地图数据按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。本地运行中大地图请先[准备模型文件](#地图维护)。
+
 ## 目录
 
 **后端**
@@ -88,7 +100,9 @@ python3 -m venv .venv
 | 资源 | 路径 | 大小 | 用途 |
 |------|------|------|------|
 | 动作音效 | `/local-assets/action-c93247f6d3a11eb3.wav` | 128 KiB | 轻功、挥剑、命中 |
-| 校园地图 | `/local-assets/campus-29745ccb16c05480.glb` | ~25MB (gzip) | 主场景 |
+| 一中地图 | `/local-assets/campus-29745ccb16c05480.glb` | ~25MB (gzip) | 主场景 |
+| 二中地图 | `/maps/zh2z.js` | ~371 KB | 程序化校园场景 |
+| 中大珠海地图 | `/maps/sysu.js` 和 `/maps/sysu-c277e5868457350e.bin` | ~11.3 MB | 场景模块和压缩模型 |
 | 汽车模型 | `/local-assets/car-benchi.glb` | ~2MB | 汽车形象 |
 | 冰盾模型 | `/local-assets/ice-shield.glb` | ~2.6MB | 冰盾道具 |
 | 学校铃声 | `/audio/jianyue-march-15s.m4a` | ~200KB | 铃声播放 |
@@ -114,7 +128,7 @@ python3 -m venv .venv
     - 开局配发 M4A1（30 + 240）、USP（12 + 72）、战术刀和两枚手雷。每人有 40 军费，全队有 150 工事金。击杀（含炮塔击杀）和清波都能让每个人获得军费，队伍另收一份工事金，用于建造、升级和修复防线。
     - 首波每只 +1 军费、+1 工事金，全清后每人共持有 240 军费。后续普通怪、特殊射手与支援怪、重甲、巢母分别奖励 4、6、9、100 军费。每波守住加 35 军费和 40 工事金，首领波加 70 和 65。武器升二、三级分别花费 160、320 军费。
     - RPG 火箭筒位于主武器的发射器分类，420 军费。单发装填，携带 6 发备弹，射程 105 米，爆破半径 11 米。
-    - 建房时可选珠海一中（三拱内院）或珠海二中（中心广场），队员跟随房主的地图。二中开放室外和架空层，北校门、教学区、田径场各有两条进攻路线。末日主题仅适用于一中。
+    - 建房时可选珠海一中、珠海二中或中山大学珠海校区。选图大厅可以预览守点、进攻方向和下载量。二中开放室外和架空层，中大围绕公共教学楼及周边道路布防。两张新地图各有六条进攻路线，使用经典主题。末日主题仅适用于一中。
     - 按 `H` 回防，到水晶 12 米内按 `B` 买枪、升级或补充弹药。新枪自带满弹，补充备弹和手雷免费。靠近绿色弹药箱按 `T` 可一键补满所有已拥有武器的弹匣、备弹和两枚手雷。前线仍能查看商店和部署工事。本局同浏览器重连保留装备与开销，新加入者最多获 600 军费，重开重置。
     - 按 `B` 在武器库查看实物、装备或升级。可同时携带三把不同的主武器。连按 `1` 轮换主武器，`2` 切副武器，`3` 切近战武器，滚轮或 `Q` 循环切换五个枪位。换枪保留各自的弹量和等级。
     - 在武器库选中 A、B、C 槽后，可按步枪、机枪、冲锋枪、狙击枪、霰弹枪或榴弹发射器筛选。选中其他槽里的主武器会交换枪位。
@@ -136,9 +150,9 @@ python3 -m venv .venv
 - SketchMan3 的 [Wind Whoosh Loop](https://opengameart.org/content/wind-whoosh-loop)
 - rubberduck 的 [50 CC0 Sci-Fi SFX](https://opengameart.org/content/50-cc0-sci-fi-sfx)
 
-校园防线 2126的 15 种工事音效由现有动作与枪械录音重新剪辑、均衡和混音而成。进房时预载单声道音效文件 `site/audio/turrets-8b56f71667e17bcd.wav`，每次开火只使用一个音源。播放器按镜头方向调整左右声像，优先保留近处工事与玩家自己的枪声。
+《校园防线 2126》的工事音效由现有动作与枪械录音重新剪辑、均衡和混音而成。进房时预载单声道音效文件 `site/audio/turrets-8b56f71667e17bcd.wav`，每次开火只使用一个音源。播放器按镜头方向调整左右声像，优先保留近处工事与玩家自己的枪声。
 
-校园防线 2126的双校区开场简报、二十组进攻路线和倒计时使用[阿里云百炼](https://help.aliyun.com/zh/model-studio/token-plan-speech-synthesis)的 `qwen-audio-3.0-tts-plus` 模型和 `longanlufeng` 音色预先合成，再做无线电频段处理和混音。客户端只加载压缩录音，跳过倒计时或进入战斗时取消未播完的提示。
+《校园防线 2126》的三校开场简报、三十组进攻路线播报和倒计时使用[阿里云百炼](https://help.aliyun.com/zh/model-studio/token-plan-speech-synthesis)的 `qwen-audio-3.0-tts-plus` 模型和 `longanlufeng` 音色预先合成，再做无线电频段处理和混音。客户端只加载压缩录音，跳过倒计时或进入战斗时取消未播完的提示。
 
 ## 武侠近战与二段跳
 
@@ -246,8 +260,35 @@ python3 -m venv .venv
 
 </details>
 
-## 二中地图维护
+## 地图维护
 
-`maps/zh2z/` 收录二中校园场景源码，地图数据来自 [© OpenStreetMap contributors，ODbL 1.0](https://www.openstreetmap.org/copyright)。修改场景后，在 `maps/` 中使用 Node.js 22.12 以上版本运行 `npm install` 和 `npm run build`。同时提交生成的 `zh2z/collision.json` 与 `../site/maps/zh2z.js`，以保证客户端和服务端共用同一套障碍物。运行游戏不需要 Node.js。
+房主建房时锁定校园。队员进房才加载对应场景，跨校园切房会重新载入。二中和中大的战场配置分别位于 `server/defense_zh2z.py`、`server/defense_sysu.py`，碰撞和视线查询共用 `server/campus_geometry.py`。
 
-校园防线 2126共用房间、经济和战斗逻辑。房间创建时锁定校园，客户端只加载选中的场景，跨校园切房会重新进入场景。二中战场配置和碰撞查询在 `server/defense_zh2z.py`。修改道路后运行 `python -m unittest discover -s tests` 校验通行空间和房间隔离。
+### 本地准备中大模型
+
+仓库已包含两张新地图的前端模块和碰撞数据，运行时无需 Node.js。中大模型由对象存储单独提供。本地离线运行时，在本项目根目录执行以下命令，从相邻的 [sysu-zhuhai-3d 项目](https://github.com/lichh53/sysu-zhuhai-3d/tree/f2b185b) 复制原始压缩文件，无需解压。
+
+```sh
+cp ../sysu-zhuhai-3d/docs/assets/campus.bin site/maps/sysu-c277e5868457350e.bin
+```
+
+该文件的 SHA-256 前 16 位应为 `c277e5868457350e`。线上部署时，在本地 `server/oss_urls.json` 为 `/maps/sysu-c277e5868457350e.bin` 添加对象存储映射。
+
+### 重新构建地图
+
+只有更新中大路网、建筑轮廓或可行走区域时，才需要用原项目的 `docs/assets/walk.bin` 重新生成碰撞数据。以下命令在项目根目录执行，建议使用单独的 Python 虚拟环境。
+
+```sh
+python3 -m pip install numpy opencv-python-headless
+python3 maps/sysu/bake.py ../sysu-zhuhai-3d
+```
+
+修改二中或中大场景后，使用 Node.js 22.12 或更高版本打包，并运行测试校验道路通行和房间隔离。
+
+```sh
+npm --prefix maps install
+npm --prefix maps run build
+python3 -m unittest discover -s tests
+```
+
+构建脚本会重新生成二中碰撞数据和两张地图的客户端模块。提交时请一并检查 `maps/{zh2z,sysu}/collision.json` 和 `site/maps/{zh2z,sysu}.js`，确保前后端场景一致。

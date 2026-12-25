@@ -37,7 +37,7 @@
   }
   const names=["M134 加特林","M870","MGL 榴弹","战术刀","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊","RPK","QBZ-95","RPG 火箭筒"];
   const store=window.__defenseStore,gates=["南门","东门","西门"];
-  const baseName=()=>config?.campus==="zh2z"?"中心广场":"三拱内院";
+  const baseName=()=>config?.campus==="sysu"?"教学楼草坪":config?.campus==="zh2z"?"中心广场":"三拱内院";
   let reserve=[],spent=0,loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0,lastPrimary=0;
   const initialLevels=names.map(()=>1);
   let levels={};
@@ -466,7 +466,7 @@
     if(station>=0)return;
     const k=guns[self],isGun=config.capacity[k]>0,now=performance.now();
     const bar=$("dfBar"),button=$("dfReload"),count=ammo[k],capacity=config.capacity[k];
-    const low=isGun&&count<=Math.ceil(capacity*.2),cooling=k===4&&grenadeAt>now;
+    const low=isGun&&count<capacity&&count<=Math.ceil(capacity*.2),cooling=k===4&&grenadeAt>now;
     const tier=level(self,k);
     const at=loadout.indexOf(k);
     if(bar.dataset.level!==String(tier)||bar.dataset.slot!==String(at)){
@@ -965,6 +965,7 @@
       const legend=document.querySelector("#mapLegend .mob-key");
       if(legend)legend.lastChild.textContent="敌人";
       config=a;guns=c;levels=d||{};receiveKit(f);
+      if(config.campus==="sysu")gates.splice(0,3,"逸仙大道","海琴楼","槿园");
       if(config.campus==="zh2z")gates.splice(0,3,"北校门","教学区","田径场");
       draw(b);paintGun();window.defenseTutorial.join();
       const home=config.roads[0].at(-1),entry=config.roads[0].at(-2);

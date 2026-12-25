@@ -13,8 +13,9 @@
   const pending = new Set(Object.keys(loaded));
   let total = sizes.campus + sizes.car + sizes.ice;
   window.addEventListener("campus-enter", () => {
-    if (document.body?.dataset?.campus === "zh2z") {
-      const bytes = window.__DEPLOY_CONFIG__.assets.maps.zh2z.bytes;
+    const map = window.__DEPLOY_CONFIG__.assets.maps?.[document.body?.dataset?.campus];
+    if (map) {
+      const bytes = map.bytes;
       total += bytes - sizes.campus;
       sizes.campus = bytes;
     }
@@ -66,7 +67,7 @@
     if (!pending.size) stop();
   }
   async function read(response, key) {
-    const expected = key === "campus" ? decoded : sizes[key];
+    const expected = key === "campus" ? window.__DEPLOY_CONFIG__.assets.maps?.[document.body?.dataset?.campus]?.modelBytes || decoded : sizes[key];
     if (!response.body?.getReader) {
       const data = await response.arrayBuffer();
       if (data.byteLength !== expected) throw Error("Incomplete " + key + " model");

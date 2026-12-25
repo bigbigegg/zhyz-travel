@@ -6,26 +6,7 @@
   screen.id="dfBrief";screen.hidden=true;
   screen.innerHTML=`<header><span><i></i> 珠海一中　/　校园应急频道</span><b>21:26　·　2126</b></header>
     <div id="dfTransmission">
-      <svg viewBox="0 0 760 164" aria-hidden="true">
-        <defs>
-          <linearGradient id="dfSky" x2="0" y2="1"><stop stop-color="#0e253a"/><stop offset="1" stop-color="#355366"/></linearGradient>
-          <pattern id="dfWindows" width="40" height="25" patternUnits="userSpaceOnUse"><path fill="#204057" d="M0 0h40v25H0z"/><path fill="#081c2c" d="M6 5h27v14H6z"/><path stroke="#6094a4" d="M0 22h40M15 5v14M24 5v14"/></pattern>
-          <g id="dfArch"><path fill="#071a2b" stroke="#8fc6cd" stroke-width="2" d="M0 164V119a36 36 0 0 1 72 0v45"/><path fill="none" stroke="#38627a" stroke-width="2" d="M5 164V119a31 31 0 0 1 62 0v45"/></g>
-        </defs>
-        <path fill="url(#dfSky)" d="M0 0H760V164H0Z"/>
-        <circle cx="565" cy="57" r="41" fill="#cfeadd" opacity=".73"/>
-        <path fill="#6dbbbf" opacity=".24" d="M487 20l37 142h-92zM673 59l45 102h-94z"/>
-        <path fill="#0e1929" stroke="#96bfbf" d="M421 20l42-12h48l42 12-42 6h-48zM633 59l32-9h18l30 9-35 4h-15z"/>
-        <path stroke="#ff8055" stroke-width="3" d="M466 24h42M665 61h18"/>
-        <path fill="url(#dfWindows)" stroke="#6398ac" d="M0 88l320 15V44h271v45L760 73v91H0Z"/>
-        <path fill="#2d4c62" stroke="#89a8b5" d="M314 44h282v5H314zM332 77h247v87H332z"/>
-        <use href="#dfArch" x="339"/><use href="#dfArch" x="420"/><use href="#dfArch" x="501"/>
-        <path fill="#88fff7" d="M456 101l10 15-10 27-10-27z"/><path fill="#28b4cf" d="M456 101l10 15-10 27 3-27z"/>
-        <path stroke="#b8faff" opacity=".7" d="M408 155h96m-114 5h132"/>
-        <path fill="#081827" opacity=".84" d="M0 0h311l-41 164H0z"/>
-        <text x="22" y="76" fill="#effbff" font-size="35" font-weight="900">校园防线 2126</text>
-        <text x="25" y="114" fill="#83f8df" font-size="16" letter-spacing="4">裂隙警报　/　紧急增援</text>
-      </svg>
+      <div id="dfScene"><strong>校园防线 2126</strong><span>裂隙警报　/　紧急增援</span></div>
       <div id="dfDispatch">
         <p>一中行动组，收到请回答。现在是 <b>2126 年</b>。</p>
         <p>昨晚九点，停了整整一百年的校钟，突然响了。</p>
@@ -47,7 +28,13 @@
     #dfBrief :is(footer,header){display:flex;align-items:center;justify-content:space-between;gap:12px;color:#95b6ca;font-size:13px;letter-spacing:1px}
     #dfBrief header i {display:inline-block;width:8px;height:8px;background:#78f9df;border-radius:50%;box-shadow:0 0 10px #78f9df}
     #dfBrief header b {font:600 14px monospace;color:#88f6df}
-    #dfTransmission>svg{width:100%;display:block;border-radius:5px;margin:16px 0 19px}
+    #dfScene{position:relative;display:flex;flex-direction:column;justify-content:center;isolation:isolate;
+      height:clamp(106px,20vh,164px);padding-left:4%;border-radius:6px;margin:16px 0 19px;overflow:hidden;background:#0d2437}
+    #dfScene:before,#dfScene:after{content:"";position:absolute;inset:0;z-index:-1}
+    #dfScene:before{left:30%;background:url("/maps/lineup-2126.webp") var(--landmark,left) 32%/300% auto no-repeat}
+    #dfScene:after{background:linear-gradient(105deg,#0b2036 32%,#09213533 75%),repeating-linear-gradient(#80deff0c 0 1px,transparent 1px 4px)}
+    #dfScene strong{font:900 clamp(23px,4vw,36px) system-ui;color:white}
+    #dfScene span{color:#83f8df;font-size:15px;letter-spacing:.18em;margin-top:9px}
     #dfDispatch{border-left:2px solid #559496;padding-left:18px}
     #dfDispatch p{margin:7px 0;font-size:clamp(14px,1.25vw,17px);font-weight:500}
     #dfDispatch b{color:#ffcf79}#modeSelectModal #dfCastTitle{font-weight:800;color:white;margin:18px 0}
@@ -57,7 +44,7 @@
     #dfBrief footer button:hover,#dfLink button:hover{filter:brightness(1.18)}
     #dfLink:not([hidden]){position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center}
     #dfLink b{font-size:26px;letter-spacing:.16em;color:#82f7df}
-    @media(max-height:610px){#dfBrief{padding:12px 20px}#dfTransmission>svg{max-height:24vh;margin:8px 0}#dfBrief footer{margin-top:10px;padding-top:10px}#dfDispatch p{margin:3px 0}}
+    @media(max-height:610px){#dfBrief{padding:12px 20px}#dfScene{max-height:24vh;margin:8px 0}#dfBrief footer{margin-top:10px;padding-top:10px}#dfDispatch p{margin:3px 0}}
     body:has(#dfLink:not([hidden])) #df{visibility:hidden}
   `;
   document.head.append(css);
@@ -207,7 +194,13 @@
       .finally(()=>clearTimeout(timer));
     return loading;
   }
-  let second=false;
+  const universityCues={"university":[0.0,19.994458],"u012":[20.1445,2.603292],"u315":[22.897833,2.571417],"u0423":[25.619292,2.652167],"u3452":[28.4215,1.994417],"u012345":[30.565958,2.316375],"u342":[33.032375,2.144667],"u0154":[35.327083,2.012875],"u3450":[37.49,2.570125],"u01245":[40.210167,1.997333],"u345012":[42.357542,2.392833]};
+  let university=false,universityTrack,second=false;
+  function universityAudio(){
+    return universityTrack||=fetch("/audio/zhuhai-0188a8ae73077bd6.m4a",{cache:"force-cache"})
+      .then(r=>r.arrayBuffer()).then(bytes=>new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,24000).decodeAudioData(bytes))
+      .catch(()=>{universityTrack=null;return null});
+  }
   const dispatchText=$("dfDispatch").innerHTML;
   function silence(){
     ticket++;
@@ -215,9 +208,9 @@
   }
   async function dispatch(key,volume){
     silence();
-    const cue=regions[key],token=ticket,ctx=window.__campusActionAudio?.getContext();
+    const cue=regions[key]||universityCues[key],token=ticket,ctx=window.__campusActionAudio?.getContext();
     if(!cue||!ctx||document.hidden)return;
-    const audio=decoded||await preload();
+    const audio=universityCues[key]?await universityAudio():decoded||await preload();
     if(!audio||ticket!==token||document.hidden||ctx.state==="closed")return;
     const clip=ctx.createBufferSource(),gain=ctx.createGain();
     clip.buffer=audio;gain.gain.value=volume;
@@ -243,7 +236,7 @@
     $("dfNext").textContent=select?"确认出战":"选择出战形象　›";
     screen.querySelector("small").textContent=select?"02　/　02":"01　/　02";
     if(select)window.__defenseCast.mount($("dfCastHost"));
-    else dispatch(second?"plaza":"brief",.78);
+    else dispatch(university?"university":second?"plaza":"brief",.78);
     screen.scrollTop=0;
   }
   function back(){
@@ -261,9 +254,12 @@
   });
   window.__dfBrief={
     campus(id){
-      second=id==="zh2z";
-      screen.querySelector("header span").innerHTML="<i></i> 珠海"+(second?"二":"一")+"中　/　校园应急频道";
-      $("dfDispatch").innerHTML=second?dispatchText.replace("一中行动组","二中行动组")
+      university=id==="sysu";second=id==="zh2z";
+      $("dfScene").style.setProperty("--landmark",university?"right":second?"center":"left");
+      screen.querySelector("header span").innerHTML="<i></i> "+(university?"中大珠海":second?"珠海二中":"珠海一中")+"　/　校园应急频道";
+      $("dfDispatch").innerHTML=university?dispatchText.replace("一中行动组","中大珠海行动组")
+        .replace("操场上空打开，异种正在向校园聚集","唐家湾上空打开，异种正沿着逸仙大道逼近").replace("三拱内院","教学楼东侧"):
+        second?dispatchText.replace("一中行动组","二中行动组")
         .replace("操场上空打开，异种正在向校园聚集","教学区上空打开，异种正穿过架空层").replace("三拱内院","中心广场"):dispatchText;
         },
     open(done,returnToRooms){
@@ -273,8 +269,8 @@
     },
     back,stop,
     link(fallback){
-      second=document.body.dataset.campus==="zh2z";
-      curtain.querySelector("b").textContent=second?"中心广场":"三拱内院";
+      university=document.body.dataset.campus==="sysu";second=document.body.dataset.campus==="zh2z";
+      curtain.querySelector("b").textContent=university?"教学楼草坪":second?"中心广场":"三拱内院";
       curtain.hidden=false;
       const retry=curtain.querySelector("button");
       retry.hidden=true;retry.onclick=()=>{this.ready();fallback()};
@@ -286,7 +282,7 @@
       ambient();
     },
     preload, silence,
-    warn(routes){dispatch((second?"p":"")+routes.join(""),.50)},
+    warn(routes){dispatch((university?"u":second?"p":"")+routes.join(""),.50)},
     count(n){if(n)dispatch("count"+n,.65);else silence()}
   };
 })();

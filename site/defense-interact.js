@@ -220,7 +220,7 @@
         hint.firstElementChild.dataset.code="KeyY";
         hint.firstElementChild.textContent=window.__keyLabel?.("KeyY")||"Y";
         hint.querySelector("strong").textContent=repairText(q);
-        hint.querySelector("small").textContent=(config.campus==="zh2z"?"广场围挡":hit.wall>=8&&hit.wall<12?"前沿掩体":"楼梯围挡")+
+        hint.querySelector("small").textContent=(config.campus!=="zhyz"?"广场围挡":hit.wall>=8&&hit.wall<12?"前沿掩体":"楼梯围挡")+
           "　·　"+(q.hp?"耐久 "+q.hp+" / "+q.max:"已被摧毁");
       }
       hint.hidden=false;

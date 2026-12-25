@@ -42,6 +42,15 @@ class CampusTests(unittest.TestCase):
                 (x, _, z), _ = df.sample(step/4, lane, df.PLAZA)
                 self.assertTrue(df.second.walkable(x, z, .58), (lane, x, z))
 
+    def test_sysu_routes_and_depot(self):
+        field = df.SYSU
+        for lane, end in enumerate(field.ends):
+            for i in range(math.ceil(end*4)):
+                (x, _, z), _ = df.sample(i/4, lane, field)
+                self.assertTrue(field.geometry.walkable(x, z, .58), (lane, x, z))
+        for x, _, z in (field.depot, field.home, *field.posts, field.geometry.SPAWN[0]):
+            self.assertTrue(field.geometry.walkable(x, z, .9))
+
     def test_plaza_geometry_and_defense(self):
         for pos in [df.second.SPAWN[0], df.PLAZA.home, df.PLAZA.depot, *df.PLAZA.posts]:
             self.assertTrue(df.second.walkable(pos[0], pos[2], .85))

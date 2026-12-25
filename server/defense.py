@@ -11,9 +11,11 @@ from functools import lru_cache
 
 if __package__:
     from . import defense_geometry as geometry, defense_zh2z as second
+    from . import defense_sysu as university, campus_geometry as outdoor
     from .defense_routes import ROADS, active_routes, choose_lane
 else:
     import defense_geometry as geometry, defense_zh2z as second
+    import defense_sysu as university, campus_geometry as outdoor
     from defense_routes import ROADS, active_routes, choose_lane
 
 ROAD, EAST, WEST = ROADS[:3]
@@ -156,7 +158,7 @@ def drop_crates(s, count):
             break
         if math.dist(pos, field(s).depot) <= DEPOT_REACH + CRATE_REACH:
             continue
-        if field(s) is PLAZA and not second.walkable(pos[0], pos[2], .8):
+        if field(s) is not ATRIUM and not field(s).geometry.walkable(pos[0], pos[2], .8):
             continue
         if any(math.dist(p, pos) < 2.7 for p in occupied):
             continue
@@ -282,16 +284,16 @@ class Battlefield:
     def __init__(self, campus, roads, posts, barriers, yaw, collision):
         self.campus, self.roads, self.posts, self.barriers = campus, roads, posts, barriers
         self.home, self.yaw, self.geometry = roads[0][-1], yaw, collision
-        self.depot = (24, .08, -13) if campus == "zh2z" else (-112.4, 2.18, -212.9)
+        self.depot = getattr(collision, "DEPOT", (-112.4, 2.18, -212.9))
         self.axes = tuple((math.cos(b[3]), math.sin(b[3])) for b in barriers)
         self.distances = tuple(map(lengths, roads))
         self.ends = tuple(d[-1] for d in self.distances)
-        self.rifts = tuple(end-min(left, end*.78) if campus == "zh2z" else end-left
+        self.rifts = tuple(end-min(left, end*.78) if campus != "zhyz" else end-left
                            for end, left in zip(self.ends, (65, 66, 92, 116, 73, 64)))
 
     def config(self):
         return dict(CONFIG, campus=self.campus, depot=self.depot, posts=self.posts, barriers=self.barriers, roads=self.roads,
-                    postYaw=self.yaw, spawn=second.SPAWN if self is PLAZA else None,
+                    postYaw=self.yaw, spawn=getattr(self.geometry, "SPAWN", None),
                     rifts=[sample(d, lane, self) for lane, d in enumerate(self.rifts)])
 
 
@@ -299,8 +301,12 @@ ATRIUM = Battlefield("zhyz", ROADS, POSTS, BARRIERS, CONFIG["postYaw"], geometry
 PLAZA = Battlefield("zh2z", second.ROADS, second.POSTS, second.BARRIERS, second.YAW, second)
 
 
+SYSU = Battlefield("sysu", university.ROADS, university.POSTS, university.BARRIERS, university.YAW, university)
+FIELDS = {f.campus: f for f in (ATRIUM, PLAZA, SYSU)}
+
+
 def field(state):
-    return PLAZA if state and state.get("campus") == "zh2z" else ATRIUM
+    return FIELDS.get(state.get("campus"), ATRIUM) if state else ATRIUM
 
 
 def remaining(z):
@@ -355,7 +361,7 @@ def position(z):
 
 def fresh(room):
     room.zombies.clear()
-    arena = PLAZA if getattr(room, "campus", None) == "zh2z" else ATRIUM
+    arena = FIELDS.get(getattr(room, "campus", None), ATRIUM)
     room.mode_state = {
         "campus": arena.campus,
         "phase": "ready",
@@ -1452,26 +1458,26 @@ def spread_plaza(z):
     width = min(3.7, max(.5, 38-left), left*.38)
     side = (z["flank"] - 1.3) / 9.7 * width
     x, depth = z["x"]+side*math.cos(z["yaw"]), z["z"]-side*math.sin(z["yaw"])
-    if second.walkable(x, depth):
+    if field(z).geometry.walkable(x, depth):
         z["x"], z["z"] = x, depth
 
 
 def breach(s, z, crowd, events, dt=.1):
     """Use continuous lateral positions and nearby bodies, not per-panel queues."""
     left = remaining(z)
-    if field(s) is PLAZA:
-        if z["type"] in AIR or left < second.STOP-1 or left > second.STOP+2:
+    if field(s) is not ATRIUM:
+        if z["type"] in AIR or left < outdoor.STOP-1 or left > outdoor.STOP+2:
             return False
         lane = z["lane"]
-        front = second.FRONTS.index(4 if lane == 4 else lane % 3)
+        front = outdoor.FRONTS.index(4 if lane == 4 else lane % 3)
         section = 3*front + 1 + round((z["flank"]-1.3)/9.7)
         if not s["walls"][section]:
             return False
-        contact = second.STOP + 1.1 + z["drift"]*.3
+        contact = outdoor.STOP + 1.1 + z["drift"]*.3
         if left > contact:
             return False
-        z["d"] = PLAZA.ends[lane] - contact
-        (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], lane, PLAZA)
+        z["d"] = field(s).ends[lane] - contact
+        (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], lane, field(s))
         spread_plaza(z)
         z["velocity"] = 0
         bash_panel(s, z, section, events)
@@ -1638,7 +1644,7 @@ async def post_fire(hub, room, player, data, now):
             or math.dist(pos, field(s).posts[index]) > 2.6 or not all(type(v) in (float,int) and -200 < v < 200 for v in data[1:5])):
         return
     direction = data[1:4]
-    yaw = field(s).yaw[index] if field(s) is PLAZA else 0
+    yaw = field(s).yaw[index] if field(s) is not ATRIUM else 0
     forward = direction[0]*math.sin(yaw) + direction[2]*math.cos(yaw)
     if abs(math.hypot(*direction)-1) > .001 or forward < .10 or abs(direction[1]) > .78 or data[4] <= 0:
         return
@@ -1906,7 +1912,7 @@ class Defense:
         return True
 
     def structural_site(self, pos, s=None):
-        if field(s) is PLAZA:
+        if field(s) is not ATRIUM:
             return True
         x, y, z = pos
         court = -122 <= x <= -90 and -226 <= z <= -197 and abs(y - 2.18) < 0.35
@@ -2066,7 +2072,7 @@ class Defense:
             attacks, effects = [], []
             if s["bolts"]:
                 resolve_bolts(s, targets, attacks, effects)
-            walkable = second.walkable if field(s) is PLAZA else self.walkable
+            walkable = field(s).geometry.walkable if field(s) is not ATRIUM else self.walkable
             crowd, blows = {}, []
             hunters = {pid: {} for pid in targets}
             for mob in room.zombies:
@@ -2119,7 +2125,7 @@ class Defense:
                     await hub.broadcast_fun(["df_leak", z["damage"]], room_id=room.id)
                     continue
                 (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], z["lane"], field(z))
-                if field(s) is PLAZA and not z["boss"]:
+                if field(s) is not ATRIUM and not z["boss"]:
                     spread_plaza(z)
                 if z["boss"] and field(s) is ATRIUM:
                     z["x"] += 2.2 * max(0, 1-(remaining(z)-SIEGE_STOP)/12)

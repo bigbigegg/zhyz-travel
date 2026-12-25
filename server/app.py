@@ -5146,8 +5146,8 @@ class CampusHub:
             if len(data) >= 5 and data[4] not in ("classic", "dusk"):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_theme"]))
                 return True
-            if len(data) == 6 and (data[5] not in ("zhyz", "zh2z") or
-                                   (data[5] == "zh2z" and data[4] != "classic")):
+            if len(data) == 6 and (data[5] not in ("zhyz", "zh2z", "sysu") or
+                                   (data[5] != "zhyz" and data[4] != "classic")):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_campus"]))
                 return True
             if len(data) > 6 or (len(data) >= 4 and type(data[3]) is not bool):
@@ -5354,11 +5354,20 @@ def game_assets():
     shared.update(re.findall(r'/(audio/[a-z0-9-]+\.m4a)', bell))
     shared.update(re.findall(r'/(audio/[a-z0-9-]+\.wav)', entry))
     zh2z = (SITE_DIR / "maps/zh2z.js").read_bytes()
+    sysu = (SITE_DIR / "maps/sysu.js").read_bytes()
     bundle = defense_bundle()
     extra = set(re.findall(r'/(audio/[a-z0-9-]+\.(?:wav|m4a))', bundle.decode("utf-8")))
-    extra.add("defense-portraits.webp")
+    # The Zhuhai campus radio is fetched only for SYSU rooms. Keep modelBytes
+    # separate because the progress meter tracks the model request on its own.
+    sysu_audio = {name for name in extra if name.startswith("audio/zhuhai-")}
+    extra.difference_update(sysu_audio)
+    extra.update({"defense-portraits.webp", "maps/lineup-2126.webp"})
+    sysu_model_bytes = 10967756
+    sysu_bytes = len(sysu) + sysu_model_bytes + sum((SITE_DIR / name).stat().st_size for name in sysu_audio)
     return {
-        "maps": {"zh2z": {"bytes": len(zh2z), "digest": hashlib.sha256(zh2z).hexdigest()[:16]}},
+        "maps": {"sysu": {"bytes": sysu_bytes, "modelBytes": sysu_model_bytes,
+                          "digest": hashlib.sha256(sysu).hexdigest()[:16]},
+                 "zh2z": {"bytes": len(zh2z), "digest": hashlib.sha256(zh2z).hexdigest()[:16]}},
         "base": sum((SITE_DIR / name).stat().st_size for name in shared),
         "models": {Path(name).stem.split("-")[0]: (SITE_DIR / name).stat().st_size for name in models},
         "extra": len(bundle) + sum((SITE_DIR / name).stat().st_size for name in extra),

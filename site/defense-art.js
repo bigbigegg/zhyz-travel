@@ -2297,7 +2297,7 @@ window.createDefenseArt = function (kit, config) {
       }
     }
   }),config.depot);
-  depot.rotation.y=config.campus==="zh2z"?0:1.32;
+  depot.rotation.y=config.campus!=="zhyz"?0:1.32;
   const crates=new Map();
   function syncCrates(rows){
     for(const [id,box] of crates)if(!rows.some(r=>r[0]===id)){

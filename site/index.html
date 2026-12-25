@@ -841,7 +841,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   <section id="dfPromo" hidden aria-labelledby="dfPromoTitle">
     <div class="promo-scene" aria-hidden="true"></div>
     <div class="promo-copy">
-      <div class="promo-kicker"><b>热门推荐</b>珠海　/　双校区行动</div>
+      <div class="promo-kicker"><b>热门推荐</b>珠海　/　三校区行动</div>
       <h2 id="dfPromoTitle">校园防线 <em>2126</em></h2>
       <div class="promo-features">1–6 人合作　/　三路布防　/　无尽波次</div>
       <p>沉寂百年的校钟再次响起，裂隙在校园上空打开。<br>守住能源水晶，掩护同学撤离。</p>
@@ -854,6 +854,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         <button type="button" id="promoGo">选择行动房间</button>
         <button type="button" id="promoSkip">查看其他模式</button>
       </div>
+      <div class="mapThanks" aria-label="校园地图贡献项目"></div>
       <div id="promoResult" role="status"></div>
       <input type="text" id="promoLink" readonly hidden aria-label="电脑端链接">
     </div>
@@ -868,7 +869,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     </header>
     <section class="mode-news" aria-label="本次更新">
       <b>本次更新</b>
-      <span>《校园防线 2126》新增珠海二中地图和 RPG 火箭筒。建房时选择校园，靠近基地弹药箱按 T 免费补齐弹药。</span>
+      <span>《校园防线 2126》新增珠海二中、中大珠海地图和 RPG 火箭筒。建房时选择校园，靠近基地弹药箱按 T 免费补齐弹药。</span>
     </section>
     <button class="mode-opt selected" type="button" data-room="0">
       <span class="mode-opt-head"><b>自由漫游</b><span class="mode-online" data-online="0"></span></span>
@@ -880,7 +881,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     </button>
     <button class="mode-opt" type="button" data-room="2">
       <span class="mode-opt-head"><b>校园防线 2126</b><em class="mode-new-tag mode-hot">火热 · 推荐</em><span class="mode-online" data-online="2"></span></span>
-      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防 · 一中、二中双地图，建房时选择。</span>
+      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防 · 珠海一中、珠海二中、中大珠海。</span>
     </button>
     <div id="packSizes" hidden>
       <div><b>完整资源包 <span data-size="total"></span></b><span>首次加载估算 · 缓存可减少流量</span></div>
@@ -889,29 +890,37 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     <button id="modeEnter" type="button">进入游戏</button>
   </div>
   <section id="defenseLobby" hidden aria-labelledby="lobbyTitle">
-    <header><button id="roomBack" type="button">‹ 返回</button><h2 id="lobbyTitle">校园防线 2126</h2><button id="roomRefresh" type="button">刷新</button></header>
-    <p data-pack-info hidden></p>
-    <form id="roomCreate">
-      <div class="campusChoice" role="radiogroup" aria-label="创建房间 · 选择地图">
-        <label><input type="radio" name="campus" value="zhyz" checked>
-          <svg viewBox="0 0 112 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 46V11H108V46H99V31a10 10 0 0 0-20 0V46H70V26a14 14 0 0 0-28 0V46H33V31a10 10 0 0 0-20 0V46ZM0 8V4H112V8Z"/></svg>
-          <strong>珠海一中</strong><small>三拱内院 · 守住隘口</small></label>
-        <label><input type="radio" name="campus" value="zh2z">
-          <svg viewBox="0 0 112 48" aria-hidden="true"><path fill="currentColor" d="M1 28Q48 15 111 3V9Q48 21 1 34ZM1 36Q48 23 111 11V16Q48 28 1 41ZM34 33H38V47H34ZM67 24H72V47H67ZM102 17H107V47H102Z"/></svg>
-          <strong>珠海二中</strong><small>中心广场 · 多面迎敌</small></label>
-        <button type="button" class="moreCampus" disabled>其他地图 · 正在接入中</button>
-      </div>
-      <label class="roomTheme">场景主题
-        <select id="roomTheme" autocomplete="off"><option value="classic">原版校园</option><option value="dusk">末日主题 · +3.2 MB</option></select>
-        <small>创建后固定</small>
-      </label>
-      <input id="roomName" type="text" maxlength="14" autocomplete="off" aria-label="房间名称" placeholder="房间名称（可选）">
-      <label class="access"><input id="roomPublic" type="checkbox" autocomplete="off" checked>允许他人加入</label>
-      <button type="submit">创建并进入</button>
-    </form>
-    <p id="roomMessage" role="status" aria-live="polite"></p>
-    <div id="roomList" aria-label="行动房间"></div>
-    <footer>默认公开 · 每房最多 6 人 · 双按 Esc 管理房间 · 空房保留 10 分钟</footer>
+    <header>
+      <button id="roomBack" type="button">‹　返回</button>
+      <h2 id="lobbyTitle">校园防线 <em>2126</em></h2>
+      <span>合作防守　/　1 – 6 人</span>
+    </header>
+    <div class="missionGrid">
+      <form id="roomCreate">
+        <div class="missionHead"><h3>选择战场</h3><button type="button" class="moreCampus" disabled>其他地图 · 正在接入中</button></div>
+        <div class="campusChoice" role="radiogroup" aria-label="创建房间 · 选择地图">
+          <label><input type="radio" name="campus" value="zhyz" checked>
+            <i>01　隘口阻击</i><strong>珠海一中</strong><span>三拱内院</span><small>守住台阶，集中火力封锁拱门</small></label>
+          <label><input type="radio" name="campus" value="zh2z">
+            <i>02　广场围攻</i><strong>珠海二中</strong><span>中心广场</span><small>利用架空层，提防东南侧绕袭</small></label>
+          <label><input type="radio" name="campus" value="sysu">
+            <i>03　山海夹击</i><strong>中大珠海</strong><span>教学楼草坪</span><small>依托教学楼，布防湖岸与大道</small></label>
+        </div>
+        <div class="mapFacts"><span id="missionRoutes"></span><p data-pack-info hidden></p></div>
+        <div class="roomSetup">
+          <input id="roomName" type="text" maxlength="14" autocomplete="off" aria-label="房间名称" placeholder="房间名称（可选）">
+          <label class="roomTheme"><select id="roomTheme" aria-label="场景主题" autocomplete="off"><option value="classic">原版校园</option><option value="dusk">末日主题 · +3.2 MB</option></select></label>
+          <label class="access"><input id="roomPublic" type="checkbox" autocomplete="off" checked>允许他人加入</label>
+          <button type="submit">创建并进入</button>
+        </div>
+      </form>
+      <aside class="missionRooms">
+        <div class="missionHead"><h3>加入房间</h3><button id="roomRefresh" type="button">刷新</button></div>
+        <p id="roomMessage" role="status" aria-live="polite"></p>
+        <div id="roomList" aria-label="行动房间"></div>
+      </aside>
+    </div>
+    <footer><div class="mapThanks" aria-label="校园地图贡献项目"></div><span>双按 Esc 管理房间　·　空房保留 10 分钟</span></footer>
   </section>
 </div>
 <style>
@@ -928,22 +937,16 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 #supportOpen:hover{background:#ffdfdf}
 #modeSelectModal .mode-news{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border-radius:10px;background:#f0ecfa;color:#50416a;font-size:12px;line-height:1.6}
 #roomCreate{flex-wrap:wrap}
-.campusChoice{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
-#modeSelectModal #dfPromoTitle em{font:900 .80em/1 system-ui;color:#82ffef;letter-spacing:-.055em}
-#modeSelectModal #dfPromoTitle{white-space:nowrap;font-size:clamp(32px,6.1vw,64px)}
-#modeSelectModal #roomCreate .moreCampus:disabled{grid-column:1/-1;background:#e9eeef;border:1px dashed #bdc9cd;color:#738588;font-size:13px;padding:7px;cursor:not-allowed;opacity:1}
-.campusChoice label{position:relative;isolation:isolate;display:grid;gap:6px;cursor:pointer;padding:12px;border-radius:12px;background:#e4eeee;border:2px solid transparent;overflow:hidden}
-.campusChoice input{position:absolute;right:8px;top:9px;accent-color:#00a78a}
-.campusChoice svg{position:absolute;z-index:-1;bottom:0;right:-8px;width:54%;opacity:.13}
-.campusChoice label:has(:checked){background:linear-gradient(115deg,#08494f,#087468);color:white;border-color:#1ca28b}
-.campusChoice label:focus-within{outline:2px solid #c99545}
-#defenseLobby .campusChoice small{font-size:12px;color:inherit}
-body[data-campus="zh2z"] #credit a:nth-child(2){display:none}
-body[data-campus="zh2z"] #tourBox.map-only #tourMap{aspect-ratio:7/5!important;width:clamp(218px,19vw,310px)!important;height:auto!important;border-radius:12px}
-body[data-campus="zh2z"] #tourBox.map-only.map-expanded #tourMap{width:min(89vw,113vh)!important}
-#defenseLobby .campusChoice{flex-basis:100%}
+.mapThanks{display:flex;flex-wrap:wrap;gap:5px 11px;align-items:center;font:600 12px/1.6 system-ui}
+.mapThanks a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+#dfPromo .mapThanks{margin-top:15px;color:#b7d7dc}
+#dfPromo .mapThanks a:hover{color:white}
+body:is([data-campus="zh2z"],[data-campus="sysu"]) #credit a:nth-child(2){display:none}
+body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only #tourMap{aspect-ratio:7/5!important;width:clamp(218px,19vw,310px)!important;height:auto!important;border-radius:12px}
+body:is([data-campus="zh2z"],[data-campus="sysu"]) #tourBox.map-only.map-expanded #tourMap{width:min(89vw,113vh)!important}
+
 #defenseLobby #roomList:not(:empty){min-height:72px}
-#modeSelectModal #defenseLobby{overflow:auto}
+
 #roomCreate .roomTheme{flex-basis:100%;display:flex;align-items:center;gap:9px;font:650 13px system-ui}
 #roomTheme{border:1px solid #bfd9d5;border-radius:8px;background:white;color:#07574d;font:600 13px system-ui;padding:7px}
 #roomCreate .roomTheme small{color:#537572}
@@ -1013,7 +1016,9 @@ body[data-campus="zh2z"] #tourBox.map-only.map-expanded #tourMap{width:min(89vw,
  #dfPromo button,#dfPromo #promoGo{padding:12px 4px;flex:1}
  #promoGo:after{display:none}
 }
-#defenseLobby{display:flex;flex-direction:column;gap:12px;width:min(94vw,510px);max-height:92dvh;border-radius:16px;padding:20px;color:#163b43;background:#f8fbfb;box-shadow:0 18px 60px #02182355}
+#modeSelectModal #dfPromoTitle em{font:900 .8em/1 system-ui;color:#82ffef;letter-spacing:-.055em}
+#modeSelectModal #dfPromoTitle{white-space:nowrap;font-size:min(10vw,8.8vh,64px)}
+#defenseLobby #roomList .roomRow.invite{border-color:var(--teal);background:#174550}
 #defenseLobby :is(header,form,.roomRow),#campusLive #roomActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #defenseLobby button{background:#e4f2f0;border:0;color:#00665d;font-size:14px;font-weight:700;padding:10px 13px;white-space:nowrap;border-radius:9px;cursor:pointer}
 #defenseLobby #roomCreate button,#defenseLobby .roomRow button{background:#00685e;color:#fff}
@@ -1025,7 +1030,7 @@ body[data-campus="zh2z"] #tourBox.map-only.map-expanded #tourMap{width:min(89vw,
 #defenseLobby .roomRow{background:#fff;padding:10px 12px;border:1px solid #cfe4e0;border-radius:12px;font-size:15px}
 #defenseLobby .roomRow small{display:block;margin-top:4px;color:#49636b;font-size:12px}
 #defenseLobby .roomRow b{overflow-wrap:anywhere}
-#defenseLobby .roomRow.invite{border-color:#00685e;background:#e7f7f1}
+
 #campusLive #roomActions{margin-top:9px;font-size:12px;order:5}
 #campusLive #roomActions button{padding:6px 9px;white-space:nowrap}
 #modeSelectModal .mode-opt .mode-hot{display:inline-flex;background:linear-gradient(110deg,#c42e1b,#e75820);color:white;align-items:center;padding:4px 7px;border-radius:6px}
@@ -1055,6 +1060,83 @@ body.mode-defense #campusLive #look .bottom{display:none}
  #modeSelectModal #modeEnter{grid-column:1/-1}
  #modeSelectModal .mode-new-tag{display:none}
 }
+
+#tourBox #dfMapSources{display:none}
+#tourBox.map-only.map-expanded #dfMapSources{display:block!important;position:static;text-align:center;background:#061626ef;padding:5px;color:#b9cdd9;font:11px/1.45 system-ui;pointer-events:auto}
+#dfMapSources a{color:#a5f5e8}
+#modeSelectModal:has(#defenseLobby:not([hidden])){background:radial-gradient(ellipse at 35% 0%,#203e51,#06101c 82%)}
+#modeSelectModal #defenseLobby{
+  --teal:#8af7e2;--rim:#88b4ca35;--sub:#a7c1d0;
+  width:min(96vw,1470px);max-height:94dvh;overflow:auto;box-sizing:border-box;display:block;
+  background:linear-gradient(135deg,#122d40,#0a1c2a 42%,#0b1928);padding:clamp(18px,2.3vw,38px);
+  border:1px solid var(--rim);border-radius:18px;color:#f4fbff;box-shadow:0 24px 90px #0007
+}
+#defenseLobby header,#defenseLobby footer,#defenseLobby .missionHead,#defenseLobby .roomSetup,#defenseLobby .mapFacts{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#defenseLobby header{padding-bottom:18px;border-bottom:1px solid var(--rim)}
+#defenseLobby header span,#defenseLobby footer,#defenseLobby .mapFacts p,#defenseLobby #roomMessage{color:var(--sub);font-size:13px}
+#defenseLobby header #lobbyTitle{margin:0;color:white;font:950 clamp(23px,2.2vw,36px)/1.1 system-ui;transform:skew(-6deg)}
+#lobbyTitle em{font-style:normal;color:var(--teal)}
+#defenseLobby .missionGrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,22vw,350px);gap:clamp(18px,2vw,32px);margin:21px 0}
+#modeSelectModal #roomCreate{display:flex;flex-direction:column;gap:15px;align-items:stretch;min-width:0;flex-wrap:nowrap}
+#defenseLobby .missionHead h3{font:800 20px/1.2 system-ui;letter-spacing:.06em;margin:0;display:flex;align-items:center;gap:10px}
+#defenseLobby .missionHead h3:before{content:"";width:5px;height:19px;background:var(--teal);transform:skew(-12deg)}
+#defenseLobby #roomBack,#defenseLobby #roomRefresh{color:#c4dae5;background:#b0daf110;border:1px solid var(--rim);padding:8px 16px}
+#defenseLobby #roomCreate .moreCampus{font:600 13px system-ui;opacity:1;background:#1d2e3a;color:#91a0a9;border:1px dashed #6d7e8a77;padding:7px 12px}
+.campusChoice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(9px,1vw,17px)}
+.campusChoice label{--pos:left;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;
+  min-height:clamp(236px,39vh,414px);position:relative;isolation:isolate;overflow:hidden;cursor:pointer;
+  border:2px solid #7797a66b;border-radius:12px;background:#132532;padding:clamp(11px,1.25vw,20px);transition:border-color .16s,box-shadow .16s}
+.campusChoice label:nth-child(2){--pos:center}
+.campusChoice label:nth-child(3){--pos:right}
+.campusChoice label:before,.campusChoice label:after{content:"";position:absolute;inset:0;z-index:-1}
+.campusChoice label:before{background:url("/maps/lineup-2126.webp") var(--pos) center/300% 100% no-repeat;filter:saturate(.68) brightness(.81);transition:filter .18s,transform .28s}
+.campusChoice label:after{background:linear-gradient(#020f255c,transparent 29%,#0313231a 40%,#041321ec 81%,#041421)}
+.campusChoice label:is(:hover,:has(:checked)):before{filter:none;transform:scale(1.03)}
+.campusChoice label:has(:checked){border-color:var(--teal);box-shadow:0 0 22px #57edcb2d}
+.campusChoice label:has(:focus-visible){outline:3px solid #ffce79;outline-offset:3px}
+.campusChoice i{position:absolute;top:14px;left:13px;padding:5px 8px;background:#061726b8;color:#fff;font:700 12px system-ui;border-radius:4px}
+.campusChoice input{appearance:none;position:absolute;right:12px;top:14px;width:23px;height:23px;border-radius:50%;border:2px solid #f1ffff94;margin:0;background:#11263877;cursor:pointer}
+.campusChoice input:checked{background:var(--teal);border-color:var(--teal)}
+.campusChoice input:checked:after{content:"";display:block;transform:rotate(43deg);margin:2px auto;width:6px;height:11px;border:solid #083135;border-width:0 3px 3px 0}
+.campusChoice strong{font:900 clamp(22px,2.1vw,36px)/1.2 system-ui;text-shadow:0 2px 12px #00152d}
+.campusChoice span{color:var(--teal);font-weight:700;margin:6px 0;font-size:clamp(14px,1.2vw,18px)}
+#defenseLobby .campusChoice small{color:#c9d9e2;font:500 clamp(12px,.95vw,15px)/1.5 system-ui}
+#defenseLobby .mapFacts{font-size:14px;color:#def7ff}
+#defenseLobby .roomSetup{gap:12px}
+#defenseLobby .roomSetup #roomName,#defenseLobby #roomTheme{background:#03152188;color:white;border:1px solid #95b9cd59;padding:12px;font-size:14px}
+#defenseLobby .roomSetup #roomName{flex:1;min-width:125px}
+#defenseLobby #roomName::placeholder{color:#aac0ce}
+#roomCreate .roomSetup .roomTheme{flex-basis:auto}
+#roomCreate .access{font-size:14px;gap:6px}
+#roomCreate .access input{accent-color:#4bdac4;width:18px;height:18px}
+#defenseLobby #roomCreate button[type=submit],#defenseLobby .roomRow button:enabled{color:#15252c;background:linear-gradient(110deg,#ffdd95,#ffae51);font-weight:850}
+#defenseLobby #roomCreate button[type=submit]{font-size:18px;padding:13px clamp(16px,2.4vw,42px)}
+#defenseLobby button:enabled:hover{filter:brightness(1.13)}
+#defenseLobby .missionRooms{min-height:0;border-left:1px solid var(--rim);padding-left:clamp(16px,1.7vw,30px);display:grid;grid-template-rows:auto auto 1fr;gap:14px}
+#defenseLobby #roomList{align-content:start;max-height:clamp(240px,45vh,495px)}
+#defenseLobby #roomList:empty{display:grid;place-content:center;min-height:140px;border:1px dashed var(--rim);border-radius:10px;background:repeating-linear-gradient(-45deg,transparent 0 13px,#82c6df04 13px 15px)}
+#defenseLobby #roomList:empty:after{content:"暂无房间，创建第一支小队";color:var(--sub);font-size:14px}
+#defenseLobby #roomList .roomRow{background:#183344;border:1px solid var(--rim);color:#fff;flex-wrap:wrap;gap:8px}
+#defenseLobby #roomList .roomRow small{color:var(--sub);line-height:1.6}
+#defenseLobby #roomMessage.error{color:#ffb183}
+#defenseLobby footer{padding-top:16px;border-top:1px solid var(--rim)}
+#defenseLobby .mapThanks{font-size:13px;gap:13px}
+#defenseLobby .mapThanks a{color:#b5e6ef}
+@media(max-width:1080px){
+ #defenseLobby .missionGrid{grid-template-columns:1fr}
+ #defenseLobby .missionRooms{border:none;padding:0;grid-template-columns:auto 1fr;align-items:center}
+ #defenseLobby #roomList{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+ #defenseLobby #roomList:empty{min-height:52px}
+}
+@media(max-height:670px) and (max-width:1100px){
+ #modeSelectModal #defenseLobby{padding-block:12px}
+ #defenseLobby footer{padding-top:8px}
+ #modeSelectModal #roomCreate,#defenseLobby .missionRooms{gap:10px}
+}
+@media(max-height:670px){#defenseLobby .missionGrid{margin:12px 0}.campusChoice label{min-height:198px}#defenseLobby header{padding-bottom:12px}}
+@media(prefers-reduced-motion:reduce){.campusChoice label,.campusChoice label:before{transition:none}}
+@media(max-width:620px){.campusChoice{grid-template-columns:1fr}.campusChoice label{min-height:170px}}
 </style>
 <dialog id="supportDialog" aria-labelledby="supportTitle" aria-describedby="supportText">
   <div class="support-layout">

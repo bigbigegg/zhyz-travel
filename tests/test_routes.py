@@ -28,8 +28,16 @@ class RouteTests(unittest.TestCase):
         self.assertNotIn(second, bundle)
         self.assertEqual(assets["digest"], hashlib.sha256(bundle).hexdigest()[:16])
         audio = site / "audio"
-        extra = [site / "defense-portraits.webp", *audio.glob("turrets-*.wav"),
-                 *audio.glob("defense-*.wav"), audio / "dispatch-74cd2bb43a350f51.m4a", audio / "riftwind-51a2ea01ec582911.m4a"]
+        sysu = (site / "maps/sysu.js").read_bytes()
+        radio = audio / "zhuhai-0188a8ae73077bd6.m4a"
+        self.assertNotIn(sysu, bundle)
+        self.assertEqual(assets["maps"]["sysu"], {
+            "bytes": len(sysu) + 10967756 + radio.stat().st_size,
+            "modelBytes": 10967756, "digest": hashlib.sha256(sysu).hexdigest()[:16],
+        })
+        extra = [site / "defense-portraits.webp", site / "maps/lineup-2126.webp",
+                 *audio.glob("turrets-*.wav"), *audio.glob("defense-*.wav"),
+                 audio / "dispatch-74cd2bb43a350f51.m4a", audio / "riftwind-51a2ea01ec582911.m4a"]
         self.assertEqual(assets["extra"], len(bundle) + sum(p.stat().st_size for p in extra))
         shared = [site / "index.html", site / "front-2126.webp", site / "mob-marker.svg",
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
@@ -47,6 +55,18 @@ class RouteTests(unittest.TestCase):
         plans = {"".join(map(str, active_routes(wave))) for wave in range(1, 102)}
         digits = {f"count{n}" for n in range(1, 11)}
         self.assertEqual(set(cues), plans | {"p"+key for key in plans} | digits | {"brief", "plaza"})
+        university = json.loads(re.search(r"const universityCues\s*=\s*(\{.*?\});", script, re.S)[1])
+        filename = re.search(r"/audio/(zhuhai-([0-9a-f]{16})\.m4a)", script)
+        audio = (site / "audio" / filename[1]).read_bytes()
+        self.assertEqual(hashlib.sha256(audio).hexdigest()[:16], filename[2])
+        self.assertEqual(set(university), {"u" + key for key in plans} | {"university"})
+        end = 0
+        for key, (offset, duration) in sorted(university.items(), key=lambda item: item[1][0]):
+            self.assertGreaterEqual(offset, end, key)
+            self.assertGreater(duration, 0, key)
+            if key != "university":
+                self.assertLess(duration, 4.55, key)
+            end = offset + duration
         end = 0
         for key, (offset, duration) in sorted(cues.items(), key=lambda item: item[1][0]):
             self.assertGreaterEqual(offset, end, key)

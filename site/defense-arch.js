@@ -289,7 +289,7 @@ window.createArchDefense=function(kit,config,{base,model,add,contact,bloom,muzzl
   function camera(i,camera){
     const g=stations[i];
     const yaw=Math.atan2(-Math.sin(camera.rotation.y),-Math.cos(camera.rotation.y));
-    const center=config.campus==="zh2z"?config.postYaw[i]:0;
+    const center=config.campus!=="zhyz"?config.postYaw[i]:0;
     const delta=Math.atan2(Math.sin(yaw-center),Math.cos(yaw-center));
     const heading=center+Math.max(-1.28,Math.min(1.28,delta)),pitch=Math.max(-.78,Math.min(.44,camera.rotation.x));
     camera.rotation.set(pitch,heading-Math.PI,0,"YXZ");
