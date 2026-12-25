@@ -194,6 +194,10 @@ window.createDefenseArt = function (kit, config) {
     const geometry=models.get(key),surface=detailed?finish:material;
     const cached=reusable.get(geometry)?.pop();
     if(!cached)return new Mesh(geometry,surface);
+    // A thrown grenade can be reused in the armory or in the player's hand.
+    // Never include its last world position in the preview bounds.
+    cached.position.set(0,0,0);
+    cached.visible=true;
     cached.material=surface;
     return cached;
   }
@@ -202,12 +206,12 @@ window.createDefenseArt = function (kit, config) {
   const red=0xff3823, phosphate=0x293742, alloy=0x9da9b3, webbing=0x525846, grip=0x242526;
   const ivory=0xc5beb0, burnished=0x80543c, bore=0x070a0e;
   const accents=[0x48d6ff,0x947aff,0xff772f];
-  const muzzles=[.991,.782,.732,0,0,.71,1.025,.206,.735,.286,.91,.612];
+  const muzzles=[.991,.782,.732,0,0,.71,1.025,.206,.735,.286,.91,.612,.922,.509];
   const gunScale=.70;
-  const rifleLight=[0xffcc76,0x9bd6ff,0xffbb79,0xffa64a,0xffce87,0xffba64,0xffc98c];
+  const rifleLight=[0xffcc76,0x9bd6ff,0xffbb79,0xffa64a,0xffce87,0xffba64,0xffc98c,0xffac58,0xffe9a9];
   const riflePaint=[0x485660,0x526455];
-  const recoil=[.035,.114,.09,0,0,.038,.105,.058,.057,.119,.047,.032];
-  const foreGrip=[.268,.32,.385,0,0,.29,.316,.018,.302,.018,.354,.345];
+  const recoil=[.035,.114,.09,0,0,.038,.105,.058,.057,.119,.047,.032,.044,.029];
+  const foreGrip=[.268,.32,.385,0,0,.29,.316,.018,.302,.018,.354,.345,.313,.212];
   const servicePitch=[.69,.49,.89],serviceRoll=[.74,-.69,.95];
   // Upgrade hardware is baked into the receiver, never a separate draw call.
   const grade=[0,0,0x55ffe0,0xffbb42];
@@ -216,7 +220,7 @@ window.createDefenseArt = function (kit, config) {
     if(level===1)return;
     const c=grade[level],trim=level===3?brass:alloy;
     const y=k===1?.14:k===2?.126:k>=5?.123:.111;
-    const width=[.18,.167,.225,0,0,.091,.12,.086,.091,.09,.11,.076][k];
+    const width=[.18,.167,.225,0,0,.091,.12,.086,.091,.09,.11,.076,.089,.077][k];
     const end=muzzles[k]-.055;
     // A stepped thermal sleeve, vented brake with side plates.
     for(const s of [-1,1]){
@@ -319,13 +323,113 @@ window.createDefenseArt = function (kit, config) {
       if(heavy)hull(0,plate(alloy,l),[[.096,.043,.087,.172],[end-.025,.044,.081,.161],[end,.041,.097,.153]]);
     });
   }
+  // Bullpup silhouette: cheek piece over the rear magazine well, open carry
+  // handle, hooded sights, and a short ribbed polymer fore-end.
+  function bullpup(l){
+    return model("gun-qbz-"+l,(part,box,oval,face,ring,hull)=>{
+      const polymer=plate(0x313b3c,l),upper=plate(0x414c50,l);
+      const trim=grade[l]||0x9bb1a1;
+      const tube=(z,w,d,c)=>part(0,.123,z,w,d,w,c,14,1,true);
+      hull(0,polymer,[[-.376,.043,-.013,.156],[-.325,.054,-.005,.168],[-.241,.057,.014,.159],
+        [-.116,.055,.028,.164],[-.049,.048,.045,.151],[.152,.048,.046,.16],[.297,.044,.061,.143]]);
+      box(0,.069,-.379,.096,.182,.023,grip);
+      for(let i=0;i<8;i++)box(0,.005+.018*i,-.393,.078,.005,.007,black);
+      hull(0,upper,[[-.347,.041,.125,.166],[-.278,.051,.12,.185],[-.073,.048,.126,.189],[.081,.044,.129,.16]]);
+      box(0,.036,-.174,.116,.044,.131,black);
+      // Deep trigger guard and integral forward grip.
+      hull(0,grip,[[-.076,.023,-.12,-.098],[-.039,.035,-.125,.043],[.013,.033,-.016,.071],[.042,.019,.004,.062]]);
+      hull(0,polymer,[[.089,.017,-.053,-.023],[.119,.033,-.076,.044],[.144,.037,-.041,.071],[.185,.036,.024,.072]]);
+      box(0,-.011,.065,.026,.014,.117,gunmetal);
+      box(0,.022,.049,.014,.048,.017,black);
+      hull(0,upper,[[.142,.041,.028,.148],[.199,.059,.024,.169],[.314,.053,.052,.161],[.343,.044,.068,.144]]);
+      for(const side of [-1,1]){
+        for(let j=0;j<6;j++){
+          box(side*.054,.123,.193+j*.022,.013,.027,.012,bore);
+          box(side*.055,.064,.193+j*.022,.011,.047,.009,black);
+          box(side*.035,-.091+j*.018,-.04+j*.004,.005,.006,.041,phosphate);
+        }
+        box(side*.055,.08,-.151,.007,.013,.114,black);
+        for(const z of [-.298,-.066,.078])box(side*.054,.095,z,.011,.014,.014,steel);
+        box(side*.051,.087,-.029,.015,.017,.031,black);
+        box(side*.061,.089,-.031,.005,.008,.014,trim);
+      }
+      box(-.054,.127,-.201,.009,.037,.123,bore);
+      hull(0,black,[[-.129,.034,.145,.192],[-.1,.032,.158,.233],[-.065,.03,.19,.24],[-.037,.029,.219,.243]]);
+      hull(0,black,[[.119,.027,.216,.241],[.156,.031,.185,.237],[.191,.039,.136,.209],[.215,.041,.139,.159]]);
+      box(0,.23,.029,.069,.027,.243,polymer);
+      box(0,.247,.024,.043,.009,.223,gunmetal);
+      box(0,.252,-.073,.074,.023,.049,black);
+      for(const s of [-1,1]){
+        box(.029*s,.272,-.078,.019,.042,.032,black);
+        box(.029*s,.274,-.096,.009,.009,.005,trim);
+      }
+      box(0,.194,.353,.04,.132,.037,black);
+      box(0,.267,.353,.009,.027,.013,steel);
+      for(const s of [-1,1])box(s*.035,.275,.353,.011,.065,.022,phosphate);
+      box(0,.309,.353,.065,.009,.022,phosphate);
+      tube(.398,.046,.189,steel);
+      tube(.35,.079,.047,phosphate);
+      tube(.463,.06,.089,black);
+      for(let i=0;i<4;i++)tube(.434+i*.018,.065,.008,gunmetal);
+      tube(.509,.043,.007,bore);
+      if(l>1)for(let j=0;j<3;j++)tube(.366+j*.016,.073,.007,j===1?trim:gunmetal);
+    });
+  }
+  // Curved box magazines are lofted down the arc, including the embossed
+  // longitudinal ribs. The whole mesh moves as one during changes.
+  function curvedMag(k,face){
+    const rpk=k===12,rear=k===13;
+    const start=rear?-.171:.134,drop=rpk?.296:rear?.217:.232;
+    const bend=rpk?.13:rear?.04:.086,half=rear?.043:.048;
+    const flat=rear?0x22292a:0x323c46;
+    const row=(t,x,u)=>[x,.041-drop*t+u*t*bend/drop,start+bend*t*t+u];
+    function strip(x1,u1,x2,u2,c){
+      for(let i=0;i<10;i++){
+        const a=row(i/10,x1,u1),b=row(i/10,x2,u2),d=row((i+1)/10,x1,u1),e=row((i+1)/10,x2,u2);
+        face(a,b,d,c);face(b,e,d,c);
+      }
+    }
+    for(const s of [-1,1]){
+      strip(.032*s,-half,.032*s,half,flat);
+      strip(-.032,half*s,.032,half*s,black);
+      for(let i=-1;i<=1;i++){
+        const z=i*.024;
+        strip(.032*s,z-.007,.036*s,z-.004,steel);
+        strip(.036*s,z-.004,.036*s,z+.004,phosphate);
+        strip(.036*s,z+.004,.032*s,z+.007,black);
+      }
+    }
+    for(const t of [0,1]){
+      const a=row(t,-.032,-half),b=row(t,.032,-half),d=row(t,-.032,half),e=row(t,.032,half);
+      face(a,b,d,black);face(b,e,d,black);
+    }
+  }
   function classic(k,l,first){
-    const ak=k===8,mg=k===10,stock=mg?-.369:-.327,end=muzzles[k];
+    const rpk=k===12,ak=k===8||rpk,mg=k===10,stock=mg?-.369:rpk?-.36:-.327,end=muzzles[k];
     return model("gun-classic"+k+"-"+l+(first?"-eye":""),(part,box,oval,face,ring,hull)=>{
       const tube=(x,y,z,r,d,c,n=12)=>part(x,y,z,r,d,r,c,n,1,true);
-      const paint=plate(mg?0x455043:wood,l),c=grade[l]||brass;
+      const paint=plate(mg?0x455043:rpk?0x864523:wood,l),c=grade[l]||brass;
       hull(0,paint,[[stock,.044,-.018,.134],[stock+.038,.05,-.009,.147],[-.193,.034,.047,.139],[-.089,.034,.061,.126]]);
       box(0,.063,stock,.093,.168,.022,black);
+      if(rpk){
+        // Club-foot stock, stamped reinforcing bulge and folded bipod.
+        hull(0,paint,[[-.356,.039,-.029,.077],[-.311,.048,-.04,.084],[-.265,.046,-.052,.093],[-.226,.034,.019,.08],[-.19,.031,.05,.094]]);
+        tube(0,.123,.626,.052,.326,phosphate);
+        tube(0,.123,.785,.083,.038,black);
+        tube(0,.123,.871,.068,.018,steel);
+        for(const s of [-1,1]){
+          const x=.046*s;
+          tube(x,.067,.621,.021,.352,black);
+          tube(x,.067,.69,.026,.105,gunmetal);
+          box(x,.06,.451,.052,.062,.016,steel);
+          box(x,.094,.784,.029,.077,.041,phosphate);
+          box(x*1.34,.103,.784,.009,.017,.018,alloy);
+          box(s*.049,.106,.133,.018,.057,.082,gunmetal);
+          box(s*.06,.108,.134,.005,.027,.053,phosphate);
+          for(const z of [.118,.152])box(s*.056,.081,z,.012,.012,.012,steel);
+          box(s*.029,.203,.817,.013,.054,.025,black);
+        }
+      }
       if(!mg)for(const s of [-1,1])for(let i=0;i<4;i++)
         hull(.043*s,i%2?wood:walnut,[[stock+.02,.002,.039+.022*i,.042+.022*i],[-.249,.002,.051+.018*i,.055+.018*i],[-.194,.001,.068+.014*i,.07+.014*i]]);
       hull(0,mg?grip:walnut,[[-.074,.025,-.1,-.074],[-.032,.034,-.106,.046],[.022,.033,-.025,.069],[.042,.022,.02,.061]]);
@@ -423,6 +527,10 @@ window.createDefenseArt = function (kit, config) {
           part(x,y,-.015,.034,.009,.034,phosphate,10,1,true);
           part(x,y,-.021,.019,.005,.019,alloy,10,1,true);
         }
+      }else if(k===13){
+        box(-.057,.128,-.198,.009,.026,.071,steel);
+        box(0,.193,.066,.022,.053,.018,gunmetal);
+        box(0,.214,.066,.052,.014,.028,black);
       }else{
         box(-.058,.122,.058,.019,.034,.113,steel);
         box(-.079,.126,.011,.044,.025,.027,black);
@@ -495,13 +603,8 @@ window.createDefenseArt = function (kit, config) {
       if(pistol(k)){
         hull(0,gunmetal,[[-.082,.022,-.143,-.109],[-.029,.031,-.158,.048],[.016,.028,-.024,.063]]);
         box(0,-.148,-.049,.086,.021,.085,black);
-      }else if(k===8){
-        for(let j=0;j<9;j++){
-          const z=.13+.0012*j*j,y=.015-.026*j;
-          box(0,y,z,.069,.042,.098,phosphate,.002);
-          for(const x of [-.034,.034])for(let a=-1;a<2;a++)box(x,y,z+a*.026,.006,.029,.012,black);
-        }
-        box(0,-.207,.214,.082,.019,.103,black);
+      }else if(k===8||k===12||k===13){
+        curvedMag(k,face);
       }else if(k===11){
         for(const [z,r,d,c] of [[.159,.242,.094,black],[.109,.251,.014,steel],[.205,.251,.014,steel],[.098,.219,.012,phosphate],[.09,.08,.018,gunmetal],[.08,.043,.012,brass]]){
           part(0,-.046,z,r,d,r,c,24,1,true);
@@ -544,6 +647,7 @@ window.createDefenseArt = function (kit, config) {
   }
   function gun(k,level,first=false){
     if(k===0)return minigun(level);
+    if(k===13)return bullpup(level);
     if(pistol(k))return sidearm(k,level);
     if(k>=8)return classic(k,level,first);
     if(k>=5)return rifle(k,level,first);
@@ -1260,7 +1364,8 @@ window.createDefenseArt = function (kit, config) {
   function update(towers) {
     // Tower IDs survive removals and are never indices into the current snapshot.
     const live=new Set();
-    for(const [i,k,level,pos] of towers){
+    for(const [i,kind,level,pos] of towers){
+      const k=config.towerForms[kind]?.[level-1]??kind;
       live.add(i);
       const old=pads.get(i),key=k+":"+level+":"+pos.join(",");
       if(old?.key===key)continue;
@@ -1342,7 +1447,8 @@ window.createDefenseArt = function (kit, config) {
       ghost.userData.level=level;
       ghost.userData.base?.removeFromParent();
       ghost.userData.head?.removeFromParent();
-      const lower=ghost.userData.base=foundation(kind,level),upper=ghost.userData.head=head(kind,level);
+      const form=config.towerForms[kind]?.[level-1]??kind;
+      const lower=ghost.userData.base=foundation(form,level),upper=ghost.userData.head=head(form,level);
       lower.material=upper.material=ghostMat;upper.position.y=elevation(kind);
       upper.rotation.x=inclination(kind);
       if(kind===SPIKES)upper.scale.y=.29;
@@ -1382,9 +1488,9 @@ window.createDefenseArt = function (kit, config) {
   // A switch and the reload of an empty weapon can arrive in the same network tick,
   // before the renderer has attached the replacement mesh.
   const pendingReload=new WeakMap();
-  function reload(root,k,durationMs,remaining){
+  function reload(root,k,durationMs,remaining,needed){
     if(!root||k===3||k===4)return;
-    pendingReload.set(root,{k,remaining,start:performance.now(),duration:Math.max(0,durationMs)});
+    pendingReload.set(root,{k,remaining,needed,start:performance.now(),duration:Math.max(0,durationMs)});
     poseMoving=true;
   }
   function pose(root,k,visible,level=1,motor) {
@@ -1436,7 +1542,7 @@ window.createDefenseArt = function (kit, config) {
         state.extracted=false;
         state.reloadStart=pending.start;
         state.reloadTime=pending.duration;
-        state.shells=Math.max(1,Math.round(pending.duration/((config.reload?.[1]??.46)*1000)));
+        state.shells=pending.needed??1;
       }
     }
     state.gear.visible=true;
@@ -1505,7 +1611,7 @@ window.createDefenseArt = function (kit, config) {
       action.position.copy(feed.position);action.rotation.copy(feed.rotation);
       action.position.z-=.126;
       const spent=6-(state.remaining??6);
-      const step=slide(.35,.46)*spent;
+      const step=slide(.35,.46)*Math.min(spent,state.shells??0);
       const rounds=t<.29?6:6-spent+Math.floor(step);
       if(rounds!==state.rounds){
         state.rounds=rounds;
@@ -1533,7 +1639,7 @@ window.createDefenseArt = function (kit, config) {
       palm.lerp(reach,service);
     }else{
       const remove=travel(.12,.335,.407,.66);
-      const rock=k===8||k===11;
+      const rock=k===8||k===11||k===12;
       feed.position.set(.058*remove,-(pistol(k)?.298:.385)*remove,rock?.126*remove:-.055*remove);
       feed.rotation.set(rock?-.46*remove:0,0,-.21*remove);
       const bolt=k===6?cycle(205,389,518,717):cycle(0,23,37,82);
@@ -1542,8 +1648,8 @@ window.createDefenseArt = function (kit, config) {
       action.position.z=-(k===6?.137:.061)*Math.max(bolt,lock,rack);
       if(k===6)action.rotation.z=-.37*cycle(141,242,595,778);
       if(pistol(k))palm.set(.047,-.023,.017);
-      reach.set(.035,-.062,pistol(k)?-.044:.137).add(feed.position);
-      if(!state.remaining)reach.lerp(targetPoint.set(-.067,.122,.026+action.position.z),travel(.64,.735,.83,.93));
+      reach.set(.035,-.062,k===13?-.164:pistol(k)?-.044:.137).add(feed.position);
+      if(!state.remaining)reach.lerp(targetPoint.set(k===13?.012:-.067,k===13?.204:.122,.026+action.position.z),travel(.64,.735,.83,.93));
       palm.lerp(reach,service);
     }
     (state.palm??=new Vector3()).copy(palm);
@@ -1858,9 +1964,9 @@ window.createDefenseArt = function (kit, config) {
         for(const x of [-.013,.013])box(x,.009,0,.005,.02,.024,black);
         return;
       }
-      const length=[.083,.096,.066,0,0,.067,.101,.032,.063,.048,.083,.038][k];
-      const r=[.021,.032,.066,0,0,.017,.024,.017,.021,.023,.021,.02][k];
-      const neck=[0,5,6,8,10].includes(k),lip=neck?r*.62:r;
+      const length=[.083,.096,.066,0,0,.067,.101,.032,.063,.048,.083,.038,.063,.069][k];
+      const r=[.021,.032,.066,0,0,.017,.024,.017,.021,.023,.021,.02,.021,.018][k];
+      const neck=[0,5,6,8,10,12,13].includes(k),lip=neck?r*.62:r;
       const tube=(z,d,w,col,top=1)=>part(0,0,z,w,d,w,col,8,top,true);
       tube(-.5*length,.005,r*1.14,brass);
       tube(-.415*length,.14*length,r,0xe6bc71);
@@ -1875,7 +1981,7 @@ window.createDefenseArt = function (kit, config) {
     const {k,mesh}=state;
     if(!local&&(lean||mesh.getWorldPosition(tangent).distanceTo(kit.camera.position)>14))return;
     const link=index<0,mg=k===0,first=local&&window.__campusWorld.firstPerson;
-    const v=tangent.set(mg?-.136:-.063,mg?.114:.125,mg?.107:.064);
+    const v=tangent.set(mg?-.136:-.063,mg?.114:.125,mg?.107:k===13?-.198:.064);
     if(k===2){
       const a=index*Math.PI/3-state.feed.rotation.z;
       v.set(.22+.101*Math.sin(a),.025+.101*Math.cos(a),.066);
@@ -1906,7 +2012,7 @@ window.createDefenseArt = function (kit, config) {
   function muzzleFlash(k,level){
     return model("muzzle-"+k+"-"+level,(_part,_box,_oval,face)=>{
       const hot=0xff9a29,tip=0x610b00;
-      const scale=[1.04,1.36,1.16,0,0,.98,1.23,.68,1.06,1.04,1.15,.86][k]*(1+.07*(level-1));
+      const scale=[1.04,1.36,1.16,0,0,.98,1.23,.68,1.06,1.04,1.15,.86,1.09,.93][k]*(1+.07*(level-1));
       const length=(k===9?.39:k===1?.23:.33)*scale;
       const point=(a,r,z)=>[Math.cos(a)*r*scale,Math.sin(a)*r*scale,z*length];
       const core=[0,0,0],accent=grade[level]||hot;
@@ -2234,7 +2340,8 @@ window.createDefenseArt = function (kit, config) {
         if(k===0)item.add(barrels(l));
         if(k===10)item.add(cover());
       }
-      if(k===3)item.rotation.z=-1.49;
+      if(k===4)item.rotation.set(.18,-.48,-.26,"ZXY");
+      else if(k===3)item.rotation.z=-1.49;
       else item.rotation.set(.22,1.31,.073,"ZXY");
       studio.add(item);item.updateMatrixWorld(true);
       let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;

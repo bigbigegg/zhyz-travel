@@ -31,12 +31,18 @@ def lengths(road):
 DISTANCES = tuple(map(lengths, ROADS))
 ENDS = tuple(d[-1] for d in DISTANCES)
 # Magazine capacity and reload time. The shotgun inserts one shell per interval.
-CAPACITY = (200, 8, 6, 0, 0, 30, 5, 12, 30, 7, 100, 50)
-RELOAD = (3.4, 0.46, 3.05, 0, 0, 1.86, 2.65, 1.46, 2.22, 1.75, 3.85, 2.48)
+CAPACITY = (200, 8, 6, 0, 0, 30, 5, 12, 30, 7, 100, 50, 40, 30)
+RELOAD = (3.4, 0.46, 3.05, 0, 0, 1.86, 2.65, 1.46, 2.22, 1.75, 3.85, 2.48, 2.62, 2.04)
 SPIN_UP, SPIN_DOWN = 0.48, 0.72
 FIRE_GRACE = 0.025
-PRICES = (0, 0, 0, 0, 0, 95, 150, 0, 110, 85, 185, 125)
-UPGRADE_COSTS = (100, 200)
+PRICES = (390, 145, 310, 0, 0, 0, 265, 0, 180, 95, 285, 155, 230, 195)
+UPGRADE_COSTS = (160, 320)
+# Reserves exclude the loaded magazine. Slot 4 holds individual grenades.
+RESERVE = (600, 56, 18, 0, 2, 240, 35, 72, 210, 49, 400, 300, 240, 240)
+PACK_COST = (45, 12, 42, 0, 30, 8, 16, 3, 10, 6, 32, 12, 14, 9)
+SHOP_RADIUS = 12 * UNIT
+START_FUNDS = 40
+JOIN_ALLOWANCE = 600
 WEAPON_POWER = (1, 1.35, 1.8)
 ARMOR_POWER = (1, 1.15, 1.3)
 EFFECT_RANGE = (1, 1.1, 1.2)
@@ -44,10 +50,13 @@ TOWER_POWER = (1, 1.58, 2.16)
 TOWER_RANGE = (1, 1.08, 1.16)
 GATLING, SWORD, GRENADE = 0, 3, 4
 BLAST_RADIUS = {2: 8, GRENADE: 10}
-# Stable network IDs; the throwable is separate from the three cycling slots.
-WEAPON_SLOTS = ((5, 8, 6, 1, 11, 10, GATLING, 2), (7, 9), (SWORD,))
-STARTING_LOADOUT = (GATLING, 7, SWORD, GRENADE)
-STARTING_OWNED = tuple(k for k, cost in enumerate(PRICES) if not cost and CAPACITY[k])
+# Stable network IDs; the throwable is separate from the five cycling slots.
+WEAPON_GROUPS = ((5, 8, 13), (10, 12, GATLING), (11,), (6,), (1,), (2,))
+PRIMARY = tuple(k for group in WEAPON_GROUPS for k in group)
+SIDEARMS = (7, 9)
+WEAPON_SLOTS = (PRIMARY, PRIMARY, PRIMARY, SIDEARMS, (SWORD,))
+STARTING_LOADOUT = (5, None, None, 7, SWORD, GRENADE)
+STARTING_OWNED = (5, 7)
 # cooldown, reach, damage
 GUNS = (
     (0.05, 68, 14),
@@ -62,6 +71,8 @@ GUNS = (
     (0.335, 52, 82),  # Desert Eagle
     (0.095, 72, 29),  # M60
     (0.076, 42, 22),  # Thompson
+    (0.105, 82, 32),  # RPK
+    (0.094, 70, 25),  # QBZ-95
 )
 # cost, reach, cooldown, damage
 TOWERS = (
@@ -73,14 +84,22 @@ TOWERS = (
     (95, 13, 0.36, 14),
     (115, 23, 0.95, 32),
     (145, 50, 2.9, 85),
-    (120, 26, 0.19, 10),
-    (140, 34, 0.32, 13),
+    None,  # 8 and 9 remain the rotary and laser model / sound IDs.
+    None,
     (85, 19, 2.1, 7),
     (105, 22, 2.4, 11),
-    (145, 37, 1.65, 64),
+    None,  # 12 is the first stage of the anti-armour gun.
     (160, 39, 2.25, 54),
     (45, 4, 1.18, 70),
 )
+# The construction ID stays stable for placement, upgrades, repair and refunds.
+# Stage IDs select meshes, muzzle effects and sound without adding shop entries.
+TOWER_GROUPS = ((0, 6, 13), (1, 10, 14), (2, 5, 11), (3, 4, 7))
+BUILDABLE = frozenset(k for group in TOWER_GROUPS for k in group)
+TOWER_FORMS = {0: (0, 8, 9), 4: (12, 4, 4)}
+CANNON_DELAY = (TOWERS[0][2], .32, .30)
+CANNON_RAMP = (0, .05, .1)
+ANTI_ARMOR = 1.75
 # Fixed collision envelopes in model metres, independent of the rotating barrel.
 TOWER_HEIGHTS = (1.9, 2.5, 2, 2.1, 1.9, 2, 2.8, 2.7, 1.9, 2.1, 2.8, 2.4, 2, 2.1, .34)
 MAX_TOWERS = 36
@@ -224,12 +243,16 @@ CONFIG = {
     "roads": ROADS,
     "unit": UNIT,
     "capacity": CAPACITY,
-    "weaponSlots": WEAPON_SLOTS,
+    "weaponGroups": WEAPON_GROUPS,
+    "sidearms": SIDEARMS,
     "loadout": STARTING_LOADOUT,
     "owned": STARTING_OWNED,
     "spinUp": SPIN_UP,
     "spinDown": SPIN_DOWN,
     "prices": PRICES,
+    "shopRadius": SHOP_RADIUS,
+    "reserve": RESERVE,
+    "packCost": PACK_COST,
     "upgradeCosts": UPGRADE_COSTS,
     "weaponPower": WEAPON_POWER,
     "armorPower": ARMOR_POWER,
@@ -242,6 +265,11 @@ CONFIG = {
     "reload": RELOAD,
     "guns": GUNS,
     "towers": TOWERS,
+    "towerGroups": TOWER_GROUPS,
+    "towerForms": TOWER_FORMS,
+    "cannonDelay": CANNON_DELAY,
+    "cannonRamp": CANNON_RAMP,
+    "antiArmor": ANTI_ARMOR,
     "bossInterval": BOSS_INTERVAL,
 }
 
@@ -302,7 +330,8 @@ def fresh(room):
         "phase": "ready",
         "wave": 0,
         "hp": 100,
-        "cash": 150,
+        "cash": 150, "income": START_FUNDS, "lockers": {},
+        "bonus": (0, 0),
         "unlimited": getattr(room, "unlimited", False),
         "kills": 0, "frags": {},
         "left": 0,
@@ -331,7 +360,7 @@ def status(room, include_towers=True):
         "phase": s["phase"],
         "wave": s["wave"],
         "hp": s["hp"],
-        "cash": s["cash"],
+        "cash": s["cash"], "income": s["income"], "bonus": s["bonus"],
         "kills": s["kills"],
         "remaining": len(alive) + s["left"],
         "walls": s["walls"][:],
@@ -702,6 +731,19 @@ def resolve_bolts(s, targets, attacks, effects):
     s["bolts"] = pending
 
 
+def bounty(wave, kind):
+    """Personal credits per defender, team construction credits once per kill."""
+    if wave == 1:
+        return 1, 1
+    if kind == "brood":
+        return 100, 80
+    if kind in ARMORED:
+        return 9, 6
+    if kind in ("oracle", "herald", "lancer", "spitter"):
+        return 6, 4
+    return 4, 3
+
+
 def damage_mob(s, z, damage, owner=None):
     if z.get("dead"):
         return 0
@@ -714,7 +756,9 @@ def damage_mob(s, z, damage, owner=None):
         s["kills"] += 1
         if owner is not None:
             s["frags"][owner] = s["frags"].get(owner, 0) + 1
-        s["cash"] += 8 if z["type"] in ARMORED else 4
+        pay, team = bounty(s["wave"], z["type"])
+        s["income"] += pay
+        s["cash"] += team
     return actual
 
 
@@ -768,8 +812,75 @@ def ray_hit(z, origin, direction, limit, scatter):
     return entry if entry <= limit else None
 
 
-async def ammo(hub, p):
-    await hub._send_text(p.ws, json.dumps(["df_ammo", p.mode_stats["ammo"]]))
+def new_kit(s):
+    # Room earnings are shared as a counter. A purchase changes only this defender's ledger.
+    return dict(gun=STARTING_LOADOUT[0], ammo=list(CAPACITY), reserve=list(RESERVE),
+                loadout=list(STARTING_LOADOUT), owned=list(STARTING_OWNED),
+                levels=[1] * len(GUNS), spent=max(0, s["income"] - JOIN_ALLOWANCE))
+
+
+def store_kit(room, player):
+    # Preserve only durable inventory, never a mount, spin-up or reload in progress.
+    s = room.mode_state
+    if not s or "spent" not in player.mode_stats:
+        return
+    lockers = s["lockers"]
+    lockers[player.guest] = {
+        k: player.mode_stats[k] for k in ("ammo", "reserve", "loadout", "owned", "levels", "spent", "grenade")
+        if k in player.mode_stats
+    }
+    if len(lockers) > 64:
+        del lockers[next(iter(lockers))]
+
+
+def kit_packet(stats):
+    kit = {k: stats[k] for k in ("loadout", "owned", "ammo", "reserve", "spent")}
+    kit["grenadeMs"] = max(0, round((stats.get("grenade", 0) - time.monotonic()) * 1000))
+    return kit
+
+
+def at_shop(player):
+    pos = player.position()
+    return (pos is not None and player.hp > 0 and not player.car_mode and
+            abs(pos[1] - ROAD[-1][1]) <= 3 and math.dist(pos, ROAD[-1]) <= SHOP_RADIUS)
+
+
+def charge(s, stats, cost):
+    if s["unlimited"]:
+        return True
+    if cost > s["income"] - stats["spent"]:
+        return False
+    stats["spent"] += cost
+    return True
+
+
+def restock(s, stats, data):
+    if len(data) != 3 or type(data[1]) is not int or type(data[2]) is not bool:
+        return "无效的补给请求"
+    _, k, fill = data
+    if k != GRENADE and k not in stats["owned"]:
+        return "请先购买这件武器"
+    pack = CAPACITY[k] or 1
+    missing = RESERVE[k] - stats["reserve"][k]
+    if not missing:
+        return "携带量已满"
+    count = missing if fill else min(pack, missing)
+    cost = (count * PACK_COST[k] + pack - 1) // pack
+    # A single emergency USP magazine always remains available at the base.
+    if k == 7 and not fill and not stats["ammo"][k] and not stats["reserve"][k]:
+        cost = 0
+    if not charge(s, stats, cost):
+        return "军费不足"
+    stats["reserve"][k] += count
+    return count, cost
+
+
+async def ammo(hub, p, stock=False):
+    stats = p.mode_stats
+    packet = ["df_ammo", stats["ammo"]]
+    if stock:
+        packet.extend((stats["reserve"], "loading" in stats))
+    await hub._send_text(p.ws, json.dumps(packet))
 
 
 def spin_speed(stats, now):
@@ -790,12 +901,17 @@ async def reload(hub, p, now):
     if not CAPACITY[k] or "loading" in stats or stats["ammo"][k] >= CAPACITY[k]:
         return
     remaining = stats["ammo"][k]
-    count = CAPACITY[k] - remaining if k == 1 else 1
+    needed = min(CAPACITY[k] - remaining, stats["reserve"][k])
+    if not needed:
+        return
+    count = needed if k == 1 else 1
     # Opening and closing the MGL takes a fixed time. Replace spent cases only.
-    interval = RELOAD[k] - 0.28 * remaining if k == 2 else RELOAD[k]
+    interval = RELOAD[k] - 0.28 * (CAPACITY[k] - needed) if k == 2 else RELOAD[k]
     stats["loading"] = now + interval
+    stats["load_limit"] = remaining + needed
     await stop_spin(hub, p)
-    await hub.broadcast_fun(["df_reload", p.id, k, round(interval * count * 1000), remaining], room_id=p.room_id)
+    await hub.broadcast_fun(["df_reload", p.id, k, round(interval * count * 1000), remaining, needed],
+                            room_id=p.room_id)
 
 
 async def finish_reload(hub, p, now):
@@ -803,15 +919,17 @@ async def finish_reload(hub, p, now):
     k = stats["gun"]
     if now < stats.get("loading", math.inf):
         return
+    limit = stats.get("load_limit", CAPACITY[k])
+    count = min(limit - stats["ammo"][k], stats["reserve"][k])
     if k == 1:
-        count = 1 + int((now - stats["loading"]) / RELOAD[k])
-        stats["ammo"][k] = min(CAPACITY[k], stats["ammo"][k] + count)
+        count = min(count, 1 + int((now - stats["loading"]) / RELOAD[k]))
         stats["loading"] += count * RELOAD[k]
-    else:
-        stats["ammo"][k] = CAPACITY[k]
-    if stats["ammo"][k] >= CAPACITY[k]:
+    stats["reserve"][k] -= count
+    stats["ammo"][k] += count
+    if stats["ammo"][k] >= limit or not stats["reserve"][k]:
         del stats["loading"]
-    await ammo(hub, p)
+        stats.pop("load_limit", None)
+    await ammo(hub, p, stock=True)
 
 
 async def melee(hub, room, p, data, now):
@@ -898,9 +1016,10 @@ async def shoot(hub, room, player, ray, now):
             if k != 1:
                 return
             del stats["loading"]
+            stats.pop("load_limit", None)
             await hub.broadcast_fun(["df_reload", player.id, k, 0], room_id=room.id)
         stats["ammo"][k] -= 1
-    elif now < stats.get("grenade", 0):
+    elif not stats["reserve"][GRENADE] or now < stats.get("grenade", 0):
         return
     delay, reach, damage = GUNS[k]
     level = stats["levels"][k]
@@ -909,6 +1028,7 @@ async def shoot(hub, room, player, ray, now):
     wall = limit < reach * UNIT + offset - 0.08
     limit = min(limit, reach * UNIT + offset)
     if k == GRENADE:
+        stats["reserve"][GRENADE] -= 1
         stats["grenade"] = now + delay
         stats["ready"] = now + 0.46
     else:
@@ -947,7 +1067,9 @@ async def shoot(hub, room, player, ray, now):
     if wall and not impacts and CAPACITY[k]:
         event.extend((None, origin))
     await hub.broadcast_fun(event, room_id=room.id)
-    if CAPACITY[k]:
+    if k == GRENADE:
+        await ammo(hub, player, stock=True)
+    elif CAPACITY[k]:
         await ammo(hub, player)
         if not stats["ammo"][k]:
             await reload(hub, player, now)
@@ -957,9 +1079,7 @@ def tower_targets(k, level, candidates):
     """Candidates are in order of distance to the crystal."""
     first = candidates[0]
     if k == 4:
-        return [max(candidates, key=lambda z: z["hp"])]
-    if k == 12:
-        return [next((z for z in candidates if z["type"] in ARMORED), first)]
+        return [max(candidates, key=lambda z: (z["type"] in ARMORED, z["hp"]))]
     if k in (2, 7, 11):
         radius = {2: 6, 7: 9, 11: 7}[k] * UNIT
         return [z for z in candidates if math.dist(position(z), position(first)) <= radius]
@@ -999,6 +1119,9 @@ async def fire_towers(hub, room, s):
             continue
         pos, k, level = t["pos"], t["kind"], t["level"]
         _, reach, delay, power = TOWERS[k]
+        form = TOWER_FORMS[k][level - 1] if k in TOWER_FORMS else k
+        if k == 0:
+            delay = CANNON_DELAY[level - 1]
         distance_limit = reach * UNIT * TOWER_RANGE[level - 1]
         candidates = []
         for m in alive:
@@ -1013,7 +1136,7 @@ async def fire_towers(hub, room, s):
                 continue
             candidates.append(m)
             # These weapons only use the leading visible target.
-            if k in (0, 3, 8, 9):
+            if k in (0, 3):
                 break
         if not candidates:
             t.update(ready=now + 0.16, lock=None, streak=0)
@@ -1023,11 +1146,11 @@ async def fire_towers(hub, room, s):
         end = position(target)
         t["ready"] = now + delay
         damage = power * TOWER_POWER[level - 1]
-        if k in (8, 9):
-            if k == 9 and target["id"] != t.get("lock"):
+        if k == 0 and level > 1:
+            if level == 3 and target["id"] != t.get("lock"):
                 t["streak"] = 0
             t["lock"] = target["id"]
-            damage *= 1 + 0.15 * t.get("streak", 0)
+            damage *= 1 + CANNON_RAMP[level - 1] * t.get("streak", 0)
             t["streak"] = min(6, t.get("streak", 0) + 1)
         for m in targets:
             if k == 1 and m["type"] not in AIR:
@@ -1045,11 +1168,11 @@ async def fire_towers(hub, room, s):
                 if int(damage + 0.5) >= m["venom"]:
                     m.update(venom=int(damage + 0.5), poison_owner=t.get("owner"))
                 m["poison"] = now + 2.2
-            bonus = 2.5 if k == 12 and m["type"] in ARMORED else 1
+            bonus = ANTI_ARMOR if k == 4 and m["type"] in ARMORED else 1
             damage_mob(s, m, int(damage * bonus + 0.5), t.get("owner"))
             changed[m["id"]] = m
         points = [position(m) for m in targets[1:]] if k in (6, 13) else []
-        await hub.broadcast_fun(["df_shot", -index - 1, k + 3, pos, end, [], False, points], room_id=room.id)
+        await hub.broadcast_fun(["df_shot", -index - 1, form + 3, pos, end, [], False, points], room_id=room.id)
     # Multiple towers may hit the same monster in this tick. Send its final HP once.
     for m in changed.values():
         await hub.broadcast_fun(mob_health(m), room_id=room.id)
@@ -1081,17 +1204,14 @@ def upgrade_weapon(s, stats, data):
         return "武器等级已变化"
     if level >= len(WEAPON_POWER):
         return "武器已满级"
-    if not s["unlimited"]:
-        cost = UPGRADE_COSTS[level - 1]
-        if s["cash"] < cost:
-            return "补给不足"
-        s["cash"] -= cost
+    if not charge(s, stats, UPGRADE_COSTS[level - 1]):
+        return "军费不足"
     stats["levels"][k] += 1
     return None
 
 
 async def supply_action(hub, room, player, data, now):
-    """One server-owned consumable slot, independent of loadout and unlimited ammo."""
+    """One server-owned consumable slot, independent of loadout and ammunition."""
     s, stats = room.mode_state, player.mode_stats
     pos = player.position()
     if (s["phase"] in ("ready", "lost") or not pos or player.hp <= 0 or player.car_mode
@@ -1380,7 +1500,7 @@ def repair(s, player, data):
         return "工事耐久已变化"
     cost = 0 if s["unlimited"] else repair_cost(hp, maximum)
     if s["cash"] < cost:
-        return "补给不足"
+        return "工事金不足"
     s["cash"] -= cost
     if kind == "wall":
         s["walls"][index] = maximum
@@ -1485,14 +1605,14 @@ class Defense:
     async def on_join(self, hub, room, player):
         if not room.mode_state:
             fresh(room)
-        player.mode_stats = {
-            "gun": 0, "ammo": list(CAPACITY), "loadout": list(STARTING_LOADOUT),
-            "owned": list(STARTING_OWNED), "levels": [1] * len(GUNS),
-        }
+        s = room.mode_state
+        stats = player.mode_stats = new_kit(s)
+        stats.update(s["lockers"].pop(player.guest, {}))
+        stats["gun"] = next(k for k in stats["loadout"] if k is not None)
         players = hub._joined_players(hub, room.id)
         guns = {p.id: p.mode_stats.get("gun", 0) for p in players}
         levels = {p.id: p.mode_stats["levels"] for p in players}
-        await hub._send_text(player.ws, json.dumps(["df_init", CONFIG, status(room), guns, levels]))
+        await hub._send_text(player.ws, json.dumps(["df_init", CONFIG, status(room), guns, levels, kit_packet(stats)]))
         now = time.monotonic()
         for p in players:
             remaining_guard = p.mode_stats.get("guard_end", 0) - now
@@ -1503,7 +1623,7 @@ class Defense:
                 speed = spin_speed(p.mode_stats, now)
                 if held or speed:
                     await hub._send_text(player.ws, json.dumps(["df_spin", p.id, held, speed]))
-        await hub.broadcast_fun(["df_gun", player.id, 0], room_id=room.id)
+        await hub.broadcast_fun(["df_gun", player.id, stats["gun"]], room_id=room.id)
 
     async def handle_command(self, hub, room, player, data):
         cmd = data[0]
@@ -1575,20 +1695,33 @@ class Defense:
             if cmd == "df_fire":
                 await shoot(hub, room, player, data[1:], now)
                 return True
+            if cmd in ("df_buy", "df_restock", "df_upgrade"):
+                if s["phase"] == "lost" or not at_shop(player):
+                    await hub._send_text(player.ws, json.dumps(["df_error", "请回到水晶附近的基地商店"]))
+                    return True
+            if cmd == "df_restock":
+                result = restock(s, stats, data)
+                if isinstance(result, str):
+                    await hub._send_text(player.ws, json.dumps(["df_error", result]))
+                    return True
+                await hub._send_text(player.ws, json.dumps(["df_stock", stats["spent"], value, *result]))
+                await ammo(hub, player, stock=True)
+                if value == stats["gun"] and not stats["ammo"][value]:
+                    await reload(hub, player, now)
+                return True
             if cmd == "df_upgrade":
                 error = upgrade_weapon(s, stats, data)
                 if error:
                     await hub._send_text(player.ws, json.dumps(["df_error", error]))
                     return True
                 await hub.broadcast_fun(["df_levels", player.id, stats["levels"][:]], room_id=room.id)
-                if not s["unlimited"]:
-                    await hub.broadcast_fun(["df_state", status(room, False)], room_id=room.id)
+                await hub._send_text(player.ws, json.dumps(["df_stock", stats["spent"]]))
                 return True
             if cmd == "df_buy":
                 if (
                     s["phase"] == "lost"
                     or len(data) != 3
-                    or value not in (0, 1)
+                    or not 0 <= value < len(WEAPON_SLOTS) - 1
                     or type(data[2]) is not int
                     or data[2] not in WEAPON_SLOTS[value]
                 ):
@@ -1596,21 +1729,23 @@ class Defense:
                 slots, owned = stats["loadout"], stats["owned"]
                 slot, value = value, data[2]
                 if value not in owned:
-                    if not s["unlimited"]:
-                        if s["cash"] < PRICES[value]:
-                            await hub._send_text(player.ws, json.dumps(["df_error", "补给不足"]))
-                            return True
-                        s["cash"] -= PRICES[value]
-                        await hub.broadcast_fun(["df_state", status(room, False)], room_id=room.id)
+                    if not charge(s, stats, PRICES[value]):
+                        await hub._send_text(player.ws, json.dumps(["df_error", "军费不足"]))
+                        return True
                     owned.append(value)
+                # A carried gun moves between primary slots, never duplicates.
+                # Ammo and upgrades stay on the weapon, not on the slot.
+                if value in slots:
+                    slots[slots.index(value)] = slots[slot]
                 slots[slot] = value
-                await hub._send_text(player.ws, json.dumps(["df_loadout", slots, owned]))
+                await hub._send_text(player.ws, json.dumps(["df_loadout", slots, owned, stats["spent"]]))
                 cmd = "df_gun"
             if cmd == "df_gun" and value in stats["loadout"]:
                 if stats["gun"] != value:
                     await finish_reload(hub, player, now)
                     await stop_spin(hub, player)
                     stats.pop("loading", None)
+                    stats.pop("load_limit", None)
                     stats.pop("charge", None)
                     stats["gun"] = value
                     player.weapon = "sword" if value == SWORD else "empty"
@@ -1654,17 +1789,13 @@ class Defense:
             elif cmd == "df_reset" and s["phase"] == "lost":
                 fresh(room)
                 for p in hub._joined_players(hub, room.id):
-                    p.mode_stats.pop("post", None)
-                    p.mode_stats.pop("threat_after", None)
-                    p.mode_stats.pop("guard_end", None)
-                    p.mode_stats.pop("guard_ready", None)
-                    p.mode_stats.pop("deaths", None)
-                    p.mode_stats.pop("supply", None)
-                    p.mode_stats.pop("supply_ready", None)
                     await stop_spin(hub, p)
-                    if any(level > 1 for level in p.mode_stats["levels"]):
-                        p.mode_stats["levels"] = [1] * len(GUNS)
-                        await hub.broadcast_fun(["df_levels", p.id, p.mode_stats["levels"][:]], room_id=room.id)
+                    p.mode_stats = new_kit(room.mode_state)
+                    p.weapon = "empty"
+                    await hub._send_text(p.ws, json.dumps(["df_kit", kit_packet(p.mode_stats)]))
+                    await hub.broadcast_fun(["equip", p.id, "empty"], room_id=room.id)
+                    await hub.broadcast_fun(["df_gun", p.id, p.mode_stats["gun"]], room_id=room.id)
+                    await hub.broadcast_fun(["df_levels", p.id, p.mode_stats["levels"][:]], room_id=room.id)
             elif cmd in TOWER_REPLIES and s["phase"] != "lost":
                 # Throttle construction independently. Starting a wave immediately
                 # after placing the last tower must not swallow the G key.
@@ -1740,7 +1871,7 @@ class Defense:
         if (
             len(data) != 4
             or type(data[2]) is not int
-            or not 0 <= data[2] < len(TOWERS)
+            or data[2] not in BUILDABLE
             or type(data[3]) is not int
         ):
             return "无效的布防请求"
@@ -1764,7 +1895,7 @@ class Defense:
         cost = tower_cost(k, level)
         if not s["unlimited"]:
             if s["cash"] < cost:
-                return "补给不足"
+                return "工事金不足"
             s["cash"] -= cost
         if level == 0:
             s["next_tower"] += 1
@@ -1941,7 +2072,9 @@ class Defense:
                     if s["wave"] % REFIT_INTERVAL == 0 and s.get("boss_killed") == s["wave"]:
                         refit(s)
                         await hub.broadcast_fun(["df_refit", s["wave"]], room_id=room.id)
-                    s.update(phase="break", wait=BREAK_SECONDS, cash=s["cash"] + 50)
+                    pay, team = (70, 65) if s["wave"] % BOSS_INTERVAL == 0 else (35, 40)
+                    s.update(phase="break", wait=BREAK_SECONDS, bonus=(pay, team),
+                             income=s["income"] + pay, cash=s["cash"] + team)
         if dirty:
             await hub.broadcast_roster(room.id)
         if dirty or clock >= s["sync"]:

@@ -12,9 +12,9 @@
     `<path fill-rule="evenodd" d="M14 21h9v2h33v-3h11v-5h5v-4h-2V8h19v4h-2v3h12v4h11v4h9v-4h17v3h44v-3h10v21h-10v-3h-39v4h-9v12h-8l-4-14h-5a19 19 0 01-37 3H66l-7 14H47l7-19-8-2-22 6v4H14Zm10 7v8l21-5v-3Zm42 6v5h10v-5Zm2-7h16v-3H68Zm80 1v2h29v-2ZM96 25a14 14 0 100 28 14 14 0 000-28ZM82 39a14 14 0 1028 0 14 14 0 00-28 0Z"/>
       <path d="M96 31v15m-6-11 12 8m-12 0 12-8M122 24h14m-14 4h14m-14 4h14m8-9v12m38-11v11" class="dfEtch"/>
       <circle cx="96" cy="39" r="4" fill="var(--trim)"/>`,
-    `<path fill-rule="evenodd" d="M5 28h7v2h31l-2-7-6-5 4-2 10 8 134 4 18 4-18 4-134 4-10 8-4-2 6-5 2-7H12v2H5Zm48 3v2l135-1z"/>
-      <path d="m16 30 3 4m3-4 3 4m3-4 3 4m3-4 3 4" class="dfEtch"/>
-      <path d="M44 32l5-5 5 5-5 5Z" fill="var(--trim)"/>`,
+    `<path d="M12 24h54v-7h6v6h89l32 7q-16 13-55 13H76v5h-9v-8H12z"/>
+      <path class="dfEtch" d="M22 25v14m8-14v14m8-14v14m8-14v14m8-14v14M87 29h68M80 38h68l29-4"/>
+      <path d="M62 24h5v16h-5z" fill="var(--trim)"/>`,
     `<g transform="rotate(17 103 32)">
        <path fill-rule="evenodd" d="M94 13V6h18l15 10v20h-4V18l-11-5h-4v5h6l5 10v17l-7 12H91l-7-12V28l5-10h8v-5Zm-10-9a8 8 0 110 16 8 8 0 010-16Zm0 3a5 5 0 100 10 5 5 0 000-10Z"/>
        <path d="M88 27h27M85 36h33m-32 9h31M96 20l-3 9v14l4 12m10-35 3 9v14l-4 12" class="dfEtch"/>
@@ -30,9 +30,11 @@
     `<path fill-rule="evenodd" d="M4 25h37l14-5h49l7 3h26l8 4h19V16h4l3 11h26v5h-62v4h-34q2 14 13 20l-11 7Q90 54 87 37H73l-5 17H57l4-18H44L4 49ZM73 32v4h11v-4Z"/><path fill="var(--trim)" d="M8 28h31l-2 5-29 11zm102-2h24v7h-24z"/>`,
     `<path fill-rule="evenodd" d="M51 10h6V6h9v4h73V6h4v4l10 4v15h-26v4h-22l-3 9H85l-7 17H49l11-26-12-5zM88 33l-1 6h12l3-6z"/><path class="dfEtch" d="M57 16h90M61 20l-3 6m8-6-3 6m8-6-3 6M67 36l-6 18"/>`,
     `<path d="M2 19h33l12 5h10v-9h42v4h31l5 6h35V14h5v11h23v8h-55l13 20h-6l-15-19h-27v19H77V35H63l-7 17H44l6-20-48 6z"/><path class="dfEtch" d="M61 22h37M80 40h22m-22 6h22M112 24v7m6-7v7m6-7v7"/>`,
-    `<path d="M2 28h38l8-7h10v-6h9v6h52v5h63v-6h5v6h13v7h-56l-3 7h-8l-4-7h-13a18 18 0 1 1-34 0H70l-7 18H51l3-18L2 48z"/><circle cx="99" cy="40" r="12" fill="none" class="dfEtch"/><path fill="var(--trim)" d="M7 31h26L7 43zm113-2h25v4h-25z"/>`
+    `<path d="M2 28h38l8-7h10v-6h9v6h52v5h63v-6h5v6h13v7h-56l-3 7h-8l-4-7h-13a18 18 0 1 1-34 0H70l-7 18H51l3-18L2 48z"/><circle cx="99" cy="40" r="12" fill="none" class="dfEtch"/><path fill="var(--trim)" d="M7 31h26L7 43zm113-2h25v4h-25z"/>`,
+    `<path fill-rule="evenodd" d="M3 18h24l16 5h9v-6h44v4h28v4h39V15h5v9h27v6h-28l17 23h-6l-17-20-17 20h-6l16-23h-30v5H97q3 15 16 20l-9 7Q86 55 82 36H69l-5 16H51l5-19H42L9 46H3zm65 12v4h11v-4z"/><path fill="var(--trim)" d="M6 22h19l13 5-30 13zm89 3h27v7H95z"/><path class="dfEtch" d="M48 26h39m0 12q4 14 18 20M185 24v6"/>`,
+    `<path fill-rule="evenodd" d="M21 19h47l10-10h36l16 11h19v6h37v-2h13v10h-14v-2h-35v6h-21l-6 11H98l-5 11H82l4-22H67l-3 22H51l1-21H37l-9 8h-7zm58-4-4 6h47l-11-6zm22 22-2 8h21l3-8z"/><path class="dfEtch" d="M24 21v18M41 26h25m-12 16v14m5-14v14m67-31v8m5-8v8m5-8v8m5-8v8"/><path fill="var(--trim)" d="M72 26h7v3h-7zM53 56h11v3H53z"/>`
   ];
-  const tints=["#8aefdd","#c3afff","#ffb773","#84f0d5","#d4ec97","#ffcf81","#ffc3b3","#b6e5ff","#ecad6a","#ede6d5","#a8c9a3","#edb078"];
+  const tints=["#8aefdd","#c3afff","#ffb773","#84f0d5","#d4ec97","#ffcf81","#ffc3b3","#b6e5ff","#ecad6a","#ede6d5","#a8c9a3","#edb078","#dcb583","#a7dcce"];
   window.__defenseIcon=k=>`<svg class="dfWeaponIcon" viewBox="0 0 204 64" aria-hidden="true" style="--trim:${tints[k]}">
     <g fill="currentColor" stroke="none">${profiles[k]||""}</g></svg>`;
   window.__defenseTint=k=>tints[k];
@@ -49,7 +51,9 @@
     "M-15 0h9m12 0h9M0 6v9M0-15v9",
     "M-16-3v3h9m14 0h9v-3M-3 12l3-4 3 4",
     "M-22-3v6m44-6v6M-22 0h13m18 0h13M0 9v9M0-16v7",
-    "M-14-5v5h8m12 0h8v-5M0 6v8"
+    "M-14-5v5h8m12 0h8v-5M0 6v8",
+    "M-18-3v6m36-6v6M-18 0h11m14 0h11M0 8v10M0-14v6",
+    "M-13 0h8m10 0h8M0 5v8M-3-9l3-3 3 3"
   ];
   const ticks=Array.from({length:10},(_,i)=>{
     const d=(i+1)*17,h=(i+1)%5===0?7:3;
@@ -394,7 +398,7 @@
   `;
   document.head.append(css);
   const aim=hud.querySelector("#dfAim"),spread=aim.querySelector(".dfSpread"),bloom=aim.querySelector(".dfBloom");
-  const fovs=[42,48,43,0,0,36,0,44,39,41,42,45];
+  const fovs=[42,48,43,0,0,36,0,44,39,41,42,45,39,35];
   const sniper=6, label=hud.querySelector("#dfMagnification");
   let stage=0, power=2, sensitivity=1;
   let kind=0, held=false, progress=0, frame=0, last=0, expansion=0;

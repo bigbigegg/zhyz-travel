@@ -106,6 +106,10 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.now += seconds
         await self.m.tick(self.h, self.r, self.now, seconds)
 
+    def heavy_kit(self):
+        # Combat fixtures for motor, shotgun and launcher tests.
+        self.p.mode_stats.update(gun=0, loadout=[0, 1, 2, 7, 3, 4], owned=[0, 1, 2, 7])
+
     async def spin_up(self):
         await self.cmd("df_spin", True)
         self.now += df.SPIN_UP
@@ -412,6 +416,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             await self.advance(0.1)
 
     async def test_countdown_training_and_skip(self):
+        self.heavy_kit()
         await self.cmd("df_start")
         put(self.p, df.ROAD[-2])
         await self.spin_up()
@@ -451,6 +456,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(df.status(self.r)["distance"], 3)
 
     async def test_manual_aim(self):
+        self.heavy_kit()
         await self.start_fight()
         df.spawn(self.r)
         z = self.r.zombies[0]
@@ -473,7 +479,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await self.cmd("df_fire", *ray)
         self.assertEqual(z["hp"], z["max_hp"] - df.GUNS[0][2])
         self.now += df.GUNS[0][0] + 0.01
-        await self.cmd("df_buy", 0, 2)
+        await self.cmd("df_gun", 2)
         await self.cmd("df_fire", *ray)
         point = self.s["shots"][0][1]
         self.assertLess(math.dist(point, df.position(z)), 2)
@@ -607,6 +613,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s["cash"], 30)
 
     async def test_cooperation_and_bounds(self):
+        self.heavy_kit()
         point = [-105.90, 0.08, -145.30]
         await self.cmd("df_build", point, 0, 0)
         await self.cmd("df_build", 0, 0, 0)  # stale purchase
@@ -621,7 +628,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await self.m.on_join(self.h, self.r, q)
         init = json.loads(self.h._send_text.call_args.args[1])
         self.assertEqual(init[2]["towers"], [[0, 0, 2, point]])
-        self.assertEqual(init[3], {"1": 0, "2": 0})
+        self.assertEqual(init[3], {"1": 0, "2": 5})
         await self.start_fight()
         self.assertGreater(self.s["scale"], 1)
         await self.m.tick(self.h, self.r, 1, 0.1)
@@ -662,6 +669,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.s["kills"], 3)
 
     async def test_gatling_trigger_edges_and_coast(self):
+        self.heavy_kit()
         put(self.p, df.ROAD[-2])
         ray = sight(self.p, df.ROAD[-1])
         stats = self.p.mode_stats
@@ -700,6 +708,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.h.broadcast_fun.call_args.args[0][3], 0)
 
     async def test_gatling_full_belt_and_reload(self):
+        self.heavy_kit()
         put(self.p, df.ROAD[-2])
         ray = sight(self.p, df.ROAD[-1])
         stats = self.p.mode_stats
@@ -716,7 +725,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("spin", stats)
         self.assertAlmostEqual(stats["loading"] - self.now, 3.4)
         events = [c.args[0] for c in self.h.broadcast_fun.call_args_list]
-        self.assertEqual(events[-2:], [["df_spin", self.p.id, False, 0], ["df_reload", self.p.id, 0, 3400, 0]])
+        self.assertEqual(events[-2:], [["df_spin", self.p.id, False, 0], ["df_reload", self.p.id, 0, 3400, 0, 200]])
         await self.advance(3.39)
         await self.cmd("df_spin", True)
         self.assertNotIn("spin", stats)
@@ -729,6 +738,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats["ammo"][0], 199)
 
     async def test_gatling_late_join_and_switch_reset(self):
+        self.heavy_kit()
         put(self.p, df.ROAD[-2])
         self.h._send_text = AsyncMock()
         await self.cmd("df_spin", True)
@@ -750,6 +760,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.p.mode_stats["ammo"][0], 200)
 
     async def test_training_and_reload(self):
+        self.heavy_kit()
         put(self.p, df.ROAD[-2])
         ray = sight(self.p, df.ROAD[-1])
         stats = self.p.mode_stats
@@ -770,7 +781,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats["ammo"][0], df.CAPACITY[0])
         self.assertNotIn("loading", stats)
         self.s.update(phase="break", wait=12)
-        await self.cmd("df_buy", 0, 2)
+        await self.cmd("df_gun", 2)
         await self.cmd("df_fire", *ray)
         self.assertEqual(stats["ammo"][2], df.CAPACITY[2] - 1)
         await self.advance(0.42)
@@ -779,6 +790,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.s["hp"], self.s["cash"], self.s["kills"]), (100, 150, 0))
 
     async def test_switch_and_interrupt_reload(self):
+        self.heavy_kit()
         put(self.p, df.ROAD[-2])
         ray = sight(self.p, df.ROAD[-1])
         stats = self.p.mode_stats
@@ -1028,6 +1040,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(df.guarded(self.p, [0, 0, 0], [1, 0, 0], self.now))
         self.s["phase"] = "lost"
         await self.cmd("df_reset")
+        stats = self.p.mode_stats
         self.assertNotIn("guard_ready", stats)
         self.p.hp = 0
         await self.cmd("df_guard")
@@ -1396,7 +1409,16 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         reloads = 0
         pos = df.sample(df.ENDS[0] - 4)[0]
         put(self.p, pos)
+        stats = self.p.mode_stats
         for wave in range(1, 6):
+            if wave == 2:
+                self.assertEqual(self.s["income"], 240)
+                await self.cmd("df_upgrade", 5, 1)
+            if wave > 1:
+                await self.cmd("df_restock", 5, True)
+            if wave == 5:
+                await self.cmd("df_upgrade", 5, 2)
+                self.assertEqual(stats["levels"][5], 3)
             while placements and self.s["cash"] >= df.TOWERS[placements[0][1]][0]:
                 await self.cmd("df_build", *placements.pop(0), 0)
             await self.start_fight()
@@ -1411,12 +1433,14 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                     if math.dist(df.position(z), pos) < 60:
                         stats = self.p.mode_stats
                         if "loading" not in stats:
-                            if "spin" not in stats:
-                                await self.cmd("df_spin", True)
+                            if not stats["reserve"][5] and not stats["ammo"][5]:
+                                await self.cmd("df_restock", 5, True)
                             await self.cmd("df_fire", *sight(self.p, z))
                             if "loading" in stats:
                                 reloads += 1
-                                self.assertEqual(stats["ammo"][0], 0)
+                                self.assertEqual(stats["ammo"][5], 0)
+            self.assertGreaterEqual(self.s["income"] - stats["spent"], 0)
+            self.assertGreaterEqual(self.s["cash"], 0)
         self.assertEqual(len(self.s["towers"]), 6)
         self.assertGreater(reloads, 0)
         self.assertEqual(self.s["phase"], "break")
@@ -1507,17 +1531,125 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.s["hp"], 95 if wave % 5 == 0 else 80)
         self.assertGreater(self.s["serial"], 8000)
 
+    async def test_initial_inventory_and_shop_boundary(self):
+        stats = self.p.mode_stats
+        self.assertEqual(stats["loadout"], [5, None, None, 7, 3, 4])
+        self.assertEqual(stats["owned"], [5, 7])
+        self.assertEqual((stats["ammo"][5], stats["reserve"][5], stats["reserve"][4]), (30, 240, 2))
+        self.assertEqual((self.s["income"], stats["spent"]), (40, 0))
+        self.s["income"] = 500
+        stats["reserve"][5] = 200
+        x, y, z = df.ROAD[-1]
+        for pos in ((x, y+4, z), (x+df.SHOP_RADIUS+.1, y, z), df.ROAD[0]):
+            put(self.p, pos)
+            await self.cmd("df_buy", 1, 12)
+            await self.cmd("df_upgrade", 5, 1)
+            await self.cmd("df_restock", 5, True)
+            self.assertEqual((stats["spent"], stats["levels"][5], stats["reserve"][5]), (0, 1, 200))
+            self.assertIsNone(stats["loadout"][1])
+        put(self.p, df.ROAD[-1])
+        for args in ((), (5,), (-1, True), (None, False), (3, True), (12, True), (5, 1), (True, False)):
+            await self.cmd("df_restock", *args)
+        self.assertEqual(stats["spent"], 0)
+        await self.cmd("df_restock", 5, False)
+        self.assertEqual((stats["reserve"][5], stats["spent"]), (230, 8))
+        for _ in range(2):
+            await self.cmd("df_restock", 5, True)
+        self.assertEqual((stats["reserve"][5], stats["spent"], self.s["cash"]), (240, 11, 150))
+
+    async def test_finite_reload_and_emergency_magazine(self):
+        stats = self.p.mode_stats
+        put(self.p, df.ROAD[-1])
+        stats["ammo"][5], stats["reserve"][5] = 0, 3
+        await self.cmd("df_reload")
+        await self.advance(2)
+        self.assertEqual((stats["ammo"][5], stats["reserve"][5]), (3, 0))
+        await self.cmd("df_reload")
+        self.assertNotIn("loading", stats)
+        await self.cmd("df_restock", 5, True)  # More than the starting wallet.
+        self.assertEqual((stats["reserve"][5], stats["spent"]), (0, 0))
+        await self.cmd("df_gun", 7)
+        stats["ammo"][7] = stats["reserve"][7] = 0
+        stats["spent"] = self.s["income"]
+        await self.cmd("df_restock", 7, False)
+        await self.cmd("df_restock", 7, False)
+        await self.advance(2)
+        self.assertEqual((stats["ammo"][7], stats["reserve"][7], stats["spent"]), (12, 0, 40))
+
+    async def test_partial_special_reload(self):
+        self.heavy_kit()
+        put(self.p, df.ROAD[-1])
+        stats = self.p.mode_stats
+        for k in (1, 2):
+            await self.cmd("df_gun", k)
+            stats["ammo"][k], stats["reserve"][k] = 1, 2
+            await self.cmd("df_reload")
+            await self.advance(4)
+            self.assertEqual((stats["ammo"][k], stats["reserve"][k]), (3, 0))
+            self.assertNotIn("loading", stats)
+
+    async def test_top_up_cannot_shorten_partial_reload(self):
+        self.heavy_kit()
+        put(self.p, df.ROAD[-1])
+        stats = self.p.mode_stats
+        for k in (1, 2):
+            await self.cmd("df_gun", k)
+            stats["ammo"][k], stats["reserve"][k] = 0, 1
+            self.s["income"] = 200
+            await self.cmd("df_reload")
+            await self.cmd("df_restock", k, False)
+            await self.advance(4)
+            self.assertEqual((stats["ammo"][k], stats["reserve"][k]), (1, df.CAPACITY[k]))
+            self.assertNotIn("loading", stats)
+
+    async def test_grenade_limit_rejoin_and_restart(self):
+        put(self.p, df.ROAD[-1])
+        stats = self.p.mode_stats
+        self.s["income"] = 500
+        await self.cmd("df_buy", 1, 13)
+        await self.cmd("df_upgrade", 13, 1)
+        await self.cmd("df_gun", 4)
+        for _ in range(3):
+            self.now += 4
+            await self.cmd("df_fire", *sight(self.p, df.ROAD[-2]))
+        self.assertEqual((len(self.s["shots"]), stats["reserve"][4]), (2, 0))
+        await self.cmd("df_restock", 4, False)
+        stats["ammo"][13] = 8
+        await self.m.on_leave(self.h, self.r, self.p)
+        await self.m.on_join(self.h, self.r, self.p)
+        restored = self.p.mode_stats
+        self.assertEqual((restored["spent"], restored["levels"][13], restored["ammo"][13],
+                          restored["reserve"][4]), (385, 2, 8, 1))
+        self.s["phase"] = "lost"
+        await self.cmd("df_reset")
+        self.assertEqual(self.p.mode_stats, df.new_kit(self.r.mode_state))
+        self.assertEqual(self.r.mode_state["income"], 40)
+        self.assertFalse(self.r.mode_state["lockers"])
+
+    async def test_shared_bounty_once_and_late_join(self):
+        self.s["wave"] = 5
+        for kind in ("infected", "spitter", "brute", "brood"):
+            mob = dict(type=kind, hp=1, boss=kind=="brood")
+            for _ in range(2):
+                df.damage_mob(self.s, mob, 5, self.p.id)
+        self.assertEqual((self.s["income"], self.s["cash"], self.s["kills"]), (159, 243, 4))
+        self.s["income"] = 1500
+        kit = df.new_kit(self.s)
+        self.assertEqual(self.s["income"] - kit["spent"], df.JOIN_ALLOWANCE)
+        self.assertEqual(self.p.mode_stats["spent"], 0)
+
     async def test_catalogue_and_magazines(self):
-        catalogue = [k for row in df.WEAPON_SLOTS for k in row]
+        put(self.p, df.ROAD[-1])
+        catalogue = [*df.PRIMARY, *df.SIDEARMS, df.SWORD]
         self.assertCountEqual(catalogue + [df.GRENADE], range(len(df.GUNS)))
         self.s["unlimited"] = True
         stats = self.p.mode_stats
-        for slot, weapons in enumerate(df.WEAPON_SLOTS[:2]):
+        for slot, weapons in ((0, df.PRIMARY), (3, df.SIDEARMS)):
             for gun in weapons:
                 await self.cmd("df_buy", slot, gun)
                 self.assertEqual(stats["gun"], gun)
                 self.assertEqual(stats["loadout"][slot], gun)
-                self.assertEqual(stats["loadout"][2:], [df.SWORD, df.GRENADE])
+                self.assertEqual(stats["loadout"][4:], [df.SWORD, df.GRENADE])
                 for remaining in (df.CAPACITY[gun]-1, 0):
                     stats["ammo"][gun] = remaining
                     self.h.broadcast_fun = AsyncMock()
@@ -1528,7 +1660,8 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                     if gun == 2:
                         delay -= .28 * remaining
                     event = self.h.broadcast_fun.call_args.args[0]
-                    self.assertEqual(event, ["df_reload", self.p.id, gun, round(delay * 1000), remaining])
+                    self.assertEqual(event, ["df_reload", self.p.id, gun, round(delay * 1000), remaining,
+                                             df.CAPACITY[gun] - remaining])
                     await self.advance(delay - .02)
                     self.assertLess(stats["ammo"][gun], df.CAPACITY[gun])
                     await self.advance(.04)
@@ -1536,18 +1669,21 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("loading", stats)
 
     async def test_buy_and_swap_preserves_magazines(self):
+        self.heavy_kit()
+        put(self.p, df.ROAD[-1])
+        self.s["income"] = df.PRICES[6]
         stats = self.p.mode_stats
         self.assertFalse(df.status(self.r)["unlimited"])
         self.h._send_text = AsyncMock()
         await self.cmd("df_buy", 0, 6)
-        self.assertEqual(self.s["cash"], 0)
+        self.assertEqual(self.s["income"] - stats["spent"], 0)
         self.assertEqual(
-            json.loads(self.h._send_text.call_args.args[1]), ["df_loadout", [6, 7, 3, 4], [0, 1, 2, 7, 6]]
+            json.loads(self.h._send_text.call_args.args[1]), ["df_loadout", [6, 1, 2, 7, 3, 4], [0, 1, 2, 7, 6], df.PRICES[6]]
         )
-        await self.cmd("df_buy", 0, 5)
-        self.assertEqual(json.loads(self.h._send_text.call_args.args[1]), ["df_error", "补给不足"])
+        await self.cmd("df_buy", 0, 8)
+        self.assertEqual(json.loads(self.h._send_text.call_args.args[1]), ["df_error", "军费不足"])
         self.assertEqual(stats["gun"], 6)
-        self.assertNotIn(5, stats["owned"])
+        self.assertNotIn(8, stats["owned"])
         put(self.p, df.ROAD[-2])
         ray = sight(self.p, df.ROAD[-1])
         await self.cmd("df_fire", *ray)
@@ -1557,17 +1693,39 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await self.advance(df.RELOAD[6] + 0.1)
         await self.cmd("df_gun", 6)  # Owned but no longer equipped.
         self.assertEqual(stats["gun"], 0)
-        await self.cmd("df_buy", 1, 6)
-        await self.cmd("df_buy", 2, 6)
-        self.assertEqual(stats["loadout"], [0, 7, 3, 4])
+        await self.cmd("df_buy", 3, 6)
+        await self.cmd("df_buy", 4, 6)
+        self.assertEqual(stats["loadout"], [0, 1, 2, 7, 3, 4])
         await self.cmd("df_buy", 0, 6)
-        self.assertEqual(stats["loadout"], [6, 7, 3, 4])
+        self.assertEqual(stats["loadout"], [6, 1, 2, 7, 3, 4])
         self.assertEqual(stats["owned"], [0, 1, 2, 7, 6])
         self.assertEqual(stats["ammo"][6], df.CAPACITY[6] - 1)
         self.assertEqual(stats["gun"], 6)
-        self.assertEqual(self.s["cash"], 0)
+        self.assertEqual(self.s["income"] - stats["spent"], 0)
+
+    async def test_three_primaries_swap_without_copying_or_rebuying(self):
+        put(self.p, df.ROAD[-1])
+        stats = self.p.mode_stats
+        self.s["income"] = df.PRICES[12] + df.PRICES[13]
+        await self.cmd("df_buy", 1, 12)
+        await self.cmd("df_buy", 2, 13)
+        stats["ammo"][12] -= 4
+        stats["levels"][12] = 2
+        await self.cmd("df_buy", 2, 12)
+        self.assertEqual(stats["loadout"], [5, 13, 12, 7, 3, 4])
+        self.assertEqual(stats["owned"].count(12), 1)
+        self.assertEqual(stats["spent"], self.s["income"])
+        self.assertEqual(self.s["cash"], 150)
+        for k in (5, 13, 7, 3, 4, 12):
+            await self.cmd("df_gun", k)
+            self.assertEqual(stats["gun"], k)
+        self.assertEqual((stats["ammo"][12], stats["levels"][12]), (36, 2))
+        await self.cmd("df_gun", 1)
+        self.assertEqual(stats["gun"], 12)
 
     async def test_buy_validation(self):
+        put(self.p, df.ROAD[-1])
+        self.heavy_kit()
         stats = self.p.mode_stats
         for args in (
             (),
@@ -1578,12 +1736,12 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             (False, 5),
             ("1", 5),
             (1, -1),
-            (1, 10),
-            (1, 5),
+            (1, 7),
+            (2, 9),
             (0, 7),
             (0, 9),
-            (0, 12),
-            (2, 0),
+            (0, len(df.GUNS)),
+            (5, 0),
             (1, True),
             (1, "5"),
             (1, 5.0),
@@ -1592,7 +1750,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(args=args):
                 await self.cmd("df_buy", *args)
-                self.assertEqual(stats["loadout"], [0, 7, 3, 4])
+                self.assertEqual(stats["loadout"], [0, 1, 2, 7, 3, 4])
                 self.assertEqual(stats["owned"], [0, 1, 2, 7])
                 self.assertEqual(self.s["cash"], 150)
         await self.cmd("df_gun", 5)
@@ -1601,7 +1759,10 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats["gun"], 0)
         self.assertEqual(self.s["cash"], 150)
 
-    async def test_upgrade_validation_and_shared_cash(self):
+    async def test_upgrade_validation_and_personal_cash(self):
+        self.s["income"] = 160
+        put(self.p, df.ROAD[-1])
+        self.heavy_kit()
         self.h._send_text = AsyncMock()
         self.h.broadcast_fun = AsyncMock()
         stats = self.p.mode_stats
@@ -1618,19 +1779,21 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         messages = self.h.broadcast_fun.call_args_list
         self.assertEqual(messages[0].args[0], ["df_levels", self.p.id, [2] + [1] * (len(df.GUNS) - 1)])
         self.assertEqual(messages[0].kwargs["room_id"], self.r.id)
-        self.assertEqual(messages[1].args[0][1]["cash"], 50)
+        self.assertEqual((self.s["cash"], stats["spent"]), (150, 160))
         self.assertEqual((stats["ready"], stats["loading"], stats["ammo"][0]), (25, 16, df.CAPACITY[0] - 3))
         await self.cmd("df_upgrade", 0, 2)
-        self.assertEqual(json.loads(self.h._send_text.call_args.args[1]), ["df_error", "补给不足"])
-        self.s["cash"] = 450
+        self.assertEqual(json.loads(self.h._send_text.call_args.args[1]), ["df_error", "军费不足"])
+        self.s["income"] = 480
         for expected in (1, 2, 2, 3):  # Stale/double clicks and at-cap requests cannot spend twice.
             await self.cmd("df_upgrade", 0, expected)
-        self.assertEqual((stats["levels"][0], self.s["cash"]), (3, 250))
+        self.assertEqual((stats["levels"][0], stats["spent"]), (3, 480))
         self.s["phase"] = "lost"
         await self.cmd("df_upgrade", 1, 1)
-        self.assertEqual((stats["levels"][1], self.s["cash"]), (1, 250))
+        self.assertEqual((stats["levels"][1], stats["spent"]), (1, 480))
 
     async def test_upgrade_visibility_and_reset(self):
+        put(self.p, df.ROAD[-1])
+        self.heavy_kit()
         self.s.update(unlimited=True, cash=0)
         await self.cmd("df_buy", 0, 5)
         await self.cmd("df_buy", 0, 0)
@@ -1643,8 +1806,8 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.h.clients[q.ws] = q
         await self.m.on_join(self.h, self.r, q)
         init = json.loads(self.h._send_text.call_args.args[1])
-        self.assertEqual(init[1]["upgradeCosts"], [100, 200])
-        self.assertEqual(init[4], {"1": [1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1], "2": [1] * len(df.GUNS)})
+        self.assertEqual(init[1]["upgradeCosts"], [160, 320])
+        self.assertEqual(init[4], {"1": [1] * 4 + [2, 2] + [1] * (len(df.GUNS) - 6), "2": [1] * len(df.GUNS)})
         await self.m.handle_command(self.h, self.r, q, ["df_upgrade", 0, 1])
         self.assertEqual(self.p.mode_stats["levels"][0], 1)
         self.h.broadcast_fun = AsyncMock()
@@ -1715,12 +1878,17 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             (10, 180, [(0, 50)], [29]),
             (11, 180, [(0, 15)], [22]),
             (11, 180, [(0, 30)], [14]),
+            (12, 180, [(0, 77)], [32]),
+            (13, 180, [(0, 67)], [25]),
+            (13, 180, [(0, 74)], [0]),
         ]
         for gun, limit, positions, expected in cases:
             with self.subTest(gun=gun, positions=positions, limit=limit):
                 self.now += 2
                 mobs = self.targets(*positions)
-                await self.cmd("df_buy", int(gun in (7, 9)), gun)
+                put(self.p, df.ROAD[-1])
+                await self.cmd("df_buy", 3 if gun in df.SIDEARMS else 0, gun)
+                put(self.p, [0, 0, 0])
                 self.h.broadcast_fun = AsyncMock()
                 before = stats["ammo"][gun]
                 for _ in range(2):  # A second click within cooldown is ignored.
@@ -1750,9 +1918,11 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                 mobs = self.targets(*positions)
                 if len(mobs) == 1:
                     mobs[0]["type"] = "brute"
-                await self.cmd("df_buy", int(gun in (7, 9)), gun)
+                put(self.p, df.ROAD[-1])
+                await self.cmd("df_buy", 3 if gun in df.SIDEARMS else 0, gun)
                 await self.cmd("df_upgrade", gun, 1)
                 await self.cmd("df_upgrade", gun, 2)
+                put(self.p, [0, 0, 0])
                 if gun == df.GATLING:
                     await self.spin_up()
                 self.now += 2
@@ -1765,7 +1935,9 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         z = self.targets((0, 2))[0]
         await self.cmd("df_gun", df.SWORD)
         for level in (1, 2):
+            put(self.p, df.ROAD[-1])
             await self.cmd("df_upgrade", df.SWORD, level)
+            put(self.p, [0, 0, 0])
         await self.cmd("sword", 1, 0)
         self.now += 1
         await self.cmd("sword_charge", True)
@@ -1784,13 +1956,19 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                 self.now += 2
                 self.h.broadcast_fun = AsyncMock()
                 if gun == 2:
+                    put(self.p, df.ROAD[-1])
                     await self.cmd("df_buy", 0, gun)
+                    put(self.p, [0, 0, 0])
                 else:
                     await self.cmd("df_gun", gun)
+                put(self.p, df.ROAD[-1])
                 await self.cmd("df_upgrade", gun, 1)
+                put(self.p, [0, 0, 0])
                 await self.cmd("df_fire", 0, 1.2, 0, 0, 0, 1, 15)
                 point = self.s["shots"][0][1]
+                put(self.p, df.ROAD[-1])
                 await self.cmd("df_upgrade", gun, 2)
+                put(self.p, [0, 0, 0])
                 radius = df.BLAST_RADIUS[gun]
                 mobs = self.targets((radius * 1.05, 0), (radius * 1.15, 0))
                 for z in mobs:
@@ -1803,7 +1981,8 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tower_upgrade_preserves_cooldown_and_extends_range(self):
         self.s["unlimited"] = True
-        for k, (_, reach, _, damage) in enumerate(df.TOWERS):
+        for k in df.BUILDABLE:
+            _, reach, _, damage = df.TOWERS[k]
             with self.subTest(kind=k):
                 self.arm_tower(k)
                 z = self.targets((0, reach * 1.12))[0]
@@ -1834,15 +2013,15 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             (3, [(0, 5), (0, 35)], {1: "manta"}, [1]),
             (3, [(0, 5), (0, 35)], {1: "oracle"}, [1]),
             (14, [(0, 1), (0, 2), (0, 3)], {0: "manta", 1: "oracle"}, [2]),
-            (12, [(0, 4), (0, 9)], {1: "bastion"}, [1]),
+            (4, [(0, 4), (0, 9)], {1: "bastion"}, [1]),
             (4, [(0, 5), (0, 45), (0, 25)], {}, [1]),
             (5, [(0, 6), (2, 8), (7, 1), (0, -8), (0, 16)], {}, [0, 1]),
             (6, [(0, 2), (0, 16), (0, 9), (0, 20)], {}, [0, 1, 2]),
             (6, [(0, 2), (0, 18)], {}, [0]),
             (7, [(0, 8), (0, 9), (0, 17), (0, 19)], {}, [1, 2]),
-            (12, [(0, 4), (0, 9)], {1: "brute"}, [1]),
-            (12, [(0, 4), (0, 9)], {1: "brood"}, [1]),
-            (12, [(0, 4)], {}, [0]),
+            (4, [(0, 4), (0, 9)], {1: "brute"}, [1]),
+            (4, [(0, 4), (0, 9)], {1: "brood"}, [1]),
+            (4, [(0, 4)], {}, [0]),
             (13, [(0, 20), (0, 8), (0, 24), (0, 2)], {}, [0, 1, 2]),
             (14, [(0, 2), (0, 3), (0, 5)], {0: "scout"}, [1]),
         ]:
@@ -1850,15 +2029,16 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                 mobs = self.targets(*positions)
                 for i, role in roles.items():
                     mobs[i]["type"] = role
-                if kind == 4:
-                    mobs[1].update(hp=1500, max_hp=1500)
+                if kind == 4 and len(mobs) > 1:
+                    # An armoured target outranks even a healthier unarmoured one.
+                    mobs[0 if roles else 1].update(hp=1500, max_hp=1500)
                 self.arm_tower(kind)
                 self.h.broadcast_fun = AsyncMock()
                 await df.fire_towers(self.h, self.r, self.s)
                 await df.fire_towers(self.h, self.r, self.s)  # Cooldown.
                 power = df.TOWERS[kind][3]
-                if kind == 12 and roles:
-                    power *= 2.5
+                if kind == 4 and roles:
+                    power = int(power * df.ANTI_ARMOR + .5)
                 self.assertEqual(
                     [m["max_hp"] - m["hp"] for m in mobs],
                     [power if i in affected else 0 for i in range(len(mobs))],
@@ -1873,14 +2053,28 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                     order = (2, 1) if kind == 6 else (1, 2)
                     self.assertEqual(shots[0][7], [df.position(mobs[i]) for i in order])
 
+    async def test_tower_catalogue(self):
+        ids = [k for group in df.TOWER_GROUPS for k in group]
+        self.assertEqual(len(ids), 12)
+        self.assertCountEqual(ids, [i for i, entry in enumerate(df.TOWERS) if entry])
+        self.s["unlimited"] = True
+        for k in (8, 9, 12):
+            await self.cmd("df_build", [-106.4, .08, -183.6], k, 0)
+            self.assertFalse(self.s["towers"])
+
     async def test_tower_heat_and_target_lock(self):
         for kind in (8, 9):
             with self.subTest(tower=kind):
                 first, second = self.targets((0, 6), (0, 7))
-                self.arm_tower(kind)
-                _, _, delay, power = df.TOWERS[kind]
+                self.arm_tower(0)
+                tier = df.TOWER_FORMS[0].index(kind)
+                self.s["towers"][0]["level"] = tier + 1
+                delay = df.CANNON_DELAY[tier]
+                power = int(df.TOWERS[0][3] * df.TOWER_POWER[tier] + .5)
+                self.h.broadcast_fun = AsyncMock()
                 await df.fire_towers(self.h, self.r, self.s)
                 self.assertEqual(first["hp"], 1000 - power)
+                self.assertEqual(self.h.broadcast_fun.call_args_list[0].args[0][2], kind + 3)
                 self.s["clock"] += delay
                 await df.fire_towers(self.h, self.r, self.s)
                 self.assertLess(first["hp"], 1000 - 2 * power)

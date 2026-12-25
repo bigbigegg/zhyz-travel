@@ -90,7 +90,8 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
     dot.hidden = !active;
     clearTimeout(readyTimer);
     const remaining = Math.ceil((waveReady - performance.now()) / 1000);
-    const item = weapon() === "sword" ? (remaining > 0 ? "剑气 " + remaining + "s" : "右键剑气") :
+    const slash = window.__defense?.active ? "刀气" : "剑气";
+    const item = weapon() === "sword" ? (remaining > 0 ? slash+" " + remaining + "s" : "右键"+slash) :
       window.__defense?.active ? (window.__defense.gun === 4 ? "松开左键投掷" : "右键精瞄") : names[weapons.indexOf(weapon())];
     const lookKey = window.__keyLabel?.("KeyL") || "L";
     button.textContent = active ? item + " · Esc 释放" : "鼠标视角 " + lookKey;

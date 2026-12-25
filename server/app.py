@@ -898,6 +898,7 @@ class DefenseMode(defense.Defense, GameMode):
 
     async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
         await defense.dismount(hub, room, player)
+        defense.store_kit(room, player)
         if room.owner_id == player.id:
             room.owner_id = None
             room.owner_deadline = time.monotonic() + DEFENSE_OWNER_GRACE_S
@@ -5169,7 +5170,6 @@ class CampusHub:
             if len(data) >= 4 and not data[3]:
                 room.visibility = "private"
             room.max_players = DEFENSE_CAPACITY
-            room.unlimited = True  # Playtest economy for newly created defense rooms.
             room.empty_since = now
             self.rooms[rid] = room
             player.last_room_create = now

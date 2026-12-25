@@ -149,6 +149,13 @@ window.createDefenseView=function(kit,{model,gun,grenade,recoil,muzzles,muzzleFl
         grip.rotation.set(-.028*(1-ads)-kick*.045+.32*draw-.144*reload,Math.PI+.29*(1-ads)-.24*reload,-.026+.32*reload,"YXZ");
         right.position.set(-.014,.065,-.238);
         sight=.278;
+      }else if(k===13){
+        // Roll the rifle outward and bring the rear magwell into view.
+        grip.position.z-=.112+.135*reload;
+        grip.position.x-=.069*reload;
+        grip.rotation.y-=.42*reload;
+        grip.rotation.z-=.32*reload;
+        sight=.281;
       }else if(handgun){
         grip.position.set(.132*(1-ads)+sway,-.186+.03*ads+bob-.2*draw+.032*reload,-.444+.047*kick);
         grip.rotation.y=Math.PI+.14*(1-ads)-.49*reload;

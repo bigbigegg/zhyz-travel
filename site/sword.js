@@ -273,7 +273,8 @@
     return window.__defense?.active ? root?.userData.bladeLevel || 1 : 1;
   }
   function bladeGeometry(level) {
-    if (swordGeos[level]) return swordGeos[level];
+    const knife=window.__defense?.active, key=knife?level+3:level;
+    if (swordGeos[key]) return swordGeos[key];
     const K = window.__campusMobKit;
     const pos = [], colors = [], idx = [];
     const dark = 0x16323c, jade = 0x167a78, mint = 0x83ffdd;
@@ -299,6 +300,42 @@
         return [Math.sin(a) * radius, h, Math.cos(a) * radius * aspect, color];
       });
       strip(row(y, r), row(top, r2), true);
+    }
+    if(knife){
+      // Single bevel, clipped point and a recessed fuller on each face.
+      const accent=temper[level]?.color??0xd9964c;
+      const grip=[0x181c21,0x41464a,0x22262a,0x171d21,0x373d41,0x495059,0x20282b,0x232c32];
+      const steel=[0x748491,0xbccada,0x56626e,0x34404a,0x93a2aa,0xdbe6ec,0x505b68,0x445366];
+      collar(-.127,.091,.029,.031,grip,.81);
+      collar(-.137,-.117,.022,.034,steel,.83);
+      collar(-.139,-.137,0,.022,grip,.83);
+      for(let i=0;i<9;i++){
+        const y=-.109+i*.021;
+        collar(y,y+.007,.034,.032,i<level?Array(8).fill(accent):grip,.84);
+      }
+      collar(.08,.095,.036,.074,steel,.37);
+      collar(.095,.109,.074,.068,grip,.37);
+      collar(.109,.113,.068,.03,steel,.37);
+      for(const side of [-1,1]){
+        const row=(y,x,w,z)=>[[-.042*w+x,y,0,0xfaffff],[-.037*w+x,y,z*.55*side,0xadbfd0],
+          [-.019*w+x,y,z*side,0x596b78],[.013*w+x,y,z*side,0x384654],
+          [.021*w+x,y,z*side,0x8399a8],[.027*w+x,y,z*.62*side,0xd4e6ee],[.027*w+x,y,0,0x637480]];
+        const rows=[row(.108,0,.86,.012),row(.155,0,1,.012),row(.325,0,1,.012),
+          row(.382,-.009,.8,.009),row(.46,.002,0,0)];
+        for(let j=1;j<rows.length;j++)strip(rows[j-1],rows[j]);
+        const groove=(y,w)=>[[-w,y,.0124*side,0x9babb2],[0,y,.0125*side,0x121c22],[w,y,.0124*side,0x27343d]];
+        strip(groove(.168,0),groove(.18,.008));
+        strip(groove(.18,.008),groove(.30,.008));
+        strip(groove(.30,.008),groove(.32,0));
+        for(let i=0;i<level;i++){
+          const y=.16+i*.021;
+          strip([[.012,y,.0126*side,accent],[.02,y+.005,.0126*side,accent]],
+            [[.012,y+.01,.0126*side,accent],[.02,y+.015,.0126*side,accent]]);
+        }
+      }
+      const geo=makeGeo(pos,idx);
+      geo.setAttribute("color",new K.F32(colors,3));
+      return swordGeos[key]=geo;
     }
     const metal = [gold, light, gold, bronze, gold, light, gold, bronze];
     const lacquer = [jade, dark, 0x081d2b, dark, jade, dark, 0x081d2b, dark];
@@ -393,7 +430,7 @@
     }
     const geo = makeGeo(pos, idx);
     geo.setAttribute("color", new K.F32(colors, 3));
-    return swordGeos[level]=geo;
+    return swordGeos[key]=geo;
   }
   function buildSword() {
     const K = window.__campusMobKit;
@@ -1156,7 +1193,7 @@
         try {
           swordGroup.updateWorldMatrix(true, false);
           const vi = trail.vi.set(0, 0.14, 0);
-          const vo = trail.vo.set(0, BLADE_TIP, 0);
+          const vo = trail.vo.set(0, window.__defense?.active ? .46 : BLADE_TIP, 0);
           swordGroup.localToWorld(vi);
           swordGroup.localToWorld(vo);
           trail.samples.push({ ix: vi.x, iy: vi.y, iz: vi.z, ox: vo.x, oy: vo.y, oz: vo.z, t: now });
@@ -1617,7 +1654,10 @@
     if (glide || wake?.mesh.visible) updateWake(glide,root,left);
     if (swordGroup?.visible) {
       swordGroup.children[0].geometry=bladeGeometry(swordLevel(root));
-      swordGroup.userData.updateSilk(performance.now());
+      const knife=window.__defense?.active;
+      swordGroup.userData.glow.scale.y=knife ? .52 : 1;
+      swordGroup.children[2].visible=!knife;
+      if(!knife)swordGroup.userData.updateSilk(performance.now());
     }
     if (trail && swingStart) updateTrail(document.timeline?.currentTime ?? performance.now());
     if (flip && flip.legs) applyFlipTuck(flip, flip.currentTuck || 0);

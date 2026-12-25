@@ -35,9 +35,9 @@
         {duration:440,easing:"ease-out"});
     }
   }
-  const names=["M134 加特林","M870","MGL 榴弹","青霜剑","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊"];
-  const store=window.__defenseStore,towers=store.names,gates=["南门","东门","西门"];
-  let loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0;
+  const names=["M134 加特林","M870","MGL 榴弹","战术刀","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊","RPK","QBZ-95"];
+  const store=window.__defenseStore,gates=["南门","东门","西门"];
+  let reserve=[],spent=0,loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0,lastPrimary=0;
   const initialLevels=names.map(()=>1);
   let levels={};
   const level=(id,k)=>levels[id]?.[k]??1;
@@ -183,14 +183,38 @@
       release(true);moving=t;place(t[1]);
     }
   };
+  const keyLabel=code=>window.__keyLabel(code);
+  function shopDistance(){
+    const p=world()?.getPlayer()?.position,h=config.roads[0].at(-1);
+    if(!p)return null;
+    const distance=Math.hypot(p[0]-h[0],p[1]-h[1],p[2]-h[2]);
+    return Math.abs(p[1]-h[1])<=3&&distance<=config.shopRadius?0:Math.ceil(distance/config.unit);
+  }
+  function funds(){
+    return state.unlimited?Infinity:Math.max(0,state.income-spent);
+  }
+  function wallet(){
+    $("dfCash").textContent=state.unlimited?"∞":"军费 "+funds()+"　工事金 "+state.cash;
+  }
+  function receiveKit(kit){
+    ({loadout,owned,ammo,reserve,spent}=kit);
+    selected=loadout.find(k=>k!=null);
+    lastPrimary=previousSlot=loadout.indexOf(selected);
+    loading=pinAt=null;stowAt=nextFire=0;inFlight.length=0;
+    grenadeAt=performance.now()+kit.grenadeMs;
+  }
   function renderShop(){
-    if(shop.open)store.render({state,art,loadout,owned,config,names,place,levels:levels[self]||initialLevels,
+    if(shop.open)store.render({state,art,loadout,owned,config,names,place,ammo,reserve,funds:funds(),distance:shopDistance(),
+      restock(k,fill){send("df_restock",k,fill)},
+      returnHome(){resumeFromShop();travel(false)},
+      levels:levels[self]||initialLevels,
       upgradeWeapon(k,tier){
         if(playing()&&tier<3&&level(self,k)===tier)send("df_upgrade",k,tier);
       },
       buy(slot,k){
         resumeFromShop();
-        if(loadout.includes(k))return choose(loadout.indexOf(k));
+        const current=loadout.indexOf(k);
+        if(current===slot||slot>=3&&current>=0)return choose(current);
         selected=k;
         send("df_buy",slot,k);
       },
@@ -270,7 +294,9 @@
     release(true);
     window.__campusDesktop?.release();
     window.__defenseDial?.hide();
-    store.open(loadout.indexOf(selected));shop.showModal();renderShop();
+    world()?.syncMovement();
+    store.open(loadout.indexOf(selected),shopDistance()===0&&
+      (selected===4?!reserve[4]:config.capacity[selected]&&reserve[selected]<config.capacity[selected]));shop.showModal();renderShop();
   }
   $("dfBuild").onclick=toggleShop;
   $("dfClose").onclick=resumeFromShop;
@@ -293,12 +319,12 @@
       config.barriers.some(([[a,b,c]])=>Math.hypot(x-a,y-b,z-c)<2.4))error="请避开拱门机枪和围挡";
     else if(state.crates?.some(([,c])=>Math.hypot(x-c[0],y-c[1],z-c[2])<2.7))error="请避开补给宝箱";
     else if(!moving&&state.towers.length>=config.maxTowers)error="已达房间布防上限";
-    else if(!moving&&!state.unlimited&&state.cash<config.towers[placing][0])error="补给不足";
+    else if(!moving&&!state.unlimited&&state.cash<config.towers[placing][0])error="工事金不足";
     else if(!window.__defensePlatforms.clearSite(w,p,config.towerHeights[placing]*config.unit))
       error="需要平整的落点和足够的净空";
     site=error?null:p;
     art.preview(placing,dist<limit?p:null,!error,moving?.[0]);
-    $("dfPlace").textContent=towers[placing]+"　·　"+(error||(moving?"左键移动":"左键建造"))+"　/　右键取消";
+    $("dfPlace").textContent=store.towerName(config,placing,moving?.[2]||1)+"　·　"+(error||(moving?"左键移动":"左键建造"))+"　/　右键取消";
     $("dfPlace").style.color=error?"#ff9b7e":"#84f7e1";
   }
   window.addEventListener("pointerdown",e=>{
@@ -372,7 +398,7 @@
     const fight=s.phase==="fight",end=!playing();
     $("dfLife").textContent="◆  水晶 "+s.hp+"%";
     $("dfScore").lastElementChild.style.width=s.hp+"%";
-    $("dfCash").textContent="⬡  "+(s.unlimited?"∞":s.cash)+" 补给";
+    wallet();
     $("dfWave").textContent=`第 ${s.intel?.wave||s.wave||1} 波 · ${s.theme||"无尽"}`;
     $("dfDanger").textContent=fight?`剩余 ${s.remaining}${s.lane==null?"":"　·　"+(s.riftLead?"虚空先锋":gates[s.lane])+"距水晶 "+s.distance+" m"}`:"";
     prompt.hidden=fight||placing!=null;
@@ -380,9 +406,9 @@
     aim.style.top=placing!=null&&!first?"51.5%":"";
     $("dfBuild").disabled=end;
     if(!fight){
-      prompt.firstChild.textContent=({ready:"三拱内院 · 备战",countdown:"入侵信号锁定",break:s.wave%config.bossInterval===0?"击退巢母 · 修复水晶":s.unlimited?"防守成功 · 准备下一波":"防守成功 · 补给 +50",lost:"防线失守"})[s.phase];
+      prompt.firstChild.textContent=({ready:"三拱内院 · 备战",countdown:"入侵信号锁定",break:(s.wave%config.bossInterval===0?"击退巢母":"守住了")+" · 军费 +"+s.bonus[0]+" · 工事金 +"+s.bonus[1],lost:"防线失守"})[s.phase];
       prompt.children[1].textContent=end?`守住 ${s.wave-1} 波 · 全队击败 ${s.kills} 只`:s.phase==="ready"?
-        (station>=0?"无限弹药 · 一发穿透 3 只":"首波低血量尸潮 · 注意虚空之门"):s.phase==="countdown"?s.rifts?.length?"三门夹击 · 虚空之门即将开启":"南门、东门、西门 · 准备迎击":`${s.wait} 秒后下一波 · 可继续建造或升级`;
+        (station>=0?"无限弹药 · 一发穿透 3 只":"击杀全队分红 · 水晶旁按 "+keyLabel("KeyB")+" 买枪补弹"):s.phase==="countdown"?s.rifts?.length?"三门夹击 · 虚空之门即将开启":"南门、东门、西门 · 准备迎击":`${s.wait} 秒后下一波 · ${keyLabel("KeyH")} 回基地 · ${keyLabel("KeyB")} 补弹升级`;
       $("dfPlay").querySelector("kbd").hidden=end;
       $("dfPlay").querySelector("b").textContent=end?"再来一局":s.phase==="ready"?"开始倒计时":"立即开波";
       if(end){
@@ -394,14 +420,26 @@
     renderShop();
   }
   hud.addEventListener("click",e=>e.target.closest("button")?.blur());
+  function cycleSlots(start,step,count){
+    for(let i=1;i<=count;i++){
+      const slot=(start+i*step+count)%count;
+      if(loadout[slot]!=null)return choose(slot);
+    }
+  }
+  function resupplyHint(){
+    return shopDistance()===0?keyLabel("KeyB")+" 商店补给":keyLabel("KeyH")+" 回基地补给";
+  }
   function choose(slot){
     if(station>=0||!playing()||blocked()||slot<0||slot>=loadout.length)return;
     const k=loadout[slot];
+    if(k==null)return;
+    if(k===4&&!reserve[4])return notice("手雷已耗尽 · "+resupplyHint());
     if(placing!=null)stopPlacing();
-    if(slot===3){
+    if(k===4){
       if(selected!==4)previousSlot=Math.max(0,loadout.indexOf(selected));
       window.__defenseDial?.hide();
     }else window.__defenseDial?.show(slot,loadout);
+    if(slot<3)lastPrimary=slot;
     if(selected===k)return;
     release(true);stowAt=0;selected=k;
     send("df_gun",k);
@@ -412,9 +450,11 @@
     const bar=$("dfBar"),button=$("dfReload"),count=ammo[k],capacity=config.capacity[k];
     const low=isGun&&count<=Math.ceil(capacity*.2),cooling=k===4&&grenadeAt>now;
     const tier=level(self,k);
-    if(bar.dataset.level!==String(tier)){
+    const at=loadout.indexOf(k);
+    if(bar.dataset.level!==String(tier)||bar.dataset.slot!==String(at)){
+      bar.dataset.slot=at;
       bar.dataset.level=tier;
-      $("dfTier").textContent="LV "+tier;
+      $("dfTier").textContent=(at>=0&&at<3?"ABC"[at]+" · ":"")+"LV "+tier;
     }
     if(bar.dataset.item!==String(k)){
       bar.dataset.item=k;
@@ -426,11 +466,11 @@
     }
     bar.classList.toggle("loading",!!loading);
     bar.classList.toggle("low",low&&!loading);
-    button.querySelector("strong").textContent=isGun?count:k===3?"近战":cooling?Math.ceil((grenadeAt-now)/1000)+"s":"就绪";
-    button.querySelector("span").textContent=isGun?capacity:"";
+    button.querySelector("strong").textContent=isGun?count:k===3?"近战":cooling?Math.ceil((grenadeAt-now)/1000)+"s":"× "+reserve[4];
+    button.querySelector("span").textContent=isGun?reserve[k]:"";
     button.querySelector("em").textContent=isGun?
-      (loading?"换弹中":low?"立即换弹":"换弹　∞"):k===3?"长按重击 · 右键剑气":cooling?"冷却中":pinAt!=null?"松开投掷":"按住备投";
-    button.querySelector("kbd").hidden=!isGun||!!loading;
+      (loading?"换弹中":!reserve[k]?resupplyHint():low?"立即换弹":"换弹"):k===3?"长按重击 · 右键刀气":!reserve[4]?resupplyHint():cooling?"冷却中":pinAt!=null?"松开投掷":"按住备投";
+    button.querySelector("kbd").hidden=!isGun||!!loading||!reserve[k];
     button.disabled=!isGun;
     button.title=isGun?(loading?"装填中":"换弹"):"";
     if(!loading){
@@ -442,6 +482,7 @@
   function reload(){
     if(station>=0)return;
     const k=guns[self];
+    if(config.capacity[selected]&&!reserve[selected])return notice("备用弹药耗尽 · "+resupplyHint());
     if(playing()&&config.capacity[selected]&&(!loading||selected!==k)&&ammo[selected]<config.capacity[selected]&&placing==null)send("df_reload");
   }
   $("dfReload").onclick=reload;
@@ -466,7 +507,7 @@
       sound(12);
       return;
     }
-    if(socket?.readyState!==1||k===3||k!==selected||k===4&&(!throwing||now<grenadeAt))return;
+    if(socket?.readyState!==1||k===3||k!==selected||k===4&&(!throwing||!reserve[4]||now<grenadeAt))return;
     if(loading&&(k!==1||!ammo[1]))return;
     if(k===0&&ammo[k]&&!spin(now)){
       // Pay the first collision query during spin-up, then aim again at discharge.
@@ -477,7 +518,11 @@
       return;
     }
     if(now<nextFire)return;
-    if(config.capacity[k]&&!ammo[k]){sound(9);reload();nextFire=now+300;return}
+    if(config.capacity[k]&&!ammo[k]){
+      sound(9);reload();nextFire=now+300;
+      if(!reserve[k]){holding=false;stopMotor()}
+      return;
+    }
     if(k===0){
       while(inFlight.length&&now-inFlight[0]>240)inFlight.shift();
       if(inFlight.length>=ammo[0])return;
@@ -525,8 +570,9 @@
     if(station<0&&guns[self]===3)return window.__campusHands?.press("defense");
     if(station<0&&selected===4){
       const now=performance.now();
+      if(!reserve[4])return notice("手雷已耗尽 · "+resupplyHint());
       if(guns[self]===4&&pinAt==null&&now>=Math.max(grenadeAt,nextFire)){
-        pinAt=now;sound(22);paintGun();window.__campusRequestRender?.();
+        pinAt=now;sound(24);paintGun();window.__campusRequestRender?.();
       }
       return;
     }
@@ -578,7 +624,11 @@
     if(e.code==="KeyB")return toggleShop();
     if(e.code==="KeyR")return reload();
     if(e.code==="KeyJ")press();
-    else if(e.code.startsWith("Digit"))choose(Number(e.code.slice(5))-1);
+    else if(e.code==="Digit1"){
+      const current=loadout.indexOf(selected);
+      if(current>=0&&current<3)cycleSlots(current,1,3);
+      else choose(loadout[lastPrimary]==null?loadout.findIndex(k=>k!=null):lastPrimary);
+    }else if(e.code.startsWith("Digit"))choose(Number(e.code.slice(5))+1);
     else travel(e.code==="KeyF",e.code==="KeyF"&&e.shiftKey);
   },true);
   window.addEventListener("keyup",e=>{if(active&&e.code==="KeyJ")release()});
@@ -716,6 +766,8 @@
     }
     if(now>=lastArea){
       $("dfArea").textContent=window.__campusAreaName(pos[0],pos[2]);
+      if(shop.open)renderShop();
+      if(!reserve[guns[self]]&&config.capacity[guns[self]])paintGun();
       lastArea=now+450;
     }
     if(placing!=null&&now>=previewAt){preview(w,pos);previewAt=now+50}
@@ -830,7 +882,7 @@
       }
     }
     if(cmd==="df_repaired"){
-      sound(7);notice("工事耐久已恢复"+(a?" · 消耗 "+a+" 补给":""));
+      sound(7);notice("工事耐久已恢复"+(a?" · 消耗 "+a+" 工事金":""));
     }
     if(cmd==="df_refit"){
       mgHeat=mgAt=0;overheated=false;
@@ -888,7 +940,7 @@
     if(cmd==="df_init"){
       const legend=document.querySelector("#mapLegend .mob-key");
       if(legend)legend.lastChild.textContent="敌人";
-      config=a;guns=c;levels=d||{};loadout=a.loadout.slice();owned=a.owned.slice();selected=guns[self];ammo=a.capacity.slice();
+      config=a;guns=c;levels=d||{};receiveKit(f);
       draw(b);paintGun();window.defenseTutorial.join();
       const home=config.roads[0].at(-1),entry=config.roads[0].at(-2);
       const yaw=Math.atan2(entry[0]-home[0],entry[2]-home[2]);
@@ -907,8 +959,19 @@
       draw(a);
     }
     if(cmd==="df_move"){pending=[a,b];aimUntil=0;travelAt=performance.now()+3000}
+    if(cmd==="df_kit")receiveKit(a);
+    if(cmd==="df_stock"){
+      spent=a;wallet();renderShop();
+      if(b!=null){
+        sound(7);
+        notice(names[b]+" +"+c+(b===4?" 枚":" 发")+(d?" · 军费 −"+d:" · 应急免费"));
+      }
+    }
     if(cmd==="df_loadout"){
-      loadout=a;owned=b;
+      loadout=a;owned=b;spent=c;wallet();
+      const index=a.indexOf(selected);
+      if(index>=0&&index<3)lastPrimary=index;
+      if(guns[self]===selected)paintGun();
       notice("装备完成 · "+names[selected]);renderShop();
     }
     if(cmd==="df_levels"){
@@ -941,7 +1004,7 @@
     if(cmd==="df_reload"){
       if(c&&a===self)stopMotor(true);
       const root=a===self?world()?.getActorRoot():world()?.getRemoteGroup(a)?.children[0];
-      if(root)art?.reload(root,b,c,d);
+      if(root)art?.reload(root,b,c,d,f);
       if(a===self){
         loading=c?{start:performance.now(),duration:c}:null;
         if(c){window.__defenseADS?.release();sound(5)}
@@ -954,7 +1017,9 @@
       if(a[0]>ammo[0])inFlight.length=0;
       if(loading&&k===1&&a[k]>ammo[k])sound(6);
       ammo=a;
-      if(loading&&ammo[k]===config.capacity[k]){loading=null;sound(7)}
+      if(b)reserve=b;
+      if(loading&&c===false){loading=null;sound(7)}
+      if(b)renderShop();
       paintGun();
     }
     if(cmd==="df_removed"){notice("已拆除工事");sound(5)}
@@ -1065,7 +1130,11 @@
     get sword(){return station<0&&active&&guns[self]===3},
     get placing(){return placing!=null},
     get reloading(){return !!loading},
-    cycle:step=>choose(selected===4?previousSlot:(loadout.indexOf(selected)+step+3)%3),
+    cycle(step){
+      const count=loadout.length-1; // Throwables have a dedicated binding.
+      if(selected===4&&loadout[previousSlot]!=null)return choose(previousSlot);
+      if(count>0)cycleSlots(loadout.indexOf(selected),Math.sign(step),count);
+    },
     pose(root,group,distance){
       if(!art)return;
       const id=group?Object.keys(guns).find(i=>world().getRemoteGroup(+i)===group):self;

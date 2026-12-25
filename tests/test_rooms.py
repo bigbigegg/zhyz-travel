@@ -266,18 +266,23 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         host, guest = await self.connect(), await self.connect()
         rid = await self.create(host, public=True)
         state = await self.join(host, rid)
-        self.assertTrue(state["unlimited"])
-        await host.send_json(["df_buy", 1, 9])
-        self.assertEqual(
-            (await self.read_until(host, "df_loadout"))[-1], ["df_loadout", [0, 9, 3, 4], [0, 1, 2, 7, 9]]
-        )
+        self.assertFalse(state["unlimited"])
+        self.assertEqual((state["income"], state["cash"]), (40, 150))
+        await host.send_json(["df_buy", 3, 9])
+        self.assertIn("基地", (await self.read_until(host, "df_error"))[-1][1])
         joined = await self.join(guest, rid)
-        self.assertTrue(joined["unlimited"])
-        self.assertEqual(joined["cash"], state["cash"])
-        await guest.send_json(["df_buy", 0, 5])
-        self.assertEqual(
-            (await self.read_until(guest, "df_loadout"))[-1], ["df_loadout", [5, 7, 3, 4], [0, 1, 2, 7, 5]]
-        )
+        self.assertFalse(joined["unlimited"])
+        room = self.hub.rooms[rid]
+        room.mode_state["income"] += 200
+        for ws in (host, guest):
+            await ws.send_json(["move", *(round(v * 50) for v in app.defense.ROAD[-1]), 0, 0])
+        await host.send_json(["df_buy", 3, 9])
+        self.assertEqual((await self.read_until(host, "df_loadout"))[-1],
+                         ["df_loadout", [5, None, None, 9, 3, 4], [5, 7, 9], 95])
+        await guest.send_json(["df_buy", 1, 12])
+        self.assertEqual((await self.read_until(guest, "df_loadout"))[-1],
+                         ["df_loadout", [5, 12, None, 7, 3, 4], [5, 7, 12], 230])
+        self.assertEqual(room.mode_state["cash"], state["cash"])
 
     async def test_private_gate_reservation_and_refresh(self):
         async with self.client.get("/") as response:

@@ -5,10 +5,15 @@
   const ink="#0a1b29", pale="#e5fcff";
   const routes=["#ffac52","#c397ff","#46d9ff"], names=["南","东","西"];
   const roadNames=["中轴","东道","外环","田径场","转盘","教学区"];
-  const groups=["动能","控制","爆破","防空","能量","区域"];
-  const colors=["#ffda7a","#58f4dc","#ff7761","#7fc2ff","#c9a2ff","#d5f77e"];
-  const towerGroup=[0,1,2,3,0,5,4,2,0,4,1,5,0,2,5];
-  const towerColor=kind=>colors[towerGroup[kind]]||pale;
+  // Construction IDs are stable through upgrades. Use the same legend as the shop.
+  let catalogue,towerGroup=[];
+  function syncLegend(config){
+    if(catalogue===config.towerGroups)return;
+    catalogue=config.towerGroups;
+    towerGroup=[];
+    catalogue.forEach((ids,i)=>ids.forEach(k=>towerGroup[k]=i));
+  }
+  const towerColor=kind=>window.__defenseStore.palette[towerGroup[kind]]||pale;
   // Repaint only labels crossed by routes at their native campus coordinates.
   const landmarks=[["厚德楼",-104,231],["生活区",-114,69],["教学区",-91,-97]];
   const W=240,H=400;
@@ -118,10 +123,6 @@
       }
     }else if(group===3){
       path(ctx,[[0,-3.6],[3,2.7],[0,1.5],[-3,2.7]],true);fill(ctx,c);
-    }else if(group===4){
-      path(ctx,[[2,-3.9],[-2.8,.6],[0,.4],[-1.6,3.9],[2.8,-.6],[.2,-.6]],true);fill(ctx,c);
-    }else if(group===5){
-      path(ctx,[[-3,2],[0,-2.7],[3,2]],true);line(ctx,c,1.3);
     }else dot(ctx,0,0,1.94,c);
     ctx.restore();
     if(level>1)for(let i=0;i<level;i++)dot(ctx,x+(i-(level-1)/2)*3,y+7,1.11,c,ink,.55);
@@ -178,8 +179,8 @@
       ctx.restore();
       type(ctx,next.some(id=>!active.includes(id))?"下波新增路线":"其他路线",193,144,8.6,"#aec6d7");
     }
-    plate(ctx,192,188,82,58,5);fill(ctx,"#0c202ee6");line(ctx,"#abcbd647",.8);
-    groups.forEach((name,i)=>{
+    plate(ctx,192,180,82,42,5);fill(ctx,"#0c202ee6");line(ctx,"#abcbd647",.8);
+    window.__defenseStore.groups.forEach((name,i)=>{
       const x=161+(i%2)*39,y=172+Math.floor(i/2)*16;
       towerMark(ctx,x,y,towerGroup.indexOf(i),1,false);
       type(ctx,name,x+17,y,8.7,pale);
@@ -377,6 +378,7 @@
   }
   window.drawDefenseMini=function(g,x,y,boundary,native,player,yaw,config,s){
     if(!s.routes?.length)return false;
+    syncLegend(config);
     if(!mini||mini.key!==s.routes.join()||mini.roads!==config.roads||mini.layer.width!==g.canvas.width)
       mini=chart(g,x,y,boundary,native,config,s);
     mini.painted=performance.now();
@@ -427,6 +429,7 @@
 
   window.drawDefenseMap=function(ctx,players,x,y,config,state){
     if(!config?.roads?.length)return;
+    syncLegend(config);
     const small=!document.getElementById("tourBox")?.classList.contains("map-expanded");
     const active=state?.routes||[0,1,2],next=state?.nextRoutes||[];
     const key=active.join(",")+"|"+next.join(",");

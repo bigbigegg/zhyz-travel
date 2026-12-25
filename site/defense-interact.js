@@ -162,11 +162,11 @@
     return {hp,max,cost,poor:cost>state.cash};
   }
   function repairText(q) {
-    return (q.hp?"修复":"重建")+(q.cost?" · "+q.cost+" 补给":" · 免费")+(q.poor?"（不足）":"");
+    return (q.hp?"修复":"重建")+(q.cost?" · "+q.cost+" 工事金":" · 免费")+(q.poor?"（不足）":"");
   }
   function paint() {
     const [,kind,tier] = target;
-    name.textContent = window.__defenseStore.names[kind];
+    name.textContent = window.__defenseStore.towerName(config,kind,tier);
     panel.dataset.tier = tier;
     const q=quote();
     level.textContent = "Lv." + tier + (q.hp<100?" · "+(q.hp?q.hp+"%":"已停机"):"");
@@ -177,8 +177,8 @@
     const maxed = tier >= 3, poor = !state.unlimited && state.cash < cost();
     upgrade.classList.toggle("unavailable", maxed || poor);
     upgrade.firstElementChild.hidden = maxed || poor;
-    upgrade.lastElementChild.textContent = maxed ? "已满级" : poor ? "补给不足" :
-      state.unlimited ? "升级" : "升级 · " + cost();
+    upgrade.lastElementChild.textContent = maxed ? "已满级" : poor ? "工事金不足" :
+      state.unlimited ? (kind===0&&!maxed?"升级为"+window.__defenseStore.towerName(config,kind,tier+1):"升级") : "升级 · " + cost();
     remove.classList.toggle("confirm", !!confirmUntil);
     remove.lastElementChild.textContent = confirmUntil ? "再按一次拆除" : "拆除";
     panel.hidden = false;
