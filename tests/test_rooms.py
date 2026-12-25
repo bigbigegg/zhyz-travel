@@ -159,6 +159,10 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         for args, expected in (
             ([5, "track"], (5, "track")),
             ([2, "track"], (2, "track")),
+            ([2, "zh2z"], (2, "zh2z")),
+            ([7, "zh2z"], (7, "zh2z")),
+            ([7, "zhongshan"], (7, "zhongshan")),
+            ([0, "zhongshan"], (0, "zhongshan")),
             ([2, ""], (2, "")),
             ([8], (0, "polo")),
             ([9], (0, "track")),

@@ -8,7 +8,7 @@ import struct
 import statistics
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-GLB_PATH = ROOT / "site" / "large" / "campus-29745ccb16c05480.glb"
+GLB_PATH = ROOT / "site" / "large" / "campus-fffea98764ad63f8.glb"
 
 # Real-world physical span (meters per 1.0 UV repeat) of each Poly Haven pack
 PACK_REAL_METERS = {

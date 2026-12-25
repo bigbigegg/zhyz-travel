@@ -6,7 +6,10 @@
     ["香芋紫", "#ac8bff"], ["晴空蓝", "#54baff"], ["薄荷青", "#28d7b0"],
     ["青苹果", "#9bdd43"], ["奶白", "#fff4db"]
   ];
-  const kits = [["", "原皮"], ["polo", "蓝精灵"], ["track", "红蓝校服"]];
+  const kits = [
+    ["", "原皮"], ["polo", "蓝精灵"], ["track", "红蓝校服"],
+    ["zh2z", "珠海二中校服"], ["zhongshan", "中山装"]
+  ];
   const key = "zhyz.look.v2";
   let live, confirmed;
 
@@ -46,8 +49,8 @@
       <div class="lookSwatches" role="group" aria-label="肤色">
         ${skins.map(([name, hex], i) => `<button type="button" data-color="${i}"><i style="background:${hex}"></i>${name}</button>`).join("")}
       </div>
-      <b>校服</b>
-      <div class="lookKits" role="group" aria-label="校服">
+      <b>服装</b>
+      <div class="lookKits" role="group" aria-label="服装">
         ${kits.map(([id, name]) => `<button type="button" data-kit="${id}"><i></i><span>${name}</span></button>`).join("")}
       </div>`;
     const colors = host.querySelectorAll("[data-color]");

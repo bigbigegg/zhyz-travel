@@ -12,7 +12,7 @@
 
 | 校园 | 《校园防线 2126》防守目标 | GitHub 项目 |
 |---|---|---|
-| 珠海一中 | 三拱内院 | [bigbigegg/zhyz-travel](https://github.com/bigbigegg/zhyz-travel) |
+| 珠海一中 | 三拱内院 | [revalue-o/zh1z-campus](https://github.com/revalue-o/zh1z-campus) |
 | 珠海二中 | 中心广场 | [MiaoYoH/zh2z-campus](https://github.com/MiaoYoH/zh2z-campus) |
 | 中山大学珠海校区 | 公共教学楼东侧草坪 | [lichh53/sysu-zhuhai-3d](https://github.com/lichh53/sysu-zhuhai-3d) |
 
@@ -59,7 +59,7 @@
 
 ```json
 {
-  "/local-assets/campus-29745ccb16c05480.glb": "<signed-url>",
+  "/local-assets/campus-fffea98764ad63f8.glb": "<signed-url>",
   "/local-assets/car-benchi.glb": "<signed-url>",
   "/local-assets/ice-shield.glb": "<signed-url>",
   "/tour-3c5557f5aaed.js": "<signed-url>"
@@ -88,7 +88,7 @@ python3 -m venv .venv
 
 默认 `server/app.py` 监听 `4173`；`start.cmd` 默认监听 `80`，本机浏览器打开对应地址即可，局域网设备用本机局域网 IP 访问。可用 `--host` / `--port` 或环境变量 `HOST` / `PORT` 覆盖。
 
-大模型文件位于 `site/large/campus-29745ccb16c05480.glb`、`site/large/car-benchi.glb`、`site/large/ice-shield.glb`：
+大模型文件位于 `site/large/campus-fffea98764ad63f8.glb`、`site/large/car-benchi.glb`、`site/large/ice-shield.glb`：
 
 - 本地/局域网模式：由 `server/app.py` 的 `/local-assets/...` 路由直接吐流（校园模型以 `Content-Encoding: gzip` 返回预压缩文件）
 - 互联网模式：如果本地配置了 `server/oss_urls.json`，则从其中的签名地址加载
@@ -100,7 +100,7 @@ python3 -m venv .venv
 | 资源 | 路径 | 大小 | 用途 |
 |------|------|------|------|
 | 动作音效 | `/local-assets/action-c93247f6d3a11eb3.wav` | 128 KiB | 轻功、挥剑、命中 |
-| 一中地图 | `/local-assets/campus-29745ccb16c05480.glb` | ~25MB (gzip) | 主场景 |
+| 一中地图 | `/local-assets/campus-fffea98764ad63f8.glb` | 31.95 MB (gzip) | 主场景 |
 | 二中地图 | `/maps/zh2z.js` | ~371 KB | 程序化校园场景 |
 | 中大珠海地图 | `/maps/sysu.js` 和 `/maps/sysu-c277e5868457350e.bin` | ~11.3 MB | 场景模块和压缩模型 |
 | 汽车模型 | `/local-assets/car-benchi.glb` | ~2MB | 汽车形象 |
@@ -263,6 +263,12 @@ python3 -m venv .venv
 ## 地图维护
 
 房主建房时锁定校园。队员进房才加载对应场景，跨校园切房会重新载入。二中和中大的战场配置分别位于 `server/defense_zh2z.py`、`server/defense_sysu.py`，碰撞和视线查询共用 `server/campus_geometry.py`。
+
+### 珠海一中地图快照
+
+一中采用 [zh1z-campus V3.3.0](https://github.com/revalue-o/zh1z-campus/tree/bb16d5c) 所附的地图，保留[原项目 MIT 许可](maps/zh1z/LICENSE)。上游地图标签为 `map-ac4e310893c70ff3`，压缩包 31,954,356 字节。文件名取解压后 GLB 的 SHA-256 前 16 位。更新时请核对上游 `assets/map.lock.json` 与 `assets/campus.map.json` 的摘要，保持 gzip 格式，OSS 元数据应包含 `Content-Encoding: gzip`。
+
+更新导航时，在项目根目录运行 `npm --prefix maps install`，再执行 `node tools/sync-zh1z.cjs ../zh1z-campus` 同步室内导航和地面数据。核对室外 NPC 网格后，运行 `node tools/bake-defense-geometry.cjs` 重建防线碰撞，运行 `node tools/bake-stairs.cjs` 同步楼梯数据，并用 `python3 -m unittest discover -s tests` 检查路线。
 
 ### 本地准备中大模型
 

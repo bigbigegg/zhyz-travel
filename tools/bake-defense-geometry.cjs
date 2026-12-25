@@ -2,7 +2,7 @@
 // meshes only. Each 4 m tile contains 8 x 8 columns with two 192-bit masks
 // (floor and line-of-sight obstruction), at 25 cm vertical resolution.
 const fs = require("node:fs"), zlib = require("node:zlib");
-const raw = fs.readFileSync("site/large/campus-29745ccb16c05480.glb");
+const raw = fs.readFileSync("site/large/campus-fffea98764ad63f8.glb");
 const glb = raw[0] === 31 ? zlib.gunzipSync(raw) : raw;
 const end = 20 + glb.readUInt32LE(12);
 const data = JSON.parse(glb.toString("utf8",20,end));
@@ -49,10 +49,10 @@ function triangle(a,b,c) {
 }
 for(const node of data.nodes){
   // Skip landscaping, furniture, trees and water. Terrain uses the existing navigation grid.
-  if([7,8,13,14,15,16].includes(parseInt(node.extras.layer))) continue;
+  if([7,8,13,14,15,16,29].includes(parseInt(node.extras.layer))) continue;
   if(node.children || node.matrix) throw Error("Expected flat campus transforms");
   const [x,y,z,w]=node.rotation||[0,0,0,1], scale=node.scale||[1,1,1];
-  const [tx,ty,tz]=node.translation;
+  const [tx,ty,tz]=node.translation || [0,0,0];
   for(const prim of data.meshes[node.mesh].primitives){
     const positions=accessor(prim.attributes.POSITION),indices=accessor(prim.indices);
     const points=[];

@@ -591,11 +591,12 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 <dl><dt>绘制调用</dt><dd id="calls"></dd><dt>三角形</dt><dd id="triangles"></dd><dt>画布像素</dt><dd id="pixels"></dd></dl>
 <div><button id="autoQuality" class="active" aria-pressed="true">自动</button><button id="fullQuality" aria-pressed="false">原画</button><button id="fastMotion" aria-pressed="false">流畅</button></div>
 <p id="perfNote">自动调节分辨率和远景。</p></aside>
-<div id="cover" data-model="/local-assets/campus-29745ccb16c05480.glb" data-bytes="133112868"><div class="loading"><div class="loadTop">珠海一中<span>梅华西路校本部</span></div>
+<div id="cover" data-model="/local-assets/campus-fffea98764ad63f8.glb" data-bytes="162904692"><div class="loading"><div class="loadTop">珠海一中<span>梅华西路校本部</span></div>
 <strong>和平三角洲-珠海校园<span class="cover-fan-badge">私服</span></strong><progress id="progress" max="100" value="0"></progress>
 <div role="status" id="loadState">请选择模式后进入游戏</div><div id="loadEta" hidden></div><small id="loadSize"></small><button id="retry" hidden>重新加载</button></div></div>
 <script defer src="campus-net.js"></script>
 <script defer src="appearance.js"></script>
+<script defer src="campus-tailor.js"></script>
 <script defer src="lookdev.js"></script>
 <script defer src="theme.js"></script>
 <script defer src="mode-lobby.js"></script>
@@ -660,7 +661,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   var cover = document.getElementById("cover");
   var carMeta = document.querySelector('meta[name="car-model"]');
   if (!local) {
-    var campusRemote = OSS_URLS["/local-assets/campus-29745ccb16c05480.glb"];
+    var campusRemote = OSS_URLS["/local-assets/campus-fffea98764ad63f8.glb"];
     var carRemote = OSS_URLS["/local-assets/car-benchi.glb"];
     if (cover && campusRemote) cover.dataset.model = campusRemote;
     if (carMeta && carRemote) carMeta.setAttribute("content", carRemote);
@@ -898,7 +899,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     </header>
     <section class="mode-news" aria-label="本次更新">
       <b>本次更新</b>
-      <span>《校园防线 2126》新增珠海二中、中大珠海地图和 RPG 火箭筒。建房时选择校园，靠近基地弹药箱按 T 免费补齐弹药。</span>
+      <span>珠海一中地图更新，新增耕读园、梦想剧场、图书馆连廊和高三楼藤廊。新增珠海二中夏季校服和中山装，在设置里自由搭配。</span>
     </section>
     <button class="mode-opt selected" type="button" data-room="0">
       <span class="mode-opt-head"><b>自由漫游</b><span class="mode-online" data-online="0"></span></span>

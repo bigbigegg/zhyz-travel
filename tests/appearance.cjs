@@ -15,7 +15,13 @@ apply({color:5, uniform:"track"});
 assert.deepEqual(saved, {name:"访客", enabled:false, color:5, uniform:"track"});
 
 const combos = kits.flatMap(([uniform]) => skins.map((_, color) => ({color, uniform})));
-assert.equal(combos.length, 24);
+assert.equal(combos.length, 40);
+assert.deepEqual(kits.map(([id]) => id), ["", "polo", "track", "zh2z", "zhongshan"]);
+for (const look of combos) {
+  apply(look);
+  assert.deepEqual(saved, {name:"访客", enabled:false, ...look});
+  assert.deepEqual(normalize(profile()), look);
+}
 const random = Math.random;
 try {
   for (const current of combos) {
@@ -28,4 +34,4 @@ try {
     assert.equal(choices.size, 0);
   }
 } finally { Math.random = random; }
-console.log("Appearance: legacy profiles and 24 × 23 shuffle outcomes passed");
+console.log("Appearance: legacy profiles and 40 × 39 shuffle outcomes passed");

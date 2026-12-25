@@ -11,7 +11,7 @@
   const deploy = window.__DEPLOY_CONFIG__ || {};
   $("modeVersion").textContent = (deploy.env === "test" ? "测试服 · " : "") + "版本 " + (deploy.version || "开发版");
   const campuses={
-    zhyz:["珠海一中","三拱内院","bigbigegg/zhyz-travel"],
+    zhyz:["珠海一中","三拱内院","revalue-o/zh1z-campus"],
     zh2z:["珠海二中","中心广场","MiaoYoH/zh2z-campus"],
     sysu:["中大珠海","教学楼草坪","lichh53/sysu-zhuhai-3d"]
   };

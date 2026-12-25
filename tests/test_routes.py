@@ -1,5 +1,6 @@
 """Static navigation and wave routing contracts for the defense map."""
 
+import gzip
 import hashlib
 import json
 import math
@@ -43,6 +44,19 @@ class RouteTests(unittest.TestCase):
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
         shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense"))
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
+
+    def test_zhyz_model_matches_preallocated_buffer_and_snapshot(self):
+        entry = (app.SITE_DIR / "index.html").read_text(encoding="utf-8")
+        name, decoded = re.search(r'data-model="/local-assets/(campus-[0-9a-f]+\.glb)" data-bytes="([0-9]+)"', entry).groups()
+        model = app.SITE_DIR / "large" / name
+        self.assertEqual(model.stat().st_size, app.game_assets()["models"]["campus"])
+        digest = hashlib.sha256()
+        with gzip.open(model, "rb") as f:
+            while chunk := f.read(1024 * 1024):
+                digest.update(chunk)
+            self.assertEqual(f.tell(), int(decoded))
+        self.assertEqual(digest.hexdigest(), "fffea98764ad63f8b68f1e5270525ed65a61f56f92fcf68517fa3dfd8ed9e90a")
+        self.assertEqual(name, f"campus-{digest.hexdigest()[:16]}.glb")
 
     def test_radio_covers_wave_plans_and_countdown(self):
         site = Path(__file__).resolve().parents[1] / "site"

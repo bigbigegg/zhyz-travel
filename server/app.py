@@ -148,7 +148,8 @@ def is_local_or_lan_client(request: web.Request) -> bool:
         ip = ip.ipv4_mapped
     return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
 MAX_PLAYERS = 40
-# 8 种普通颜色 + 蓝精灵(polo) + 红蓝校服(track)
+# Colors 8 and 9 remain reserved for legacy yellow + uniform presets.
+PLAYER_UNIFORMS = ("polo", "track", "zh2z", "zhongshan")
 COLOR_COUNT = 10
 NEAR_DISTANCE_M = 30.0
 # 鞭炮限流：客户端按 0.5 秒一个节流，服务端留一点网络抖动余量。
@@ -1430,7 +1431,7 @@ class CampusHub:
             color = 0
         if color in (8, 9):
             return 0, "polo" if color == 8 else "track"
-        return color, uniform if uniform in ("polo", "track") else ""
+        return color, uniform if uniform in PLAYER_UNIFORMS else ""
 
     async def schedule_loop(self) -> None:
         """课表铃声：每 10s 检查是否跨越时段边界，跨越时全服广播 bell 事件。"""
@@ -5399,7 +5400,7 @@ async def deploy_config(_: web.Request) -> web.Response:
 async def campus_model(_: web.Request) -> web.StreamResponse:
     """site/campus-*.glb is stored gzip-compressed; tell the browser to decode it."""
     return web.FileResponse(
-        SITE_DIR / "large" / "campus-29745ccb16c05480.glb",
+        SITE_DIR / "large" / "campus-fffea98764ad63f8.glb",
         headers={
             "Content-Type": "application/octet-stream",
             "Content-Encoding": "gzip",
@@ -5497,7 +5498,7 @@ def make_app() -> web.Application:
     app.router.add_post("/api/admin/team-max", hub.api_admin_team_max)
     app.router.add_post("/api/admin/defense-max-rooms", hub.api_admin_defense_max_rooms)
     app.router.add_post("/api/admin/zombie-config", hub.api_admin_zombie_config)
-    app.router.add_get("/local-assets/campus-29745ccb16c05480.glb", campus_model)
+    app.router.add_get("/local-assets/campus-fffea98764ad63f8.glb", campus_model)
     app.router.add_get("/local-assets/car-benchi.glb", car_model)
     app.router.add_get("/local-assets/ice-shield.glb", ice_shield_model)
     app.router.add_get("/local-assets/action-c93247f6d3a11eb3.wav", action_audio)
