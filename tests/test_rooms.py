@@ -14,6 +14,13 @@ from aiohttp.test_utils import TestClient, TestServer
 from server import app
 
 
+class RoomDefaultTests(unittest.TestCase):
+    def test_room_limit_defaults_by_environment(self):
+        for env, limit in (("test", 10), ("prod", 5)):
+            with patch.object(app, "_server_env", return_value=env):
+                self.assertEqual(app._new_admin_config()["defenseMaxRooms"], limit)
+
+
 class RoomTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         hub = self.hub = object.__new__(app.CampusHub)

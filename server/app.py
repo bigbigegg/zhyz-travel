@@ -89,7 +89,7 @@ def _new_admin_config() -> dict[str, Any]:
         "npcCount": 0,
         "npcWeights": dict(NPC_DEFAULT_WEIGHTS),
         "teamMax": TEAM_MAX_DEFAULT,
-        "defenseMaxRooms": DEFENSE_MAX_ROOMS,
+        "defenseMaxRooms": _default_defense_limit(),
         "zombieConfig": dict(ZOMBIE_DEFAULT_CONFIG),
     }
 
@@ -333,7 +333,10 @@ ROOM_JIANGSHI_ID = 1
 USER_ROOMS_ENABLED = False  # 用户自建房：架构已预留，本期不开放入口
 ROOM_IDLE_DESTROY_S = 600.0
 DEFENSE_SEAT_S = 180.0  # 选择房间后预留下载地图的时间
-DEFENSE_MAX_ROOMS = 5
+def _default_defense_limit() -> int:
+    return 10 if _server_env() == "test" else 5
+
+
 DEFENSE_ROOM_LIMIT = 64
 DEFENSE_OWNER_GRACE_S = 30.0
 DEFENSE_CAPACITY = 6
@@ -1540,7 +1543,7 @@ class CampusHub:
                 cfg["npcWeights"] = _normalize_npc_weights(cfg.get("npcWeights")) or dict(NPC_DEFAULT_WEIGHTS)
                 cfg["teamMax"] = _normalize_team_max(cfg.get("teamMax")) or TEAM_MAX_DEFAULT
                 if not _valid_room_limit(cfg.get("defenseMaxRooms")):
-                    cfg["defenseMaxRooms"] = DEFENSE_MAX_ROOMS
+                    cfg["defenseMaxRooms"] = _default_defense_limit()
                 cfg["zombieConfig"] = _normalize_zombie_config(cfg.get("zombieConfig")) or dict(ZOMBIE_DEFAULT_CONFIG)
                 return cfg
         except Exception:
@@ -1831,7 +1834,7 @@ class CampusHub:
         return web.json_response({"ok": True, "teamMax": val})
 
     def _defense_max_rooms(self) -> int:
-        return self.admin_config.get("defenseMaxRooms", DEFENSE_MAX_ROOMS)
+        return self.admin_config.get("defenseMaxRooms", _default_defense_limit())
 
     async def api_admin_defense_max_rooms(self, request: web.Request) -> web.Response:
         _, err = self._admin_guard(request)
