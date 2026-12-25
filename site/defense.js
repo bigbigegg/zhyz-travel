@@ -371,7 +371,7 @@
     $("dfLife").textContent="◆  水晶 "+s.hp+"%";
     $("dfScore").lastElementChild.style.width=s.hp+"%";
     $("dfCash").textContent="⬡  "+(s.unlimited?"∞":s.cash)+" 补给";
-    $("dfWave").textContent=`第 ${["break","countdown"].includes(s.phase)?s.wave+1:s.wave||1} 波 · 无尽`;
+    $("dfWave").textContent=`第 ${s.intel?.wave||s.wave||1} 波 · ${s.theme||"无尽"}`;
     $("dfDanger").textContent=fight?`剩余 ${s.remaining}${s.lane==null?"":"　·　"+(s.riftLead?"虚空先锋":gates[s.lane])+"距水晶 "+s.distance+" m"}`:"";
     prompt.hidden=fight||placing!=null;
     aim.hidden=end||station<0&&guns[self]===3&&placing==null;
@@ -626,26 +626,26 @@
     send("df_guard");
   }
   $("dfGuard").onclick=toggleGuard;
-  function warnShot(delay){
+  function warnShot(delay,kind){
     threatUntil=performance.now()+delay*1000;
-    threat.textContent="远程锁定 · 横移躲避"+(guard.cooling()?"":guard.active()?"或面向射手":"或按 "+window.__keyLabel("KeyE")+" 迎击");
+    threat.textContent=(kind==="spitter"?"双发酸液":kind==="lancer"?"棱光重击":"远程锁定")+" · 横移躲避"+(guard.cooling()?"":guard.active()?"或面向射手":"或按 "+window.__keyLabel("KeyE")+" 迎击");
     threat.classList.remove("hurt","blocked");
     threat.hidden=false;
   }
   function attacks(events){
     const w=world(),pos=w?.getPlayer()?.position,now=performance.now();
     if(!pos||!config||$("cover"))return;
-    for(const [kind,id,target,value,name,point] of events){
+    for(const [kind,id,target,value,name,point,absorbed=0,side=0] of events){
       const warning=kind==="warn";
       if(warning){
         const group=w.getRemoteGroup(id);
         if(group)group.userData.strike={at:now+value*1000,delay:value*1000};
       }
       if(kind==="block"){
-        guard.block(target);
+        const total=guard.block(target,absorbed,side);
         if(target===self){
-          threatUntil=now+520;
-          threat.textContent="护盾格挡 · "+name.split("·")[0];
+          threatUntil=now+720;
+          threat.textContent=(total>absorbed?"连续格挡":"护盾格挡")+"  "+total+"  ·  "+name.split("·")[0];
           threat.classList.remove("hurt");
           threat.classList.add("blocked");
           threat.hidden=false;

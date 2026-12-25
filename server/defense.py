@@ -340,6 +340,7 @@ def status(room, include_towers=True):
         "unlimited": s["unlimited"],
         "crates": [[i, c["pos"]] for i, c in s["crates"].items()],
     }
+    payload["theme"] = wave_plan(route_wave)[0]
     if s["phase"] == "ready" or s["phase"] in WAIT_PHASES:
         payload["intel"] = forecast(route_wave, s["serial"])
     payload["seats"] = [m["owner"] for m in s["mounts"]]
@@ -368,10 +369,43 @@ SPECIES = {
     "bastion": ("盾角犀", 2.1, 0.76, 20),
     "hound": ("脊猎犬", 0.77, 1.21, 8),
     "oracle": ("垂星祭司", 1.34, 0.88, 13),
+    "spitter": ("裂囊蛛", .85, 1.04, 9),
+    "lancer": ("棱光猎手", 1.14, .94, 12),
 }
 OPENING = ("infected", "infected", "infected", "infected", "sprinter")
-FORMATION = ("hound", "leaper", "herald", "scout", "brute", "infected", "mantis", "stalker",
-             "sprinter", "bastion", "oracle", "manta", "hound")
+
+# Separate rotations keep boss escorts independent of normal wave themes.
+# A short motif distributes escorts through the formation instead of a single clump.
+ASSAULTS = (
+    ("猎群突袭", ("hound", "sprinter", "hound", "leaper", "hound")),
+    ("酸雨伏击", ("spitter", "infected", "spitter", "stalker", "infected")),
+    ("低空封锁", ("scout", "manta", "leaper", "scout", "manta")),
+    ("棱光狙击", ("lancer", "stalker", "lancer", "hound", "stalker")),
+    ("破阵重甲", ("bastion", "infected", "infected", "brute", "infected", "infected")),
+    ("刃潮冲锋", ("mantis", "sprinter", "mantis", "herald", "sprinter")),
+    ("祭司夜巡", ("oracle", "scout", "stalker", "oracle", "stalker")),
+    ("地面潜袭", ("stalker", "leaper", "stalker", "hound")),
+    ("交叉火力", ("spitter", "lancer", "sprinter", "spitter", "sprinter")),
+    ("雷翼风暴", ("manta", "herald", "manta", "scout", "manta")),
+    ("铁壁推进", ("brute", "infected", "spitter", "infected", "brute", "infected")),
+    ("狂热奔袭", ("sprinter", "leaper", "herald", "sprinter", "leaper")),
+)
+ESCORTS = (
+    ("巢母降临", ("infected", "hound", "spitter", "infected", "hound")),
+    ("巢母禁卫", ("bastion", "scout", "lancer", "scout", "scout")),
+    ("巢母怒潮", ("mantis", "oracle", "leaper", "mantis", "leaper")),
+)
+
+
+def wave_plan(wave):
+    if wave == 1:
+        return "尸潮压境", OPENING
+    bosses, stage = divmod(wave, BOSS_INTERVAL)
+    if not stage:
+        return ESCORTS[(bosses-1) % len(ESCORTS)]
+    return ASSAULTS[(wave-2-bosses) % len(ASSAULTS)]
+
+
 AIR = frozenset(("scout", "manta", "oracle"))
 ARMORED = frozenset(("brute", "brood", "bastion"))
 # Shared with rendering so each silhouette scales with its hit volume.
@@ -386,7 +420,7 @@ def wave_entry(w, index, serial):
     """One schedule for both the planning display and live spawns."""
     size = wave_size(w)
     boss = w % BOSS_INTERVAL == 0 and index == size - 1
-    formation = OPENING if w == 1 else FORMATION
+    _, formation = wave_plan(w)
     kind = "brood" if boss else formation[serial % len(formation)]
     rift = rift_schedule(w).get(index)
     if rift is not None:
@@ -409,7 +443,7 @@ def forecast(wave, serial):
         kind, lane = wave_entry(wave, i, serial + i)
         counts[kind] = counts.get(kind, 0) + 1
         lanes[lane] += 1
-    return {"wave": wave, "counts": counts, "lanes": lanes}
+    return {"wave": wave, "theme": wave_plan(wave)[0], "counts": counts, "lanes": lanes}
 
 
 def spawn(room):
@@ -550,8 +584,15 @@ def passing_attack(z, targets, clock, walkable, events, s=None):
 # The guard is personal, with a horizontal arc matching the rendered panel.
 # Use real seconds for player abilities, simulation time for enemy movement.
 GUARD_TIME, GUARD_CD = 5, 12
-RANGED = {"scout": (17, 12, 4.8), "oracle": (23, 19, 4.1)}
+# Reach, damage per hit, cooldown, wind-up, projectile speed, second shot delay.
+RANGED = {
+    "scout": (17, 12, 4.8, .8, 24, 0),
+    "oracle": (23, 19, 4.1, .8, 24, 0),
+    "spitter": (15, 7, 4.4, .65, 17, .32),
+    "lancer": (29, 24, 6.2, 1.32, 42, 0),
+}
 DISRUPTION = 1.2
+FIRING_DISTANCE = {"spitter": 5.5 * UNIT, "lancer": 8 * UNIT}
 
 
 def guarded(player, pos, source, now):
@@ -581,21 +622,24 @@ def ranged_attack(z, s, targets, effects):
         if z.pop("charge", None):
             effects.append(["cancel", z["id"]])
         return False
+    kind = z["type"]
+    reach, damage, interval, delay, speed, second = RANGED[kind]
     if "charge" in z:
         due, tower, target, aim = z["charge"]
         if clock < due:
             return True
         del z["charge"]
         origin = position(z)
-        flight = max(.35, math.dist(origin, aim) / (24 * UNIT))
-        s["bolts"].append((clock + flight, z["id"], tower, target, origin, aim,
-                           RANGED[z["type"]][1], z["name"]))
-        effects.append(["bolt", z["id"], origin, aim, flight])
+        flight = max(.30 if kind == "lancer" else .35, math.dist(origin, aim) / (speed * UNIT))
+        # Both sacs discharge at once, with the second glob travelling more slowly.
+        # Each arrival independently checks for cover, a dodge or a raised shield.
+        for offset in ((0, second) if second else (0,)):
+            s["bolts"].append((clock + flight + offset, z["id"], tower, target, origin, aim, damage, z["name"]))
+        effects.append(["bolt", z["id"], origin, aim, flight, tower, target, kind, second])
         return False
     if "strike" in z or clock < z.get("scan", 0):
         return False
     z["scan"] = clock + .55
-    reach, _, interval = RANGED[z["type"]]
     origin = position(z)
     choices = []
     for pid, (player, pos) in targets.items():
@@ -618,12 +662,11 @@ def ranged_attack(z, s, targets, effects):
     for _, tower, target, aim, stats in sorted(choices, key=lambda row: (row[1], row[0]))[:4]:
         if not geometry.visible(origin, aim, .93) or behind_cover(s, origin, aim):
             continue
-        delay = .8
         z["yaw"] = math.atan2(aim[0] - origin[0], aim[2] - origin[2])
         z["charge"] = (clock + delay, tower, target, tuple(aim))
         z["scan"] = clock + interval
         stats["threat_after"] = clock + (4.8 if tower else 2.4)
-        effects.append(["charge", z["id"], origin, aim, delay, tower, target])
+        effects.append(["charge", z["id"], origin, aim, delay, tower, target, kind])
         return True
     return False
 
@@ -686,7 +729,7 @@ async def hit(hub, room, z, damage, owner=None):
 def ray_hit(z, origin, direction, limit, scatter):
     """Intersect the fixed sight line with the monster silhouette, expanded only for buckshot."""
     kind = z["type"]
-    low = kind in ("stalker", "leaper", "brood", "scout", "manta", "bastion", "hound")
+    low = kind in ("stalker", "leaper", "brood", "scout", "manta", "bastion", "hound", "spitter")
     scale = UNIT * SIZES.get(kind, 1)
     x, y, depth_z = position(z)
     delta = (x - origin[0], y + (0.64 if low else 0.89) * scale - origin[1], depth_z - origin[2])
@@ -1211,7 +1254,9 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
     z["yaw"] = math.atan2(dx,dz)
     if not returning:
         # Fan around the player rather than occupying the exact same attack point.
-        reach = 1.34 + z["drift"]*.62
+        # Ranged specialists hold their firing line between volleys, but still
+        # return to the objective when their local pursuit timer expires.
+        reach = FIRING_DISTANCE.get(z["type"], 1.34) + z["drift"]*.62
         step = min(step,max(0,dist-reach))
         if step and dist < 7:
             turn = (z["drift"]-.5)*1.38 * min(1,(dist-reach)/1.4)
@@ -1869,6 +1914,11 @@ class Defense:
                 await hub.broadcast_fun(["df_walls", blows], room_id=room.id)
             for event in attacks:
                 if event[0] == "hit" and guarded(*targets[event[2]], event[5], now):
+                    defender, pos = targets[event[2]]
+                    source = event[5]
+                    angle = math.atan2(source[0]-pos[0], source[2]-pos[2]) - defender.yaw*.001
+                    side = math.atan2(math.sin(angle), math.cos(angle)) / (math.pi/3)
+                    event.extend((event[3], round(max(-1, min(1, side)), 3)))
                     event[0], event[3] = "block", 0
             if attacks:
                 await hub.broadcast_fun(["df_attacks", attacks], room_id=room.id)

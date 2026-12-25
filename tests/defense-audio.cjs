@@ -126,6 +126,17 @@ async function test(){
   }
   assert(variations.size>=2 && variations.size<=5);
   for(const source of burst)source.onended();
+  for(const kind of [13,14]){
+    ctx.currentTime+=.1;
+    audio.gun(kind);audio.gun(kind);
+    assert.equal(started.length,1);
+    const shot=started.pop().source, pcm=shot.buffer.getChannelData(0);
+    const peak=Math.max(...pcm.map(Math.abs));
+    assert(peak>.52 && peak<.92);
+    assert(pcm[0]===0 && pcm.at(-1)===0);
+    assert.equal(shot.buffer.duration,kind===14?.37:.245);
+    shot.onended();
+  }
   for(const {source} of field)source.onended();
   audio.motor(false,1);
   assert.equal(rotor.stopAt,ctx.currentTime+.72);

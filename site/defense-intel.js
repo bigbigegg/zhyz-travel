@@ -8,7 +8,13 @@
     stalker:"贴地潜行",leaper:"连续跳跃",scout:"低空远射 · 干扰炮塔",herald:"群体加速 22%",
     infected:"步行压阵",sprinter:"高速突进",brute:"重甲 · 高耐久"
   };
+  // Keep the original atlas coordinates. New shooters use small matching vector emblems.
+  const emblems={
+    spitter:'<svg viewBox="0 0 36 26"><path d="M2 22 6 7 17 15 27 4 34 20M1 14 9 3 19 17 30 9 35 24" fill="none" stroke="#6eaaa2" stroke-width="2"/><ellipse cx="18" cy="12" rx="9" ry="10" fill="#244a52"/><path fill="#b6ff27" d="M16 5Q8 8 13 15L16 13ZM20 5Q28 8 23 15L20 13Z"/><path fill="#ffedbe" d="M12 16 16 23 16 17 20 17 20 23 24 16Z"/></svg>',
+    lancer:'<svg viewBox="0 0 36 26"><path fill="#a86686" d="M5 2 16 9 18 5 20 9 31 2 26 13 34 9 27 21 18 25 9 21 2 9 10 13Z"/><path fill="#351e40" d="M11 8 18 11 25 8 21 19 18 25 15 19Z"/><circle cx="18" cy="13" r="3" fill="#ffbd55"/><path d="M18 14V25" stroke="#ffd181"/></svg>'
+  };
   const order=Object.keys(traits), gates=["南门","东门","西门"];
+  Object.assign(traits,{spitter:"酸液连发两次",lancer:"远距蓄力重击"});
   const roads=["中轴","东道","外环","田径场","转盘","教学区"];
   const tones=["#ffc369","#cc9cff","#52e7ee"];
   const panel=document.createElement("div");
@@ -65,9 +71,11 @@
     #dfIntel li{min-width:0;display:grid;grid-template-columns:36px 1fr;column-gap:5px;align-items:center;
       border-top:1px solid #d2e8ff18;padding:5px 0}
     #dfIntel li i{grid-row:span 2;display:block;width:36px;height:26px;background:url(defense-portraits.webp) center var(--y)/100% 1300% no-repeat}
+    #dfIntel li i.symbol{background:none}
+    #df #dfIntel li i.symbol svg{width:36px;height:26px}
     #dfIntel li b{display:flex;justify-content:space-between;color:#f4fafc;white-space:nowrap;font-size:12px}
     #dfIntel li em{color:#90efec;font:600 12px monospace;align-self:center}
-    #dfIntel li span{color:#acbfce;font-size:11px;white-space:nowrap}
+    #dfIntel li span{color:#acbfce;font-size:11px;white-space:nowrap;letter-spacing:-.02em}
     #dfIntel li.boss b,#dfIntel li.boss em{color:#ffad79}
     #dfIntel footer{color:#c8efed;background:#55e8ff0a;border-top:1px solid #9ec5e625;font-size:12px}
     #dfIntel footer i{flex:none;width:17px;height:16px;background:repeating-linear-gradient(90deg,#75edeb 0 2px,transparent 2px 4px);
@@ -136,15 +144,17 @@
       return `<div style="color:${tones[i]}"><b>${name} · ${count}</b><span>${ids.map(id=>roads[id]).join(" / ")}</span></div>`;
     }).join("");
     const kinds=Object.keys(counts).filter(k=>Object.hasOwn(traits,k));
+    const icon=k=>emblems[k]?`<i class="symbol">${emblems[k]}</i>`:
+      `<i style="--y:${order.indexOf(k)*100/(order.length-1)}%"></i>`;
     const cards=kinds.sort((a,b)=>(b==="brood")-(a==="brood")).map(k=>
-      `<li class="${k==="brood"?"boss":""}"><i style="--y:${order.indexOf(k)*100/(order.length-1)}%"></i>
+      `<li class="${k==="brood"?"boss":""}">${icon(k)}
       <b>${config.enemyNames[k]}<em>×${counts[k]}</em></b><span>${traits[k]}</span></li>`).join("");
     const air=(counts.manta||0)+(counts.oracle||0)+(counts.scout||0);
     const shortcut="Shift + "+(window.__keyLabel?.("KeyF")||"F");
-    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":n%config.refitInterval===0?"击败巢母并清场 · 全线免费整修":counts.brood?"巢母从南门来袭 · 门前蓄力轰击水晶":n%3===2?"路口布地刺拦截猎犬":
-      n%3===0?"优先击杀唤群者":("空中目标 "+air+" 只");
-    const scout=n!==1&&rifts.length?shortcut+" 侦察虚空门 · ":"";
-    panel.innerHTML=`<header><i></i>第 ${n} 波 · 敌情预报<b>${total} 只 / ${active.length} 路</b>
+    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":n%config.refitInterval===0?"击败巢母并清场 · 全线免费整修":counts.brood?"巢母从南门来袭 · 门前蓄力轰击水晶":counts.lancer?"琥珀光蓄满前举盾":counts.spitter?"挡住第一发后继续举盾":counts.herald?"优先击杀唤群者":
+      counts.hound?"路口布地刺拦截猎犬":air?"防空火力优先":"重炮克制装甲";
+    const scout=n!==1&&rifts.length&&tip.length<10?shortcut+" 侦察虚空门 · ":"";
+    panel.innerHTML=`<header><i></i>第 ${n} 波 · ${s.intel.theme}<b>${total} 只 / ${active.length} 路</b>
       <button type="button" id="dfIntelClose" aria-label="关闭敌情预报"><kbd data-code="KeyI"></kbd>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></header>
       <section>${summary}</section>${portals}<ul>${cards}</ul><footer role="status"><i></i>${scout}${tip}</footer>`;

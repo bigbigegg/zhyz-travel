@@ -1050,6 +1050,8 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         events = [a.args[0][1][0] for a in self.h.broadcast_fun.call_args_list if a.args[0][0] == "df_attacks"]
         self.assertEqual([e[0] for e in events], ["warn", "block"])
         self.assertEqual(events[1][3], 0)
+        self.assertEqual(events[1][6], 11)
+        self.assertAlmostEqual(events[1][7], 0, delta=.02)
 
     async def test_ranged_bolt_dodge_block_and_rear_hit(self):
         put(self.p, (0, 0, 0))
@@ -1263,13 +1265,70 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(check(12.6, False))
         self.assertEqual([event[0] for event in events], ["warn"] * 3)
 
+    def test_themed_rotation(self):
+        regular, escorts, seen = [], [], set()
+        for n in range(1, 102):
+            intel = df.forecast(n, n*7)
+            kinds = set(intel["counts"])
+            self.assertEqual(intel["theme"], df.wave_plan(n)[0])
+            self.assertLessEqual(len(kinds), 4 if n % 5 == 0 else 3)
+            self.assertGreaterEqual(len(kinds), 2)
+            seen.update(kinds)
+            if n % 5 == 0:
+                escorts.append(intel["theme"])
+                self.assertEqual(intel["counts"]["brood"], 1)
+            elif n>1:
+                regular.append(intel["theme"])
+        self.assertEqual(len(set(regular[:12])), 12)
+        self.assertEqual(regular[:12],regular[12:24])
+        self.assertEqual(len(set(escorts[:3])), 3)
+        self.assertEqual(seen, set(df.SPECIES))
+
+    async def test_ranged_specialists_hold_a_firing_line(self):
+        for kind in ("spitter", "lancer"):
+            z, = self.targets((0,0))
+            z.update(type=kind, d=df.ENDS[0]-90, scan=999)
+            x,y,depth = df.sample(z["d"])[0]
+            z.update(x=x, y=y, z=depth)
+            put(self.p, (x+11,y,depth))
+            for _ in range(16):
+                await self.advance(.1)
+            self.assertEqual(z.get("hunt"), self.p.id)
+            self.assertGreaterEqual(math.dist(df.position(z), self.p.position()), df.FIRING_DISTANCE[kind]-.01)
+            self.assertLess(z["velocity"], .01)
+
+    async def test_spit_arrivals_and_lancer_warning(self):
+        for kind, count, delay in [("spitter",2,.65),("lancer",1,1.32)]:
+            z, = self.targets((0,8))
+            z.update(type=kind,scan=0)
+            self.s["clock"] = 10
+            self.p.mode_stats.clear()
+            targets = {self.p.id:(self.p,(0,0,0))}
+            effects, attacks = [], []
+            with patch.object(df.geometry,"visible",return_value=True):
+                self.assertTrue(df.ranged_attack(z,self.s,targets,effects))
+                self.assertEqual(effects[-1][4],delay)
+                self.s["clock"] += delay+.01
+                df.ranged_attack(z,self.s,targets,effects)
+                self.assertEqual(effects[-1][7],kind)
+                self.assertEqual(len(self.s["bolts"]),count)
+                self.s["clock"] = self.s["bolts"][0][0]
+                df.resolve_bolts(self.s,targets,attacks,effects)
+                self.assertEqual(len(attacks),1)
+                self.assertEqual(attacks[0][3],7 if count==2 else 24)
+                self.assertEqual(len(self.s["bolts"]),count-1)
+                self.s["clock"] += .4
+                df.resolve_bolts(self.s,{self.p.id:(self.p,(5,0,0))},attacks,effects)
+                self.assertEqual(len(attacks),1)
+                self.assertFalse(self.s["bolts"])
+
     async def test_enemy_roles(self):
         await self.start_fight()
         self.s.update(wave=2, left=df.wave_size(2))
-        for _ in range(len(df.FORMATION)):
+        for kind in ("herald", "scout", "infected", "stalker"):
             df.spawn(self.r)
+            self.r.zombies[-1].update(type=kind, speed=df.SPECIES[kind][2])
         mob = {m["type"]: m for m in self.r.zombies}
-        self.assertEqual(set(mob), set(df.FORMATION))
         for z in self.r.zombies:
             z.update(lane=0, d=0)
             z["x"], z["y"], z["z"] = df.ROAD[0]
@@ -1294,12 +1353,15 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mixed_formation_and_charge(self):
         await self.start_fight()
-        self.s.update(wave=2, left=df.wave_size(2), serial=df.wave_size(1))
-        while self.s["left"]:
-            df.spawn(self.r)
-        mob = {z["type"]: z for z in self.r.zombies}
+        mob = {}
+        for wave in range(2, 18):
+            self.s.update(wave=wave, left=df.wave_size(wave))
+            while self.s["left"]:
+                df.spawn(self.r)
+            mob.update((m["type"], m) for m in self.r.zombies if not m["boss"])
+            self.r.zombies.clear()
+        self.s["wave"] = 2
         self.assertEqual(set(mob), set(df.SPECIES) - {"brood"})
-        self.assertEqual(len(mob), 12)
         for kind, z in mob.items():
             x, y, depth = df.position(z)
             self.assertIsNotNone(df.ray_hit(z, [x, y + df.UNIT * .8, depth - 8], [0, 0, 1], 20, False), kind)

@@ -30,7 +30,7 @@
     }
     const mat=new kit.Shader({
       transparent:true,depthWrite:false,side:kit.DoubleSide,
-      uniforms:{age:{value:0},fade:{value:0},impact:{value:10},fp:{value:0}},
+      uniforms:{age:{value:0},fade:{value:0},impact:{value:10},sideHit:{value:0},forceHit:{value:0},fp:{value:0}},
       vertexShader:`varying vec2 p,clipXY;
         void main(){
           p=(uv-.5)*2.;
@@ -38,7 +38,7 @@
           clipXY=gl_Position.xy;
         }`,
       fragmentShader:`varying vec2 p,clipXY;
-        uniform float age,fade,impact,fp;
+        uniform float age,fade,impact,sideHit,forceHit,fp;
         void main(){
           vec2 q=abs(p);
           float edge=1.-max(max(q.x,q.y),dot(q,vec2(.56)));
@@ -52,14 +52,23 @@
           float trim=1.-smoothstep(.007,.019,edge);
           float dashes=step(.52,fract(p.x*12.+p.y*10.))*exp(-abs(edge-.056)*150.);
           float scan=exp(-abs(p.y+1.2-2.4*fract(age*.46))*21.);
-          float wave=exp(-abs(length(p*vec2(1.25,1.))-impact*3.)*10.)*max(0.,1.-impact*1.6);
+          float wave=0.,core=0.;
+          if(impact<.64){
+            vec2 offset=(p-vec2(sideHit*.87,.045))*vec2(1.28,1.);
+            float radius=length(offset),life=1.-impact/.64;
+            float ring=abs(radius-.04-impact*2.54);
+            float echo=abs(radius-impact*1.69);
+            float pulse=exp(-ring*23.)+.53*exp(-echo*32.);
+            core=exp(-radius*5.-impact*10.)*1.55;
+            wave=(.78+forceHit*.45)*life*(pulse+hex*exp(-ring*4.)*.93+rim*.66);
+          }
           // Keep the clear area on the reticle as the player looks up or down.
           vec2 screen=clipXY*gl_FragCoord.w;
           float outer=fp*smoothstep(.012,.55,dot(screen,screen));
           float detail=mix(1.-.86*exp(-dot(p,p)*5.),.1+.56*outer,fp);
-          float light=trim+dashes*.72+wave+rim*.34+hex*.36*detail;
+          float light=trim+dashes*.72+wave+core+rim*.34+hex*.36*detail;
           vec3 color=mix(vec3(.009,.20,.87),vec3(.005,.13,.76),fp)+vec3(.42,.87,1.)*light;
-          float alpha=fade*min(.95,.046+.044*outer+detail*(.14+hex*.24+scan*.24)+rim*.48+trim+wave*.68+dashes*.55);
+          float alpha=fade*min(.95,.046+.044*outer+detail*(.14+hex*.24+scan*.24)+rim*.48+trim+wave*.84+core*.76+dashes*.55);
           gl_FragColor=vec4(color,alpha);
           #include <colorspace_fragment>
         }`
@@ -81,9 +90,20 @@
     if(id===window.__defense.self){ready=end+cd*1000;cooldown=cd;last="";hintUntil=0}
     window.__campusRequestRender?.();
   }
-  function block(id){
+  function block(id,damage,side=0){
     const g=panels.get(id);
-    if(g)g.hit=performance.now();
+    const now=performance.now();
+    if(g){
+      g.total=(now-g.hit<820?g.total:0)+damage;
+      g.hit=now;g.side=side;g.force=Math.min(1,damage/24);
+    }
+    if(id===window.__defense.self){
+      window.__campusActionAudio?.gun(damage>=17?14:13);
+      if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        status.animate?.([{transform:"translateX(-50%) scale(1.13)",opacity:1},{transform:"translateX(-50%) scale(1)",opacity:.79}],{duration:245});
+    }
+    window.__campusRequestRender?.();
+    return g?.total??damage;
   }
   function sprite(kit){
     if(!texture){
@@ -115,10 +135,18 @@
         jams.set(towerId,{end:now+seconds*1000,nodes:[]});
         continue;
       }
-      const [,,a,b,duration,tower,target]=event;
-      if(mode==="charge"&&!tower&&target===window.__defense.self)alert(duration+.95);
+      const [,,a,b,duration,tower,target,kind,second]=event;
+      if(mode==="charge"&&!tower&&target===window.__defense.self)alert(duration+1.1,kind);
       drop(shots,id);
-      if(mode!=="cancel")shots.set(id,{mode,a,b,start:now,end:now+duration*1000,nodes:[]});
+      if(mode!=="cancel"){
+        const color=kind==="spitter"?0xa4ff23:kind==="lancer"?0xffa320:0xff3417;
+        const fx={mode,a,b,start:now,end:now+duration*1000,color,kind,nodes:[]};
+        shots.set(id,fx);
+        if(mode==="bolt"&&second){
+          drop(shots,-id);
+          shots.set(-id,{...fx,end:fx.end+second*1000,nodes:[]});
+        }
+      }
     }
   }
   function draw(kit,fx,i,x,y,z,size,color,opacity){
@@ -132,11 +160,12 @@
       if(now>=end){drop(shots,id);continue}
       if(Math.hypot(a[0]-pos[0],a[2]-pos[2])>110)continue;
       const t=Math.max(0,(now-start)/(end-start)),charge=mode==="charge";
-      const size=charge ? .65+1.5*t+.16*Math.sin(now*.035) : 1.15;
+      const lance=fx.kind==="lancer",acid=fx.kind==="spitter";
+      const size=charge ? .65+(lance?2.3:1.5)*t+.16*Math.sin(now*.035) : lance?1.46:acid?.9:1.15;
       for(let i=0;i<(charge?2:6);i++){
-        const u=charge?0:Math.max(0,t-Math.max(i-1,0)*16/(end-start));
+        const u=charge?0:Math.max(0,t-Math.max(i-1,0)*(lance?29:16)/(end-start));
         draw(kit,fx,i,a[0]+(b[0]-a[0])*u,a[1]+.93+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u,
-          size*(i===1 ? .43 : 1-i*.12),i===1?0xfffacc:0xff3417,1-i*.12);
+          size*(i===1 ? .43 : 1-i*.12),i===1?0xfffacc:fx.color,1-i*.12);
       }
     }
     for(const [id,fx] of jams){
@@ -163,6 +192,8 @@
       u.age.value=Math.max(0,(now-g.start)/1000);
       u.fade.value=Math.min(1,.3+u.age.value*6,(g.end-now)/160);
       u.impact.value=Math.max(0,(now-g.hit)/1000);
+      u.sideHit.value=g.side||0;
+      u.forceHit.value=g.force||0;
       u.fp.value=own&&first?1:0;
     }
     const own=panels.get(self),left=Math.max(0,((own?.end||ready)-now)/1000);

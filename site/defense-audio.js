@@ -23,6 +23,7 @@
           rotorLoop(context);
           rotaryReport(context);
           heavyReport(context);
+          shieldReport(context,13);
         }
       })
       .catch(() => { loading = null; console.warn("未能预载枪械音效"); });
@@ -45,7 +46,7 @@
     [[2.401,.018,1.22,.26]], // 空仓
     [[.253,.049,.53,.22], [2.401,.023,.86,.21,.052]], // 切换武器
     [[.85,.33,.59,.44],[.321,.23,.64,.56,.052],[1.65,.12,1.52,.26,.075]], // 虚空门 · 吸入与迸发
-    [], null, null, // 12 is rendered from the weapon bank below. 13–14 reserved.
+    [], [], [], // 12 mounted gun, 13 shield contact, 14 heavy shield contact.
     [[.181,.094,.83,.60], [1.291,.122,1.22,.54,.004], [0,.041,1.21,.24,.047]], // 步枪
     [[0,.119,.75,.72], [1.29,.54,.92,.76,.006], [.321,.39,.86,.48,.031],
       [.253,.052,.54,.31,.44], [2.401,.033,.73,.30,.56]], // 狙击 · 回响和拉栓
@@ -58,6 +59,36 @@
   // Pre-mix four short reports from the existing weapon bank. At 20 shots/sec
   // the low tail may overlap the next attack, but only one voice starts per shot.
   let reports, reportIndex=0;
+  // A clipped metal attack followed by a damped, noisy electrical discharge.
+  // Bake both weights on preload. A block costs one voice, even during a gun burst.
+  let shieldClips;
+  function shieldReport(ctx,kind){
+    if(!shieldClips){
+      const rate=bank.sampleRate, raw=bank.getChannelData(0);
+      shieldClips=[false,true].map(heavy=>{
+        const duration=heavy?.37:.245;
+        const clip=ctx.createBuffer(1,Math.round(rate*duration),rate), out=clip.getChannelData(0);
+        let noise=43,filter=0,phase=0;
+        for(let i=0;i<out.length;i++){
+          const t=i/rate;
+          noise=(Math.imul(noise,1664525)+1013904223)>>>0;
+          const white=noise/2147483648-1;
+          filter+=.31*(white-filter);
+          const strike=raw[Math.floor((.182+t*.83)*rate)]*Math.exp(-t*62);
+          const base=raw[Math.floor((.321+t*.73)*rate)]*Math.exp(-t*23);
+          phase+=(heavy?74:109)*(1+1.9*Math.exp(-t*63))*6.283185/rate;
+          const pressure=Math.sin(phase)*Math.exp(-t*(heavy?17:25));
+          const snap=(white-filter)*Math.exp(-t*65);
+          const field=filter*(.69+.31*Math.cos(t*(490-480*t)))*Math.exp(-t*(heavy?8:13));
+          const env=Math.min(1,t/.0008,(out.length-1-i)/(.027*rate));
+          out[i]=.91*Math.tanh(strike+.44*snap+(heavy?.86:.52)*base+.72*pressure+field)*env;
+        }
+        return [[0,clip.duration,1,1,0,clip]];
+      });
+    }
+    return shieldClips[kind-13];
+  }
+
   // Mounted gun. Bake pressure, blast, carrier return and a short outdoor tail
   // together so a sustained burst starts just one source per trigger.
   let heavy, heavyIndex=0;
@@ -278,7 +309,7 @@
   function gun(kind, volume = 1) {
     if (!Number.isFinite(volume) || volume < .025 || document.hidden || !shots[kind]) return;
     if (!bank) {
-      if (volume === 1 && (kind < 3 || kind === 12 || kind >= 15)) play("hit");
+      if (volume === 1 && (kind < 3 || kind >= 12)) play("hit");
       return;
     }
     const ctx = getContext();
@@ -292,7 +323,7 @@
       if (now - bus.last[kind] < gap) return;
       bus.last[kind] = now;
     }
-    const playerShot = !remote && (kind < 3 || kind === 12 || kind >= 15);
+    const playerShot = !remote && (kind < 3 || kind >= 12);
     const limit = Math.min(remote ? 2 : 5, maxVoices - voices.size - (playerShot ? 0 : 5));
     if (limit <= 0) return;
     if (playerShot && bus.field.gain.cancelScheduledValues) {
@@ -305,8 +336,8 @@
       gain.setValueAtTime(.72, now + .058);
       gain.linearRampToValueAtTime(1, now + .16);
     }
-    const cue=kind===12?heavyReport(ctx):kind===0?rotaryReport(ctx):shots[kind];
-    layers(bus, cue, volume, limit, remote ? bus.distant : bus.local, false, kind < 4 || kind===12 || kind >= 15);
+    const cue=kind===13||kind===14?shieldReport(ctx,kind):kind===12?heavyReport(ctx):kind===0?rotaryReport(ctx):shots[kind];
+    layers(bus, cue, volume, limit, remote ? bus.distant : bus.local, false, kind < 4 || kind >= 12);
   }
 
   function layers(bus, cue, volume, limit, output, turret, vary = true) {

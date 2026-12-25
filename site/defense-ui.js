@@ -223,6 +223,7 @@
   #dfGuardStatus,#dfThreat.blocked{
     background:none;border:0;padding:0;color:#a7e6ff;white-space:nowrap;
     text-shadow:0 1px 2px #001834,0 0 4px #00204c,0 0 10px #1276d9}
+  #dfThreat.blocked{font:800 clamp(16px,2.2vh,22px)/1.2 system-ui;letter-spacing:.05em;color:#9cfaff}
   #dfGuardStatus{left:50%;transform:translateX(-50%);top:var(--guardTop,71px);
     font:750 clamp(20px,2.55vh,26px)/1.25 system-ui;letter-spacing:.12em;opacity:.79}
   #df:has(#dfDanger:not(:empty)) #dfGuardStatus{top:calc(var(--guardTop,71px) + 34px)}

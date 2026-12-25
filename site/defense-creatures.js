@@ -70,6 +70,7 @@ window.createDefenseCreatures=function(kit,config,grain){
     manta:[0x222f60,0x4978bb,0x31ebff], scout:[0x234157,0x79aeae,0x49ffcb],
     herald:[0x632c55,0xab5782,0xff37a8], oracle:[0x392557,0xb385cd,0xc459ff],
     infected:[0x384743,0x95a297,0xff4225], sprinter:[0x672739,0xb96242,0xffbb32],
+    spitter:[0x193539,0x4a8783,0xb6ff27], lancer:[0x31223c,0x9f6276,0xff9b26],
     brute:[0x354456,0x89929b,0xff4a1f]
   };
   const signs=[-1,1];
@@ -142,7 +143,60 @@ window.createDefenseCreatures=function(kit,config,grain){
     const lord=type==="brood",rhino=type==="bastion",leap=type==="leaper";
     const dog=type==="hound",blade=type==="mantis",ray=type==="manta";
     const king=type==="oracle",heavy=type==="brute",fast=type==="sprinter";
-    if(lord||rhino||leap||type==="stalker"){
+    if(type==="spitter"){
+      // Two luminous reservoirs, paired fangs and four alternating pairs of legs.
+      pod(shell,0,.72,-.21,.43,.46,.64);
+      pod(plate,0,.67,.32,.31,.25,.34);
+      pod(pitch,0,.61,.586,.225,.154,.099);
+      for(const s of signs){
+        pod(fire,s*.216,.946,-.27,.228,.332,.363);
+        pod(black,s*.21,.669,.419,.129,.121,.192);
+        eye(s,.157,.76,.574,.82);
+        jaw(s,.132,.588,.57,.97);
+        for(let i=0;i<4;i++){
+          const z=.35-i*.263,side=s*(.78+.15*Math.sin(i*1.2)),foot=(1.5-i)*.51;
+          if(!far)spine(plate,[[s*.391,.786,z,.048],[s*.354,1.129,z-.038,.063],
+            [s*.252,1.277,z-.097,.046],[s*.088,1.31,z-.144,0]],6);
+          move([s*.251,.712,z],(i%2?1:-1)*s*.26,0,.087);
+          spine(shell,[[s*.229,.569,z,.096],[side*.93,.877,foot*.72,.081],
+            [side,.914,foot*.76,.064],[side*1.17,.424,foot*.98,.046],[side*1.09,.022,foot,0]],7);
+          spike(plate,[side*.68,.788,foot*.55],[side*1.11,1.077,foot*.86],.093);
+          if(!far)strand(fire,.014,[side,.917,foot*.76],[side*1.167,.449,foot*.98]);
+          move();
+        }
+        spike(bone,[s*.238,.802,-.55],[s*.51,1.291,-.91],.102,.09);
+      }
+    }else if(type==="lancer"){
+      // Split rail crest, recessed amber iris and a long counterweighted stride.
+      spine(black,[[0,.688,0,.125],[0,1.07,-.139,.141],[0,1.399,.012,.279],[0,1.634,.087,.108]],9);
+      pod(plate,0,1.58,.04,.21,.247,.303);
+      pod(pitch,0,1.566,.307,.153,.161,.08);
+      pod(fire,0,1.569,.389,.091,.102,.04);
+      pod(black,0,1.569,.427,.026,.068,.012,7);
+      for(const s of signs){
+        spine(shell,[[s*.074,1.44,.04,.063],[s*.26,1.644,-.083,.124],
+          [s*.325,1.971,-.279,.076],[s*.258,2.14,-.417,0]],8);
+        spine(plate,[[s*.192,1.38,.041,.131],[s*.403,1.598,-.038,.157],
+          [s*.542,1.723,-.423,.054],[s*.666,1.88,-.709,0]],8);
+        move([s*.23,1.304,0],s*.034,s*.034);
+        spine(shell,[[s*.236,1.34,.07,.086],[s*.379,1.008,.033,.099],[s*.18,1.24,.417,.109]]);
+        spine(plate,[[s*.266,1.294,-.22,.078],[s*.203,1.296,.32,.105],
+          [s*.14,1.327,.733,.07],[s*.091,1.361,1.091,.012]],7);
+        strand(fire,.026,[s*.131,1.343,.374],[s*.079,1.35,.75],[s*.07,1.367,1.097]);
+        if(!far)for(let i=0;i<4;i++){
+          const z=i*.117+.042;
+          spike(bone,[s*.241,1.321,z],[s*.348,1.418,z-.123],.051);
+        }
+        move([s*.138,.862,0],-s*.46,0,.053);
+        spine(plate,[[s*.079,.891,-.033,.136],[s*.222,.518,.126,.097],
+          [s*.164,.191,-.126,.043],[s*.195,.031,.156,.034]],7);
+        spike(shell,[s*.184,.612,.057],[s*.294,.353,.36],.095);
+        spike(bone,[s*.185,.049,.135],[s*.21,.015,.328],.046);
+        move();
+        if(!far)for(let i=0;i<4;i++)spike(plate,[s*.223,1.252-i*.093,-.132],
+          [s*.043,1.191-i*.079,.179-i*.041],.063,.037);
+      }
+    }else if(lord||rhino||leap||type==="stalker"){
       const w=rhino?.56:lord?.49:.38;
       pod(black,0,.555,-.09,w,.32,.69);
       pod(shell,0,.565,.389,w*.81,.261,.353);
@@ -434,8 +488,8 @@ window.createDefenseCreatures=function(kit,config,grain){
     const body=new Mesh(sculpt(type,true),surface);
     group.add(body);body.scale.setScalar(scale);
     const hover=type==="scout"||type==="manta"||type==="herald"||type==="oracle";
-    const tempo=({brood:4,bastion:5,brute:6,hound:12,manta:3.2,oracle:2.8,herald:3.4,sprinter:13})[type]||8;
-    group.userData.barHeight=scale*(({manta:1.26,scout:1.59,stalker:1.58,leaper:1.59,
+    const tempo=({spitter:11,lancer:6,brood:4,bastion:5,brute:6,hound:12,manta:3.2,oracle:2.8,herald:3.4,sprinter:13})[type]||8;
+    group.userData.barHeight=scale*(({spitter:1.63,lancer:2.37,manta:1.26,scout:1.59,stalker:1.58,leaper:1.59,
       hound:1.45,bastion:1.49,brood:1.87,oracle:2.38,mantis:2.27})[type]||2.1);
     let swing=0,flap=0,impact=0,near=false;
     // Three can skip a material rebind for consecutive draws of the same species.
