@@ -401,13 +401,14 @@
   }
   @media(max-width:1520px){
     #dfPrompt{padding:11px 14px;gap:3px 12px}
-    #dfPrompt span{white-space:normal;text-wrap:balance;line-height:1.4;max-width:clamp(158px,calc(100vw - 1060px),265px)}
+    #dfPrompt :is(span,strong){white-space:normal;text-wrap:balance;line-height:1.4;max-width:clamp(158px,calc(100vw - 1060px),265px)}
     #dfPrompt #dfPlay{padding-inline:14px}
   }
   @media(min-width:1150px) and (max-width:1520px){#dfPrompt{left:calc(50% + 35px)}}
   @media(max-width:1070px){
-    #dfPrompt span{display:none}
-    #dfPrompt strong{grid-row:1/3;font-size:15px}
+    #dfPrompt span{font-size:11px}
+    #dfPrompt :is(span,strong){max-width:136px}
+    #dfPrompt strong{font-size:15px}
     #dfPrompt #dfPlay{padding-inline:9px}
   }
   @media(max-width:915px){#dfPrompt{bottom:105px}}
