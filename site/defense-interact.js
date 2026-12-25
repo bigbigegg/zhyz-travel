@@ -220,7 +220,7 @@
         hint.firstElementChild.dataset.code="KeyY";
         hint.firstElementChild.textContent=window.__keyLabel?.("KeyY")||"Y";
         hint.querySelector("strong").textContent=repairText(q);
-        hint.querySelector("small").textContent=(hit.wall>=8&&hit.wall<12?"前沿掩体":"楼梯围挡")+
+        hint.querySelector("small").textContent=(config.campus==="zh2z"?"广场围挡":hit.wall>=8&&hit.wall<12?"前沿掩体":"楼梯围挡")+
           "　·　"+(q.hp?"耐久 "+q.hp+" / "+q.max:"已被摧毁");
       }
       hint.hidden=false;
@@ -237,7 +237,7 @@
         hint.firstElementChild.dataset.code="KeyK";
         hint.firstElementChild.textContent=window.__keyLabel?.("KeyK")||"K";
         hint.querySelector("strong").textContent=busy?"队友操作中":"接管重机枪";
-        hint.querySelector("small").textContent="三拱门  0"+(hit.post+1)+"　·　"+(busy?"已占用":"无限弹药");
+        hint.querySelector("small").textContent="防线  0"+(hit.post+1)+"　·　"+(busy?"已占用":"无限弹药");
       }
       if(hint.hidden)hint.hidden=false;
       return;

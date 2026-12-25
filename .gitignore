@@ -22,3 +22,4 @@ server/TEST_SERVER
 server/room_state.json
 server/room_state.json.tmp
 server/online.sqlite3*
+maps/node_modules/

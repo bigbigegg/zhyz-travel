@@ -138,6 +138,10 @@
     const total=lanes.reduce((a,b)=>a+b,0);
     const rifts=s.rifts||[];
     const extra=new Map(rifts);
+    if(config.campus==="zh2z"){
+      gates.splice(0,3,"北校门","教学区","田径场");
+      roads.splice(0,6,"林荫道","架空层","球场南侧","篮球场","东南广场","球场北侧");
+    }
     const portals=rifts.length?`<div class="riftPlan"><b>虚空之门</b><span>${rifts.map(([id,n])=>roads[id]+" ×"+n).join("　")}</span></div>`:"";
     const summary=gates.map((name,i)=>{
       const ids=active.filter(id=>id%3===i),count=ids.reduce((a,id)=>a+lanes[id]-(extra.get(id)||0),0);
@@ -151,7 +155,7 @@
       <b>${config.enemyNames[k]}<em>×${counts[k]}</em></b><span>${traits[k]}</span></li>`).join("");
     const air=(counts.manta||0)+(counts.oracle||0)+(counts.scout||0);
     const shortcut="Shift + "+(window.__keyLabel?.("KeyF")||"F");
-    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":n%config.refitInterval===0?"击败巢母并清场 · 全线免费整修":counts.brood?"巢母从南门来袭 · 门前蓄力轰击水晶":counts.lancer?"琥珀光蓄满前举盾":counts.spitter?"挡住第一发后继续举盾":counts.herald?"优先击杀唤群者":
+    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":n%config.refitInterval===0?"击败巢母并清场 · 全线免费整修":counts.brood?"巢母从"+gates[0]+"来袭 · 蓄力轰击水晶":counts.lancer?"琥珀光蓄满前举盾":counts.spitter?"挡住第一发后继续举盾":counts.herald?"优先击杀唤群者":
       counts.hound?"路口布地刺拦截猎犬":air?"防空火力优先":"重炮克制装甲";
     const scout=n!==1&&rifts.length&&tip.length<10?shortcut+" 侦察虚空门 · ":"";
     panel.innerHTML=`<header><i></i>第 ${n} 波 · ${s.intel.theme}<b>${total} 只 / ${active.length} 路</b>

@@ -33,7 +33,20 @@
     #df #dfShop[open],#dfStore{display:flex;flex-direction:column;min-height:0}
     #dfShop header,#dfStore .dfTabs,#dfStore .slots{flex:none}
     #dfShop header strong{letter-spacing:3px;border-left:4px solid var(--dfMint);padding-left:11px}
-    #dfShop header strong,#dfShop header b{flex:none}
+    #df #dfShop header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px}
+    #dfShop header strong{grid-area:1/1;white-space:nowrap}
+    #dfShop header #dfClose{grid-area:1/3;justify-self:end}
+    #dfShop .dfShopResult{grid-area:1/3;text-align:right;padding-right:30px;pointer-events:none}
+    #df #dfShop header b{grid-area:1/2;margin:0;display:flex;align-items:center;gap:clamp(14px,2vw,32px);
+      font:700 clamp(14px,1.25vw,18px)/1.15 system-ui;color:var(--dfGold);letter-spacing:.04em}
+    #dfShop header b span{display:flex;align-items:center;gap:10px;white-space:nowrap}
+    #dfShop header b span+span{color:var(--dfMint);padding-left:clamp(14px,2vw,32px);border-left:1px solid #caffff36}
+    #dfShop header b output{font:850 clamp(24px,2.5vw,36px)/1.15 system-ui;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+    @media(max-width:900px){
+      #df #dfShop header{gap:2px}
+      #dfShop header strong{font-size:14px;letter-spacing:0}
+      #dfShop .dfShopResult:not(:empty){grid-area:2/1/3/4;text-align:center;padding:0}
+    }
     #dfShop .dfShopResult{margin-inline:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
       font:700 13px/1.8 system-ui;color:var(--dfMint)}
     #dfStore .dfTabs,#dfStore .slots{display:flex;gap:10px;align-items:center}
@@ -235,10 +248,10 @@
       tab===2?s.towers:s.towers.length,tab===2?s.wear:null,loadout,owned,levels,confirming?.id]);
     if(last===key)return;
     last=key;
-    shop.querySelector("header b").textContent="个人军费 "+(s.unlimited?"∞":funds)+"　全队工事金 "+cash;
+    shop.querySelector("header b").innerHTML='<span>个人军费<output>'+(s.unlimited?"∞":funds)+'</output></span><span>全队工事金<output>'+cash+'</output></span>';
     const disabled=cost=>!s.unlimited&&cost>s.cash?"disabled":"";
     const tabs=["防御工事 · "+c.towerGroups.flat().length,"武器库","已部署 · "+s.towers.length+"/"+c.maxTowers,"弹药补给"];
-    const tips=["使用全队工事金 · 瞄准地面放置","基地商店 · 新枪附满弹药 · 换枪保留弹量和等级","工事最高三级 · 拆除按耐久结算","基地商店 · 按缺口计价 · "+window.__keyLabel("KeyR")+" 使用备弹换弹"];
+    const tips=["使用全队工事金 · 瞄准地面放置","基地商店 · 新枪附满弹药 · 换枪保留弹量和等级","工事最高三级 · 拆除按耐久结算","免费补给 · 靠近基地弹药箱按 "+window.__keyLabel("KeyT")+" 一键补齐"];
     const away=!base&&(tab===1||tab===3);
     let html=`<div class="dfTabs">${[1,3,0,2].map(k=>`<button data-tab="${k}" aria-pressed="${k===tab}">${tabs[k]}</button>`).join("")}
       ${away?`<button data-home>距水晶 ${distance??"—"} m · 返回基地购买 ↗</button>`:`<span>${tips[tab]}</span>`}</div>`;
@@ -246,15 +259,14 @@
       const carried=loadout.filter(k=>k!=null&&k!==3);
       html+='<section class="stock">'+carried.map(k=>{
         const left=reserve[k],max=c.reserve[k],missing=max-left,pack=c.capacity[k]||1;
-        const count=Math.min(pack,missing),price=n=>Math.ceil(n*c.packCost[k]/pack);
-        const emergency=k===7&&!left&&!ammo[k],single=emergency?0:price(count);
+        const count=Math.min(pack,missing);
         const unit=k===4?" 枚":" 发";
         return `<article><strong>${names[k]}</strong>${window.__defenseIcon(k)}
           <small>${k===4?"携带":"弹匣 "+ammo[k]+" · 备弹"} ${left} / ${max}</small>
           <meter min="0" max="${max}" value="${left}"></meter>
           <div class="dfOps">${missing?`
-            <button data-restock="${k}" ${buyLock(single)}>+${count}${unit} · ${emergency?"应急免费":quote(single)}</button>
-            ${missing>pack?`<button data-restock="${k}" data-fill ${buyLock(price(missing))}>补满 · ${quote(price(missing))}</button>`:""}`:
+            <button data-restock="${k}" ${buyLock(0)}>+${count}${unit} · 免费</button>
+            ${missing>pack?`<button data-restock="${k}" data-fill ${buyLock(0)}>免费补满</button>`:""}`:
             '<button disabled>已满</button>'}</div></article>`;
       }).join("")+"</section>";
     }

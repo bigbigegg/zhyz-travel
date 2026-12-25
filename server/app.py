@@ -814,6 +814,7 @@ class Room:
         self.owner_name = owner_name
         self.visibility = "public"
         self.theme = "classic"
+        self.campus = "zhyz"
         self.owner_guest = ""
         self.owner_deadline: float | None = None
         self.kicked_until: dict[str, float] = {}
@@ -5142,10 +5143,14 @@ class CampusHub:
         command = data[0]
         self._expire_defense_rooms_locked(now)
         if command == "room_create" and len(data) >= 3 and data[2] == DefenseMode.id:
-            if len(data) == 5 and data[4] not in ("classic", "dusk"):
+            if len(data) >= 5 and data[4] not in ("classic", "dusk"):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_theme"]))
                 return True
-            if len(data) > 5 or (len(data) >= 4 and type(data[3]) is not bool):
+            if len(data) == 6 and (data[5] not in ("zhyz", "zh2z") or
+                                   (data[5] == "zh2z" and data[4] != "classic")):
+                await self._send_text(player.ws, compact_json(["room_error", "invalid_campus"]))
+                return True
+            if len(data) > 6 or (len(data) >= 4 and type(data[3]) is not bool):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_visibility"]))
                 return True
             name = data[1].strip() if isinstance(data[1], str) else None
@@ -5165,7 +5170,9 @@ class CampusHub:
                         owner_id=player.id, owner_name=player.name)
             room.owner_guest = player.guest
             room.owner_deadline = now + DEFENSE_SEAT_S
-            if len(data) == 5:
+            if len(data) == 6:
+                room.campus = data[5]
+            if len(data) >= 5:
                 room.theme = data[4]
             if len(data) >= 4 and not data[3]:
                 room.visibility = "private"
@@ -5194,8 +5201,10 @@ class CampusHub:
                 # The returning host may still need time to download the world.
                 room.owner_id = player.id
                 room.owner_deadline = room.reservations[player.ws]
-        if room.theme == "dusk":
+        if room.theme == "dusk" or room.campus != "zhyz":
             event.append(room.theme)
+        if room.campus != "zhyz":
+            event.append(room.campus)
         await self._send_text(player.ws, compact_json(event))
         return True
 
@@ -5212,7 +5221,7 @@ class CampusHub:
             "loading": len(room.reservations),
             "system": room.system,
             "visibility": room.visibility,
-            "theme": room.theme,
+            "theme": room.theme, "campus": room.campus,
             "owner": room.owner_name,
             "ownerId": room.owner_id,
             "isOwner": bool(guest and guest == room.owner_guest),
@@ -5344,10 +5353,12 @@ def game_assets():
     bell = (SITE_DIR / "school-bell.js").read_text(encoding="utf-8")
     shared.update(re.findall(r'/(audio/[a-z0-9-]+\.m4a)', bell))
     shared.update(re.findall(r'/(audio/[a-z0-9-]+\.wav)', entry))
+    zh2z = (SITE_DIR / "maps/zh2z.js").read_bytes()
     bundle = defense_bundle()
     extra = set(re.findall(r'/(audio/[a-z0-9-]+\.(?:wav|m4a))', bundle.decode("utf-8")))
     extra.add("defense-portraits.webp")
     return {
+        "maps": {"zh2z": {"bytes": len(zh2z), "digest": hashlib.sha256(zh2z).hexdigest()[:16]}},
         "base": sum((SITE_DIR / name).stat().st_size for name in shared),
         "models": {Path(name).stem.split("-")[0]: (SITE_DIR / name).stat().st_size for name in models},
         "extra": len(bundle) + sum((SITE_DIR / name).stat().st_size for name in extra),

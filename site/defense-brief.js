@@ -100,7 +100,17 @@
       .finally(()=>clearTimeout(timer));
     return loading;
   }
+  let second=false, speaking=false;
+  const dispatchText=$("dfDispatch").innerHTML;
+  function announce(text){
+    if(!window.speechSynthesis)return;
+    silence();
+    const speech=new SpeechSynthesisUtterance(text);
+    speech.lang="zh-CN";speech.volume=.65;speaking=true;
+    speechSynthesis.speak(speech);
+  }
   function silence(){
+    if(speaking){speechSynthesis.cancel();speaking=false}
     ticket++;
     if(source){source.stop();source=null}
   }
@@ -134,7 +144,7 @@
     $("dfNext").textContent=select?"确认出战":"选择出战形象　›";
     screen.querySelector("small").textContent=select?"02　/　02":"01　/　02";
     if(select)window.__defenseCast.mount($("dfCastHost"));
-    else dispatch("brief",.78);
+    else if(second)announce($("dfDispatch").textContent);else dispatch("brief",.78);
     screen.scrollTop=0;
   }
   function back(){
@@ -151,6 +161,12 @@
     else ambient();
   });
   window.__dfBrief={
+    campus(id){
+      second=id==="zh2z";
+      screen.querySelector("header span").innerHTML="<i></i> 珠海"+(second?"二":"一")+"中　/　校园应急频道";
+      $("dfDispatch").innerHTML=second?
+        "<p>你好，二中学子。这里是校园指挥部。</p><p>你的时光机把你带到了 <b>2126 年</b>。图书馆的能源信号暴露了。</p><p>北校门、田径场和教学区均已发现入侵者。小心架空层！</p><p>到中心广场集合，<b>守住水晶，保卫母校！</b></p>":dispatchText;
+    },
     open(done,returnToRooms){
       accept=done;cancel=returnToRooms;screen.hidden=false;
       $("modeSelectModal").setAttribute("aria-labelledby","dfNext");step(false);
@@ -158,6 +174,8 @@
     },
     back,stop,
     link(fallback){
+      second=document.body.dataset.campus==="zh2z";
+      curtain.querySelector("b").textContent=second?"中心广场":"三拱内院";
       curtain.hidden=false;
       const retry=curtain.querySelector("button");
       retry.hidden=true;retry.onclick=()=>{this.ready();fallback()};
@@ -169,7 +187,7 @@
       ambient();
     },
     preload, silence,
-    warn(routes){dispatch(routes.join(""),.50)},
+    warn(routes){if(second)return announce(routes.map(i=>["北校门","教学区","田径场"][i%3]).join("、")+"发现敌情");dispatch(routes.join(""),.50)},
     count(n){if(n)dispatch("count"+n,.65);else silence()}
   };
 })();

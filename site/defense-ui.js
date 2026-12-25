@@ -93,7 +93,7 @@
         <div id="dfHealthTrack"><i></i><b></b></div>
       </div>
       <div id="dfMG" hidden>
-        <strong>拱门重机枪　∞</strong><b></b>
+        <strong>固定重机枪　∞</strong><b></b>
         <div><i></i></div>
         <span>松开散热　·　<kbd data-code="KeyK"></kbd> 离开机枪</span>
       </div>
@@ -121,6 +121,7 @@
     </svg></div><div id="dfHit"></div>
     <div id="dfNotice"></div><div id="dfPrompt"><strong></strong><span></span><button id="dfPlay"><kbd data-code="KeyG"></kbd><b></b></button></div>
     <div id="dfPlace" hidden></div>
+    <div id="dfDepot" hidden><kbd data-code="KeyT">T</kbd><span>补齐全部弹药</span><small>免费 · 含手雷</small></div>
     <dialog id="dfShop">
       <header><strong>战备商店</strong><b></b><button id="dfClose" aria-label="关闭商店">×</button></header>
       <div id="dfStore"></div>
@@ -375,6 +376,11 @@
   #dfNotice:empty,#dfDanger:empty{display:none}
   #dfPlace{top:auto;bottom:100px}
   #df #dfShop{box-sizing:border-box;width:min(520px,93vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain;padding:20px}
+  #dfDepot:not([hidden]){display:flex;align-items:center;gap:10px;position:absolute;top:60%;left:50%;transform:translate(-50%,-50%);
+    padding:8px 17px;background:linear-gradient(90deg,transparent,#031622db 13% 87%,transparent);white-space:nowrap;
+    color:white;font:800 18px/1.5 system-ui;text-shadow:0 1px 4px #000;pointer-events:none}
+  #dfDepot kbd{padding:0 7px;border:1px solid;border-radius:5px;font:800 18px system-ui}
+  #dfDepot small{color:var(--dfMint);font-size:14px}
   #dfShop::backdrop{background:#04111cc2}
   #dfShop header{display:flex;align-items:center;font-size:18px}
   #dfShop header b{margin-left:auto;font-size:14px}

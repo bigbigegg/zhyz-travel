@@ -499,7 +499,9 @@ window.createDefenseCreatures=function(kit,config,grain){
     };
     const actor={root:body,tint(){},light(){},pose(){
       const d2=kit.camera.position.distanceToSquared(group.position);
-      const detailRange=window.__defense?.rush?(near?15:12):(near?31:26);
+      const rush=window.__defense?.rush;
+      const detailRange=rush&&document.body.classList.contains("siege-low")?(near?8:6):
+        rush?(near?15:12):(near?31:26);
       const detailed=d2<(detailRange*scale)**2;
       if(detailed!==near){near=detailed;body.geometry=sculpt(type,!near)}
       const now=performance.now(),phase=now*.001*tempo+id;

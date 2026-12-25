@@ -23,6 +23,9 @@ class RouteTests(unittest.TestCase):
         for path in files:
             self.assertEqual(bundle.count(path.read_bytes()), 1, path.name)
         assets = app.game_assets()
+        second = (site / "maps" / "zh2z.js").read_bytes()
+        self.assertEqual(assets["maps"]["zh2z"], {"bytes": len(second), "digest": hashlib.sha256(second).hexdigest()[:16]})
+        self.assertNotIn(second, bundle)
         self.assertEqual(assets["digest"], hashlib.sha256(bundle).hexdigest()[:16])
         audio = site / "audio"
         extra = [site / "defense-portraits.webp", *audio.glob("turrets-*.wav"),

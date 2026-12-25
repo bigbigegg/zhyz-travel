@@ -23,6 +23,7 @@
   ];
 
   function areaNameFor(x, z) {
+    if(window.__campusMap)return window.__campusMap.locationName(x,z);
     let best = "", bestD2 = Infinity;
     for (const [name, ax, az] of LANDMARKS) {
       const d2 = (x - ax) ** 2 + (z - az) ** 2;

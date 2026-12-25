@@ -12,7 +12,8 @@
   $("modeVersion").textContent = (deploy.env === "test" ? "测试服 · " : "") + "版本 " + (deploy.version || "开发版");
   const assets = deploy.assets;
   const mb = bytes => (bytes / 1e6).toFixed(1) + " MB";
-  const baseBytes = () => assets.base + (window.__campusTheme?.bytes || 0);
+  const campusBytes = id => id === "zh2z" ? assets.base - assets.models.campus + assets.maps.zh2z.bytes : assets.base;
+  const baseBytes = () => campusBytes(document.body.dataset.campus) + (window.__campusTheme?.bytes || 0);
   function showSizes() {
     if (!assets) return;
     const sizes = $("packSizes");
@@ -22,12 +23,20 @@
     sizes.hidden = false;
     for (const label of modal.querySelectorAll("[data-pack-info]")) {
       const themeBytes = lobby.contains(label) && $("roomTheme").value === "dusk" ? window.__campusTheme.packSize : 0;
-      label.textContent = "完整包约 " + mb(assets.base + themeBytes + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
+      label.textContent = "完整包约 " + mb(campusBytes(lobby.contains(label) ? create.elements.campus.value : "zhyz") + themeBytes + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
       label.hidden = false;
     }
   }
-  showSizes();
-  $("roomTheme").addEventListener("change", showSizes);
+  function selectCampus(){
+    const second = create.elements.campus.value === "zh2z";
+    if (second) $("roomTheme").value = "classic";
+    $("roomTheme").options[1].disabled = second;
+    $("roomTheme").closest("label").style.display = second ? "none" : "";
+    showSizes();
+  }
+  create.addEventListener("change", selectCampus);
+  selectCampus();
+
 
   const roomParam = new URLSearchParams(location.search).get("room");
   const query = Number(roomParam);
@@ -72,6 +81,7 @@
     $("roomBack").disabled = !!pending;
     create.querySelector("button").disabled = name.disabled = access.disabled = $("roomTheme").disabled =
       !!pending || !allowed || rooms.length >= limit;
+    for(const radio of create.querySelectorAll("input[type=radio]"))radio.disabled=name.disabled;
     $("roomRefresh").disabled = !!pending;
     for (const button of list.querySelectorAll("button")) {
       button.disabled = !!pending || !allowed || button.dataset.full === "yes";
@@ -93,7 +103,7 @@
       const phase = phases[r.info.phase] || "准备中";
       meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
         (r.loading ? " · " + r.loading + " 人加载中" : "") +
-        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
+        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (r.campus === "zh2z" ? " · 珠海二中" : " · 珠海一中") + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
       const join = document.createElement("button");
       join.type = "button";
       join.textContent = me ? "返回" : locked ? "私有" : full ? "已满" : "加入";
@@ -154,15 +164,22 @@
     const toggle = $("mode");
     if (window.__campusRoomId >= 100000 && toggle?.textContent === "加入联机") toggle.click();
   }
-  function start(id, dusk = false) {
+  function start(id, dusk = false, campus = "zhyz") {
     if (id >= 100000 && !supported()) return paint();
-    if (!window.__campusTheme.select(dusk)) {
+    if ((started && document.body.dataset.campus !== campus) || !window.__campusTheme.select(dusk)) {
       // The scene's texture arrays are immutable. Rebuild once on a cross-theme transfer.
       const next = new URL(location.href);
       next.searchParams.set("room", id);
       try { sessionStorage.setItem("dfTransfer",String(id)); } catch {}
       location.replace(next.href);
       return;
+    }
+    document.body.dataset.campus = campus;
+    if (campus === "zh2z") {
+      document.querySelector("#cover .loadTop").innerHTML = '珠海二中<span>中心广场</span>';
+      document.title = "珠海二中 · 守护高三楼";
+      $("credit").querySelector("span").textContent="珠海二中 · 校园重绘";
+      $("mapLegend").innerHTML='<span>▲ 自己</span><span style="color:#67ff9e">● 队友</span><span style="color:#ff6576">◆ 敌人</span><span style="color:#47ffe3">◆ 水晶</span><span style="color:#9fcbff">◆ 工事</span>';
     }
     if ($("loadSize") && assets) $("loadSize").textContent = "本模式资源约 " +
       mb(baseBytes() + (id >= 100000 ? assets.extra : 0)) + " · 已缓存的资源会复用";
@@ -227,11 +244,13 @@
     if (pending !== ticket) return;
     done();
     if (!supported() || lobby.hidden) return;
-    if (!started && !briefed) {
+    const campus = (data[0] === "room_create" ? data[5] : rooms.find(r=>r.id===data[1])?.campus) || "zhyz";
+    if (!started && briefed !== true && briefed !== campus) {
+      window.__dfBrief.campus(campus);
       lobby.hidden = true;
       clearInterval(reload);
       window.__dfBrief.open(() => {
-        briefed = true;
+        briefed = campus;
         open(true);
         reserve(data);
       }, () => open(true));
@@ -309,7 +328,8 @@
     } else if (pending && kind === "room_error") {
       done();say(errors[value] || "暂时无法进入，请重试。", true);refresh();
     } else if (pending && (kind === "room_created" || kind === "room_hint")) {
-      done();start(value, data[kind==="room_created"?3:2] === "dusk");
+      const index = kind==="room_created" ? 3 : 2;
+      done();start(value, data[index] === "dusk", data[index+1]);
     }
   });
   function showPromo() {
@@ -387,7 +407,7 @@
   enter.onclick = () => selected === 2 ? open(true) : start(selected);
   $("roomBack").onclick = () => open();
   $("roomRefresh").onclick = () => { say("正在刷新…");refresh(); };
-  create.onsubmit = e => { e.preventDefault(); request(["room_create", name.value.trim(), "defense", access.checked, $("roomTheme").value]); };
+  create.onsubmit = e => { e.preventDefault(); request(["room_create", name.value.trim(), "defense", access.checked, $("roomTheme").value, create.elements.campus.value]); };
   function blockGame(e) {
     if (modal.hidden && $("roomOrientation").hidden) return;
     // Let already-pressed movement keys release when a window is resized or the lobby opens.

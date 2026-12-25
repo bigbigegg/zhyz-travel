@@ -33,6 +33,37 @@ def put(player, pos):
     player.x, player.y, player.z = (round(v * 50) for v in pos)
 
 
+class CampusTests(unittest.TestCase):
+    def test_plaza_routes_and_rifts(self):
+        for lane, end in enumerate(df.PLAZA.ends):
+            self.assertGreater(df.PLAZA.rifts[lane], 0)
+            self.assertEqual(df.PLAZA.roads[lane][-1], df.PLAZA.home)
+            for step in range(math.ceil(end*4)):
+                (x, _, z), _ = df.sample(step/4, lane, df.PLAZA)
+                self.assertTrue(df.second.walkable(x, z, .58), (lane, x, z))
+
+    def test_plaza_geometry_and_defense(self):
+        for pos in [df.second.SPAWN[0], df.PLAZA.home, df.PLAZA.depot, *df.PLAZA.posts]:
+            self.assertTrue(df.second.walkable(pos[0], pos[2], .85))
+        self.assertTrue(df.second.supports((21, .08, -6), 2))
+        self.assertFalse(df.second.supports((301, .08, 0), 2))
+        self.assertTrue(df.second.visible((34,.08,-5), (50,.08,-5), 1.1))
+        self.assertFalse(df.second.visible((34,6,-5), (50,6,-5), 1.1))
+        hub, room, _ = setup(352488)
+        room.campus = "zh2z"
+        df.fresh(room)
+        state = room.mode_state
+        self.assertEqual(len(state["walls"]), len(df.PLAZA.barriers))
+        df.start_wave(state, 1)
+        df.spawn(room)
+        z = room.zombies[0]
+        for lane, end in enumerate(df.PLAZA.ends):
+            z.update(lane=lane, d=end-11, flank=1.3, drift=.5, bash=0)
+            state["clock"] += 10
+            self.assertTrue(df.breach(state, z, {}, []))
+            self.assertAlmostEqual(df.remaining(z), 11.25)
+
+
 class ClimbTests(unittest.IsolatedAsyncioTestCase):
     async def test_bridge(self):
         hub, r, p = setup(1)
@@ -1552,12 +1583,12 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             await self.cmd("df_restock", *args)
         self.assertEqual(stats["spent"], 0)
         await self.cmd("df_restock", 5, False)
-        self.assertEqual((stats["reserve"][5], stats["spent"]), (230, 8))
+        self.assertEqual((stats["reserve"][5], stats["spent"]), (230, 0))
         for _ in range(2):
             await self.cmd("df_restock", 5, True)
-        self.assertEqual((stats["reserve"][5], stats["spent"], self.s["cash"]), (240, 11, 150))
+        self.assertEqual((stats["reserve"][5], stats["spent"], self.s["cash"]), (240, 0, 150))
 
-    async def test_finite_reload_and_emergency_magazine(self):
+    async def test_finite_reload_and_free_reserves(self):
         stats = self.p.mode_stats
         put(self.p, df.ROAD[-1])
         stats["ammo"][5], stats["reserve"][5] = 0, 3
@@ -1566,15 +1597,36 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((stats["ammo"][5], stats["reserve"][5]), (3, 0))
         await self.cmd("df_reload")
         self.assertNotIn("loading", stats)
-        await self.cmd("df_restock", 5, True)  # More than the starting wallet.
-        self.assertEqual((stats["reserve"][5], stats["spent"]), (0, 0))
+        await self.cmd("df_restock", 5, True)
+        self.assertEqual((stats["reserve"][5], stats["spent"]), (240, 0))
         await self.cmd("df_gun", 7)
         stats["ammo"][7] = stats["reserve"][7] = 0
         stats["spent"] = self.s["income"]
         await self.cmd("df_restock", 7, False)
         await self.cmd("df_restock", 7, False)
         await self.advance(2)
-        self.assertEqual((stats["ammo"][7], stats["reserve"][7], stats["spent"]), (12, 0, 40))
+        self.assertEqual((stats["ammo"][7], stats["reserve"][7], stats["spent"]), (12, 12, 40))
+
+    async def test_depot_refills_owned_only_and_cancels_reload(self):
+        for campus in (df.ATRIUM, df.PLAZA):
+            self.now += 2
+            self.s["campus"] = campus.campus
+            stats = self.p.mode_stats = df.new_kit(self.s)
+            stats["spent"] = self.s["income"]
+            stats["owned"].append(13)
+            stats["ammo"][5] = stats["ammo"][13] = stats["ammo"][12] = 0
+            stats["reserve"][4] = stats["reserve"][7] = 0
+            put(self.p, campus.home)
+            await self.cmd("df_resupply")
+            self.assertEqual(stats["ammo"][5], 0)
+            self.now += 1
+            put(self.p, campus.depot)
+            await self.cmd("df_reload")
+            await self.cmd("df_resupply")
+            self.assertNotIn("loading", stats)
+            self.assertEqual((stats["ammo"][5], stats["ammo"][13], stats["ammo"][12]), (30, 30, 0))
+            self.assertEqual((stats["reserve"][4], stats["reserve"][7]), (2, 72))
+            self.assertEqual((stats["spent"], self.s["cash"]), (40, 150))
 
     async def test_partial_special_reload(self):
         self.heavy_kit()
@@ -1619,7 +1671,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await self.m.on_join(self.h, self.r, self.p)
         restored = self.p.mode_stats
         self.assertEqual((restored["spent"], restored["levels"][13], restored["ammo"][13],
-                          restored["reserve"][4]), (385, 2, 8, 1))
+                          restored["reserve"][4]), (355, 2, 8, 1))
         self.s["phase"] = "lost"
         await self.cmd("df_reset")
         self.assertEqual(self.p.mode_stats, df.new_kit(self.r.mode_state))

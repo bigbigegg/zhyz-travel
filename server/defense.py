@@ -10,10 +10,10 @@ from bisect import bisect_right
 from functools import lru_cache
 
 if __package__:
-    from . import defense_geometry as geometry
+    from . import defense_geometry as geometry, defense_zh2z as second
     from .defense_routes import ROADS, active_routes, choose_lane
 else:
-    import defense_geometry as geometry
+    import defense_geometry as geometry, defense_zh2z as second
     from defense_routes import ROADS, active_routes, choose_lane
 
 ROAD, EAST, WEST = ROADS[:3]
@@ -28,8 +28,6 @@ def lengths(road):
     return result
 
 
-DISTANCES = tuple(map(lengths, ROADS))
-ENDS = tuple(d[-1] for d in DISTANCES)
 # Magazine capacity and reload time. The shotgun inserts one shell per interval.
 CAPACITY = (200, 8, 6, 0, 0, 30, 5, 12, 30, 7, 100, 50, 40, 30)
 RELOAD = (3.4, 0.46, 3.05, 0, 0, 1.86, 2.65, 1.46, 2.22, 1.75, 3.85, 2.48, 2.62, 2.04)
@@ -39,7 +37,7 @@ PRICES = (390, 145, 310, 0, 0, 0, 265, 0, 180, 95, 285, 155, 230, 195)
 UPGRADE_COSTS = (160, 320)
 # Reserves exclude the loaded magazine. Slot 4 holds individual grenades.
 RESERVE = (600, 56, 18, 0, 2, 240, 35, 72, 210, 49, 400, 300, 240, 240)
-PACK_COST = (45, 12, 42, 0, 30, 8, 16, 3, 10, 6, 32, 12, 14, 9)
+DEPOT_REACH = 3.5
 SHOP_RADIUS = 12 * UNIT
 START_FUNDS = 40
 JOIN_ALLOWANCE = 600
@@ -144,16 +142,20 @@ def start_wave(s, count):
 def drop_crates(s, count):
     # Known flat courtyard around the objective. Never place a crate inside a tower.
     s["drop_at"] = None
-    home = ROAD[-1]
+    home = field(s).home
     spots = [(round(home[0] + dx, 2), home[1], round(home[2] + dz, 2))
              for dx in (-8, -5, -2, 2, 5, 8) for dz in (-4, 0, 4, 8)
              if 5 <= math.hypot(dx, dz) <= 10]
     random.shuffle(spots)
-    occupied = list(POSTS) + [t["pos"] for t in s["towers"].values()] + [c["pos"] for c in s["crates"].values()]
+    occupied = list(field(s).posts) + [t["pos"] for t in s["towers"].values()] + [c["pos"] for c in s["crates"].values()]
     needed = (count + 1) // 2
     for pos in spots:
         if not needed or len(s["crates"]) >= 6:
             break
+        if math.dist(pos, field(s).depot) <= DEPOT_REACH + CRATE_REACH:
+            continue
+        if field(s) is PLAZA and not second.walkable(pos[0], pos[2], .8):
+            continue
         if any(math.dist(p, pos) < 2.7 for p in occupied):
             continue
         s["next_crate"] += 1
@@ -206,7 +208,6 @@ BARRIERS = (
 )
 # The two outermost files round the end caps before reaching the main line.
 APPROACH = {**FRONT, 5: (12, 3.05), 7: (13, 3.05)}
-COVER_AXES = tuple((math.cos(b[3]), math.sin(b[3])) for b in BARRIERS)
 
 
 def behind_cover(s, start, end, solid=False):
@@ -215,15 +216,15 @@ def behind_cover(s, start, end, solid=False):
 
 def blocking_panel(s, start, end, solid):
     """Ground movement cannot cross even a damaged bottom course."""
-    if min(start[2], end[2]) > -179 or max(start[2], end[2]) < -199:
+    if field(s) is ATRIUM and (min(start[2], end[2]) > -179 or max(start[2], end[2]) < -199):
         return None
     dx, dy, dz = (b-a for a,b in zip(start, end))
     first, section = 1, None
     for i, hp in enumerate(s["walls"]):
         if not hp:
             continue
-        (x, y, z), maximum, _, _, height = BARRIERS[i]
-        c, sn = COVER_AXES[i]
+        (x, y, z), maximum, _, _, height = field(s).barriers[i]
+        c, sn = field(s).axes[i]
         speed = dx*sn + dz*c
         if abs(speed) < 1e-6:
             continue
@@ -252,7 +253,7 @@ CONFIG = {
     "prices": PRICES,
     "shopRadius": SHOP_RADIUS,
     "reserve": RESERVE,
-    "packCost": PACK_COST,
+    "depotReach": DEPOT_REACH,
     "upgradeCosts": UPGRADE_COSTS,
     "weaponPower": WEAPON_POWER,
     "armorPower": ARMOR_POWER,
@@ -274,12 +275,38 @@ CONFIG = {
 }
 
 
+class Battlefield:
+    """Immutable route tables shared by rooms. Never switch the global world on join."""
+    def __init__(self, campus, roads, posts, barriers, yaw, collision):
+        self.campus, self.roads, self.posts, self.barriers = campus, roads, posts, barriers
+        self.home, self.yaw, self.geometry = roads[0][-1], yaw, collision
+        self.depot = (24, .08, -13) if campus == "zh2z" else (-112.4, 2.18, -212.9)
+        self.axes = tuple((math.cos(b[3]), math.sin(b[3])) for b in barriers)
+        self.distances = tuple(map(lengths, roads))
+        self.ends = tuple(d[-1] for d in self.distances)
+        self.rifts = tuple(end-min(left, end*.78) if campus == "zh2z" else end-left
+                           for end, left in zip(self.ends, (65, 66, 92, 116, 73, 64)))
+
+    def config(self):
+        return dict(CONFIG, campus=self.campus, depot=self.depot, posts=self.posts, barriers=self.barriers, roads=self.roads,
+                    postYaw=self.yaw, spawn=second.SPAWN if self is PLAZA else None,
+                    rifts=[sample(d, lane, self) for lane, d in enumerate(self.rifts)])
+
+
+ATRIUM = Battlefield("zhyz", ROADS, POSTS, BARRIERS, CONFIG["postYaw"], geometry)
+PLAZA = Battlefield("zh2z", second.ROADS, second.POSTS, second.BARRIERS, second.YAW, second)
+
+
+def field(state):
+    return PLAZA if state and state.get("campus") == "zh2z" else ATRIUM
+
+
 def remaining(z):
-    return ENDS[z["lane"]] - z["d"]
+    return field(z).ends[z["lane"]] - z["d"]
 
 
-def sample(distance, lane=0):
-    road, points = ROADS[lane], DISTANCES[lane]
+def sample(distance, lane=0, arena=ATRIUM):
+    road, points = arena.roads[lane], arena.distances[lane]
     i = min(len(road) - 2, bisect_right(points, distance) - 1)
     a, b = road[i : i + 2]
     t = (distance - points[i]) / (points[i + 1] - points[i])
@@ -288,7 +315,7 @@ def sample(distance, lane=0):
 
 # Measured from the crystal along each cleared path. A rift starts partway
 # along its existing road, so navigation, turret priority and travel agree.
-RIFT_START = tuple(end - left for end, left in zip(ENDS, (65, 66, 92, 116, 73, 64)))
+DISTANCES, ENDS, RIFT_START, COVER_AXES = ATRIUM.distances, ATRIUM.ends, ATRIUM.rifts, ATRIUM.axes
 CONFIG["rifts"] = [sample(d, lane) for lane, d in enumerate(RIFT_START)]
 
 
@@ -326,7 +353,9 @@ def position(z):
 
 def fresh(room):
     room.zombies.clear()
+    arena = PLAZA if getattr(room, "campus", None) == "zh2z" else ATRIUM
     room.mode_state = {
+        "campus": arena.campus,
         "phase": "ready",
         "wave": 0,
         "hp": 100,
@@ -344,8 +373,8 @@ def fresh(room):
         "next_crate": room.mode_state.get("next_crate", 0),
         "crates": {}, "drop_at": None, "last_drop": 0,
         "shots": [], "bolts": [],
-        "walls": [b[1] for b in BARRIERS],
-        "mounts": [dict(owner=None, heat=0, at=0, hot=False, ready=0) for _ in POSTS],
+        "walls": [b[1] for b in arena.barriers],
+        "mounts": [dict(owner=None, heat=0, at=0, hot=False, ready=0) for _ in arena.posts],
         "sync": 0.0,
         "clock": 0.0,
     }
@@ -504,10 +533,11 @@ def spawn(room):
         damage = 1
     else:
         hp = round((66 + min(w, len(WAVES)) * 35 + extra * 21) * scale * s["scale"])
-    start = RIFT_START[lane] if rift else 0
-    (x, y, z), yaw = sample(start, lane)
+    start = field(s).rifts[lane] if rift else 0
+    (x, y, z), yaw = sample(start, lane, field(s))
     room.zombies.append(
         {
+            "campus": field(s).campus,
             "id": 64000 + 1 + (n - 1) % 1534,
             "name": f"{name}·{n}",
             "type": kind,
@@ -557,7 +587,7 @@ def close_enough(z, pos, distance, walkable):
     # Compare feet to the route surface, even for hovering monsters. The
     # outdoor ground grid excludes the raised landing and the arch steps.
     x, y, depth = pos
-    ground = sample(z["d"], z["lane"])[0][1]
+    ground = sample(z["d"], z["lane"], field(z))[0][1]
     if abs(y - ground) > 1.25 or abs(y - z["y"]) > 2.05:
         return False
     if ground > 0.4 and -226 <= depth <= -192 and -122 <= x <= -90:
@@ -572,7 +602,7 @@ def passing_attack(z, targets, clock, walkable, events, s=None):
     def reachable(pos, distance):
         return (close_enough(z, pos, distance, walkable) and
                 (s is None or (not behind_cover(s, position(z), pos, True)
-                               and geometry.visible(position(z), pos, .93))))
+                               and field(s).geometry.visible(position(z), pos, .93))))
 
     active = z.get("strike")
     if z.get("jam", 0) > clock:
@@ -687,7 +717,7 @@ def ranged_attack(z, s, targets, effects):
         if dist <= reach * UNIT and clock >= player.mode_stats.get("threat_after", 0):
             choices.append((dist, False, pid, pos, player.mode_stats))
     # A nearby tracked player takes priority over suppressing a gun even during dodge grace.
-    if not choices and any(math.dist(origin, pos) <= HUNT_REACH and geometry.visible(origin, pos, .93)
+    if not choices and any(math.dist(origin, pos) <= HUNT_REACH and field(s).geometry.visible(origin, pos, .93)
                            and not behind_cover(s, origin, pos) for _, pos in targets.values()):
         return False
     for tid, tower in s["towers"].items():
@@ -698,7 +728,7 @@ def ranged_attack(z, s, targets, effects):
             choices.append((dist, True, tid, tower["pos"], tower))
     # Bound expensive visibility work even in a dense indoor battery.
     for _, tower, target, aim, stats in sorted(choices, key=lambda row: (row[1], row[0]))[:4]:
-        if not geometry.visible(origin, aim, .93) or behind_cover(s, origin, aim):
+        if not field(s).geometry.visible(origin, aim, .93) or behind_cover(s, origin, aim):
             continue
         z["yaw"] = math.atan2(aim[0] - origin[0], aim[2] - origin[2])
         z["charge"] = (clock + delay, tower, target, tuple(aim))
@@ -726,7 +756,7 @@ def resolve_bolts(s, targets, attacks, effects):
                 effects.append(["jam", source, aim, DISRUPTION, target, t["hp"]])
         elif target in targets:
             _, pos = targets[target]
-            if math.dist(pos, aim) <= .95 * UNIT and geometry.visible(origin, pos, .93):
+            if math.dist(pos, aim) <= .95 * UNIT and field(s).geometry.visible(origin, pos, .93):
                 attacks.append(["hit", source, target, damage, name, origin])
     s["bolts"] = pending
 
@@ -766,7 +796,7 @@ def mob_health(z):
     packet = ["hp", z["id"], z["name"], z["hp"]]
     if z["hp"] == 0:
         # Final pose travels with the kill. No persistent corpse entities in the roster.
-        floor = sample(z["d"], z["lane"])[0][1] if z["type"] in AIR or z["type"] == "leaper" else z["y"]
+        floor = sample(z["d"], z["lane"], field(z))[0][1] if z["type"] in AIR or z["type"] == "leaper" else z["y"]
         packet.append([z["type"], position(z), round(z["yaw"], 3), floor])
     return packet
 
@@ -839,10 +869,10 @@ def kit_packet(stats):
     return kit
 
 
-def at_shop(player):
+def at_shop(player, s=None):
     pos = player.position()
     return (pos is not None and player.hp > 0 and not player.car_mode and
-            abs(pos[1] - ROAD[-1][1]) <= 3 and math.dist(pos, ROAD[-1]) <= SHOP_RADIUS)
+            abs(pos[1] - field(s).home[1]) <= 3 and math.dist(pos, field(s).home) <= SHOP_RADIUS)
 
 
 def charge(s, stats, cost):
@@ -865,14 +895,27 @@ def restock(s, stats, data):
     if not missing:
         return "携带量已满"
     count = missing if fill else min(pack, missing)
-    cost = (count * PACK_COST[k] + pack - 1) // pack
-    # A single emergency USP magazine always remains available at the base.
-    if k == 7 and not fill and not stats["ammo"][k] and not stats["reserve"][k]:
-        cost = 0
-    if not charge(s, stats, cost):
-        return "军费不足"
     stats["reserve"][k] += count
-    return count, cost
+    return count, 0
+
+
+def resupply(s, player, now):
+    stats = player.mode_stats
+    pos = player.position()
+    depot = field(s).depot
+    if (s["phase"] == "lost" or player.hp <= 0 or player.car_mode or not pos or
+            abs(pos[1]-depot[1]) > 1.65 or math.dist(pos, depot) > DEPOT_REACH or
+            not field(s).geometry.visible(pos, depot, 1.1)):
+        return "请靠近基地弹药箱"
+    if now < stats.get("depot_after", 0):
+        return "正在取弹"
+    weapons = [*stats["owned"], GRENADE]
+    if all(stats["ammo"][k] == CAPACITY[k] and stats["reserve"][k] == RESERVE[k] for k in weapons):
+        return "弹药已满"
+    stats.pop("loading", None)
+    stats["depot_after"] = now + .85
+    for k in weapons:
+        stats["ammo"][k], stats["reserve"][k] = CAPACITY[k], RESERVE[k]
 
 
 async def ammo(hub, p, stock=False):
@@ -1132,7 +1175,7 @@ async def fire_towers(hub, room, s):
                 continue
             if k == 14 and abs(m["y"] - pos[1]) > .65:
                 continue
-            if t.get("structural") and not geometry.visible(pos, position(m), (.2 if k == 14 else 1.37) * UNIT):
+            if t.get("structural") and not field(s).geometry.visible(pos, position(m), (.2 if k == 14 else 1.37) * UNIT):
                 continue
             candidates.append(m)
             # These weapons only use the leading visible target.
@@ -1237,7 +1280,7 @@ async def supply_action(hub, room, player, data, now):
         kind = item[1]
         alive = [m for m in room.zombies if not m.get("dead")]
         hits = []
-        point = ROAD[-1]
+        point = field(s).home
         if kind == "repair":
             if s["hp"] >= 100:
                 return
@@ -1268,11 +1311,12 @@ async def supply_action(hub, room, player, data, now):
 
 def siege(s, z, dt, events):
     """The giant cannot fit under the arch. Smash the front, then bombard the core."""
-    z["d"] = ENDS[z["lane"]] - SIEGE_STOP
-    (z["x"], z["y"], z["z"]), _ = sample(z["d"], z["lane"])
-    z["x"] += 2.2  # Center the wide stance on the open plaza, clear of the brick wall.
+    z["d"] = field(s).ends[z["lane"]] - SIEGE_STOP
+    (z["x"], z["y"], z["z"]), _ = sample(z["d"], z["lane"], field(z))
+    if field(s) is ATRIUM:
+        z["x"] += 2.2  # Center the wide stance on the open plaza, clear of the brick wall.
     z["velocity"] = 0
-    z["yaw"] = math.atan2(ROAD[-1][0]-z["x"], ROAD[-1][2]-z["z"])
+    z["yaw"] = math.atan2(field(s).home[0]-z["x"], field(s).home[2]-z["z"])
     if s["clock"] < z.get("jam", 0):
         return False
     if any(s["walls"]):
@@ -1305,7 +1349,7 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
     origin = position(z)
     x, y, depth = origin
     previous = z.get("hunt")
-    ground = sample(z["d"], z["lane"])[0][1]
+    ground = sample(z["d"], z["lane"], field(z))[0][1]
     landing = ground > 1.8 and -226 <= depth <= -197 and -122 <= x <= -90
     if not home and not landing and not walkable(x, depth):
         return False
@@ -1319,7 +1363,7 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
         elif not all(walkable(start[0]+(end[0]-start[0])*i/steps,
                               start[2]+(end[2]-start[2])*i/steps) for i in range(1,steps+1)):
             return False
-        return not behind_cover(s, start, end, True) and geometry.visible(start, end, .93)
+        return not behind_cover(s, start, end, True) and field(s).geometry.visible(start, end, .93)
 
     candidates = []
     if not home or (previous is not None and clock < z["hunt_until"]):
@@ -1359,7 +1403,7 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
         # barricade can block it. Walk up to that panel and break it first.
         target = home
         section = blocking_panel(s, origin, home, True)
-        if section is not None and math.dist(origin, BARRIERS[section][0]) < 1.95:
+        if section is not None and math.dist(origin, field(s).barriers[section][0]) < 1.95:
             bash_panel(s, z, section, blows)
             return True
     dx, dz = target[0]-x, target[2]-depth
@@ -1398,9 +1442,36 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
     return True
 
 
+def spread_plaza(z):
+    # Fan out as the plaza opens up. Stay in the clear corridor in the arcades.
+    left = remaining(z)
+    width = min(3.7, max(.5, 38-left), left*.38)
+    side = (z["flank"] - 1.3) / 9.7 * width
+    x, depth = z["x"]+side*math.cos(z["yaw"]), z["z"]-side*math.sin(z["yaw"])
+    if second.walkable(x, depth):
+        z["x"], z["z"] = x, depth
+
+
 def breach(s, z, crowd, events, dt=.1):
     """Use continuous lateral positions and nearby bodies, not per-panel queues."""
     left = remaining(z)
+    if field(s) is PLAZA:
+        if z["type"] in AIR or left < second.STOP-1 or left > second.STOP+2:
+            return False
+        lane = z["lane"]
+        front = second.FRONTS.index(4 if lane == 4 else lane % 3)
+        section = 3*front + 1 + round((z["flank"]-1.3)/9.7)
+        if not s["walls"][section]:
+            return False
+        contact = second.STOP + 1.1 + z["drift"]*.3
+        if left > contact:
+            return False
+        z["d"] = PLAZA.ends[lane] - contact
+        (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], lane, PLAZA)
+        spread_plaza(z)
+        z["velocity"] = 0
+        bash_panel(s, z, section, events)
+        return True
     if left > 42 or left < 15 or z["type"] in AIR:
         return False
     offset = z["flank"]
@@ -1430,7 +1501,7 @@ def breach(s, z, crowd, events, dt=.1):
             z["flank"] = max(-8.86,min(11.46,offset+max(-slide,min(slide,push))))
         if left <= stop:
             left = min(stop,left+dt*z["velocity"])
-            z["d"] = ENDS[z["lane"]] - left
+            z["d"] = field(s).ends[z["lane"]] - left
             z["velocity"] = 0
         crowd.setdefault(cell,[]).append((offset,left))
     z["file"] = True
@@ -1439,7 +1510,7 @@ def breach(s, z, crowd, events, dt=.1):
         offset += (-1 if track == 5 else 1) * max(0, min(1, (gap-1.6)/2.25))
     tx = WALL_POS[0] + SIDE[0]*offset - SIDE[1]*gap
     tz = WALL_POS[2] + SIDE[1]*offset + SIDE[0]*gap
-    xyz, yaw = sample(z["d"], z["lane"])
+    xyz, yaw = sample(z["d"], z["lane"], field(z))
     if s["wave"] == 1 and left > 30:
         xyz[0] += rush_offset(z, left)
     mix = max(0, (left-30)/12, (20.45-left)/5.45)
@@ -1485,8 +1556,8 @@ def repair(s, player, data):
             or s["phase"] == "lost" or player.hp <= 0 or player.car_mode):
         return "无法修复"
     _, kind, index, quote = data
-    if kind == "wall" and 0 <= index < len(BARRIERS):
-        pos, maximum = BARRIERS[index][:2]
+    if kind == "wall" and 0 <= index < len(field(s).barriers):
+        pos, maximum = field(s).barriers[index][:2]
         hp = s["walls"][index]
     elif kind == "tower" and index in s["towers"]:
         tower = s["towers"][index]
@@ -1494,7 +1565,7 @@ def repair(s, player, data):
     else:
         return "工事不存在"
     origin = player.position()
-    if not origin or math.dist(origin, pos) > INTERACT_REACH or not geometry.visible(origin, pos, 1.1*UNIT):
+    if not origin or math.dist(origin, pos) > INTERACT_REACH or not field(s).geometry.visible(origin, pos, 1.1*UNIT):
         return "请靠近并瞄准工事"
     if hp >= maximum or hp != quote:
         return "工事耐久已变化"
@@ -1510,7 +1581,7 @@ def repair(s, player, data):
 
 
 def refit(s):
-    s["walls"] = [b[1] for b in BARRIERS]
+    s["walls"] = [b[1] for b in field(s).barriers]
     for tower in s["towers"].values():
         tower.update(hp=100, ready=0, lock=None, streak=0)
     for post in s["mounts"]:
@@ -1534,9 +1605,9 @@ async def mount(hub, room, player, index, now):
             await dismount(hub, room, player)
         return
     pos = player.position()
-    if (not 0 <= index < len(POSTS) or not pos or player.hp <= 0 or player.car_mode
-            or s["phase"] == "lost" or math.dist(pos, POSTS[index]) > INTERACT_REACH
-            or not geometry.visible(pos, POSTS[index], 1.1 * UNIT)):
+    if (not 0 <= index < len(field(s).posts) or not pos or player.hp <= 0 or player.car_mode
+            or s["phase"] == "lost" or math.dist(pos, field(s).posts[index]) > INTERACT_REACH
+            or not field(s).geometry.visible(pos, field(s).posts[index], 1.1 * UNIT)):
         return
     post = s["mounts"][index]
     if post["owner"] is not None:
@@ -1560,10 +1631,12 @@ async def post_fire(hub, room, player, data, now):
     post = s["mounts"][index]
     pos = player.position()
     if (post["owner"] != player.id or now < post["ready"] - .014 or not pos
-            or math.dist(pos, POSTS[index]) > 2.6 or not all(type(v) in (float,int) and -200 < v < 200 for v in data[1:5])):
+            or math.dist(pos, field(s).posts[index]) > 2.6 or not all(type(v) in (float,int) and -200 < v < 200 for v in data[1:5])):
         return
     direction = data[1:4]
-    if abs(math.hypot(*direction)-1) > .001 or direction[2] < .10 or abs(direction[1]) > .78 or data[4] <= 0:
+    yaw = field(s).yaw[index] if field(s) is PLAZA else 0
+    forward = direction[0]*math.sin(yaw) + direction[2]*math.cos(yaw)
+    if abs(math.hypot(*direction)-1) > .001 or forward < .10 or abs(direction[1]) > .78 or data[4] <= 0:
         return
     cool_post(post, now)
     if post["hot"]:
@@ -1574,7 +1647,7 @@ async def post_fire(hub, room, player, data, now):
         post["heat"] = 100
     post["hot"] = post["heat"] >= 100
     post["at"] = now + POST_DELAY
-    x, y, depth = POSTS[index]
+    x, y, depth = field(s).posts[index]
     origin = (x, y+POST_HEIGHT, depth)
     limit = min(POST_RANGE, data[4])
     impacts = []
@@ -1582,7 +1655,7 @@ async def post_fire(hub, room, player, data, now):
         if mob.get("dead"):
             continue
         distance = ray_hit(mob, origin, direction, limit, False)
-        if distance is not None and geometry.visible(POSTS[index], position(mob), POST_HEIGHT):
+        if distance is not None and field(s).geometry.visible(field(s).posts[index], position(mob), POST_HEIGHT):
             impacts.append((distance, mob))
     hits = []
     for distance, mob in sorted(impacts, key=lambda row: row[0])[:3]:
@@ -1612,7 +1685,7 @@ class Defense:
         players = hub._joined_players(hub, room.id)
         guns = {p.id: p.mode_stats.get("gun", 0) for p in players}
         levels = {p.id: p.mode_stats["levels"] for p in players}
-        await hub._send_text(player.ws, json.dumps(["df_init", CONFIG, status(room), guns, levels, kit_packet(stats)]))
+        await hub._send_text(player.ws, json.dumps(["df_init", field(s).config(), status(room), guns, levels, kit_packet(stats)]))
         now = time.monotonic()
         for p in players:
             remaining_guard = p.mode_stats.get("guard_end", 0) - now
@@ -1673,6 +1746,17 @@ class Defense:
                 if len(data) == 1 and s["phase"] != "lost" and player.hp > 0 and not player.car_mode:
                     await toggle_guard(hub, room, player, now)
                 return True
+            if cmd == "df_resupply" and len(data) == 1:
+                if now < stats.get("depot_request", 0):
+                    return True
+                stats["depot_request"] = now + .35
+                error = resupply(s, player, now)
+                if error:
+                    await hub._send_text(player.ws, json.dumps(["df_error", error]))
+                else:
+                    await ammo(hub, player, stock=True)
+                    await hub.broadcast_fun(["df_resupplied", player.id], room_id=room.id)
+                return True
             if cmd == "df_reload":
                 await reload(hub, player, now)
                 return True
@@ -1693,10 +1777,12 @@ class Defense:
                 await hub.broadcast_fun(["df_spin", player.id, held, speed], room_id=room.id)
                 return True
             if cmd == "df_fire":
+                if now < stats.get("depot_after", 0):
+                    return True
                 await shoot(hub, room, player, data[1:], now)
                 return True
             if cmd in ("df_buy", "df_restock", "df_upgrade"):
-                if s["phase"] == "lost" or not at_shop(player):
+                if s["phase"] == "lost" or not at_shop(player, s):
                     await hub._send_text(player.ws, json.dumps(["df_error", "请回到水晶附近的基地商店"]))
                     return True
             if cmd == "df_restock":
@@ -1762,8 +1848,8 @@ class Defense:
                     if value - 2 >= len(lanes):
                         return True
                     lane = lanes[value - 2]
-                    pos, _ = sample(RIFT_START[lane] + 14, lane)
-                    x, _, z = CONFIG["rifts"][lane][0]
+                    pos, _ = sample(field(s).rifts[lane] + 14, lane, field(s))
+                    (x, _, z), _ = sample(field(s).rifts[lane], lane, field(s))
                     facing = math.atan2(x - pos[0], z - pos[2])
                     stats["travel"] = now + 3
                     await hub._send_text(player.ws, json.dumps(["df_move", pos, facing]))
@@ -1773,10 +1859,10 @@ class Defense:
                 lane = lead["lane"] if lead and value else 0
                 if value and (s["phase"] == "ready" or s["phase"] in WAIT_PHASES):
                     lane = active_routes(s["wave"] + 1)[0]
-                end = ENDS[lane]
+                end = field(s).ends[lane]
                 d = lead["d"] if lead and value else 0
                 ahead = 32 if end - d > 90 * UNIT else 18
-                pos, yaw = sample(min(end - 2.5, d + ahead * UNIT) if value else end - 2.5, lane)
+                pos, yaw = sample(min(end - 2.5, d + ahead * UNIT) if value else end - 2.5, lane, field(s))
                 facing = yaw + math.pi
                 if lead and value:
                     facing = math.atan2(lead["x"] - pos[0], lead["z"] - pos[2])
@@ -1815,21 +1901,25 @@ class Defense:
             await hub.broadcast_fun(["df_state", status(room)], room_id=room.id)
         return True
 
-    def structural_site(self, pos):
+    def structural_site(self, pos, s=None):
+        if field(s) is PLAZA:
+            return True
         x, y, z = pos
         court = -122 <= x <= -90 and -226 <= z <= -197 and abs(y - 2.18) < 0.35
         return not court and (abs(y) > 0.55 or not self.walkable(x, z))
 
     def site_error(self, s, pos, moving=None, *, kind=0):
-        if self.structural_site(pos) and not geometry.supports(pos, TOWER_HEIGHTS[kind] * UNIT):
+        if self.structural_site(pos, s) and not field(s).geometry.supports(pos, TOWER_HEIGHTS[kind] * UNIT):
             return "请选择平整、有足够空间的地面、楼板或屋顶"
-        if any(math.dist(pos, p) < 2.35 for p in POSTS) or any(
-            math.dist(pos, b[0]) < 2.4 for b in BARRIERS
+        if math.dist(pos, field(s).depot) < 2.6:
+            return "请避开弹药箱"
+        if any(math.dist(pos, p) < 2.35 for p in field(s).posts) or any(
+            math.dist(pos, b[0]) < 2.4 for b in field(s).barriers
         ):
-            return "请避开拱门机枪和围挡"
+            return "请避开机枪和围挡"
         if any(math.dist(pos, c["pos"]) < 2.7 for c in s["crates"].values()):
             return "请避开补给宝箱"
-        if math.dist(pos, ROAD[-1]) < 4.2 or any(
+        if math.dist(pos, field(s).home) < 4.2 or any(
             i != moving and math.dist(pos, t["pos"]) < 3.1 for i, t in s["towers"].items()
         ):
             return "请避开水晶和已有防御塔"
@@ -1860,7 +1950,7 @@ class Defense:
             if error:
                 return error
             tower["pos"] = pos
-            if self.structural_site(pos):
+            if self.structural_site(pos, s):
                 tower["structural"] = True
             else:
                 tower.pop("structural", None)
@@ -1900,7 +1990,7 @@ class Defense:
         if level == 0:
             s["next_tower"] += 1
             towers[site] = {"owner": owner, "pos": pos, "kind": k, "level": 1, "ready": 0}
-            if self.structural_site(pos):
+            if self.structural_site(pos, s):
                 towers[site]["structural"] = True
         else:
             # Preserve firing cooldown, lock and ramp-up across upgrades.
@@ -1916,7 +2006,7 @@ class Defense:
             index = player.mode_stats.get("post")
             if index is not None and (player.hp <= 0 or s["phase"] == "lost" or
                     (now > player.mode_stats.get("seated_at", 0)+1.5 and
-                     (not player.position() or math.dist(player.position(), POSTS[index]) > 2.6))):
+                     (not player.position() or math.dist(player.position(), field(s).posts[index]) > 2.6))):
                 await dismount(hub, room, player)
             if player.hp <= 0 and player.mode_stats.get("guard_end", 0) > now:
                 await toggle_guard(hub, room, player, now)
@@ -1972,6 +2062,7 @@ class Defense:
             attacks, effects = [], []
             if s["bolts"]:
                 resolve_bolts(s, targets, attacks, effects)
+            walkable = second.walkable if field(s) is PLAZA else self.walkable
             crowd, blows = {}, []
             hunters = {pid: {} for pid in targets}
             for mob in room.zombies:
@@ -1988,11 +2079,11 @@ class Defense:
                     z["velocity"] = 0
                     continue
                 left = remaining(z) / UNIT
-                waiting, nearby = passing_attack(z, targets, clock, self.walkable, attacks, s)
+                waiting, nearby = passing_attack(z, targets, clock, walkable, attacks, s)
                 if waiting:
                     z["velocity"] = 0
                     continue
-                if (nearby or "anchor" in z) and pursuit(s, z, targets, dt, self.walkable, hunters, blows):
+                if (nearby or "anchor" in z) and pursuit(s, z, targets, dt, walkable, hunters, blows):
                     continue
                 slow = 0.55 if z["slow"] > clock else 1
                 boost = z["type"] != "herald" and any(math.dist(d, position(z)) <= 13 * UNIT for d in heralds)
@@ -2023,10 +2114,12 @@ class Defense:
                     z["dead"] = True
                     await hub.broadcast_fun(["df_leak", z["damage"]], room_id=room.id)
                     continue
-                (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], z["lane"])
-                if z["boss"]:
+                (z["x"], z["y"], z["z"]), z["yaw"] = sample(z["d"], z["lane"], field(z))
+                if field(s) is PLAZA and not z["boss"]:
+                    spread_plaza(z)
+                if z["boss"] and field(s) is ATRIUM:
                     z["x"] += 2.2 * max(0, 1-(remaining(z)-SIEGE_STOP)/12)
-                if rush and 42 < remaining(z) < 68:
+                if field(s) is ATRIUM and rush and 42 < remaining(z) < 68:
                     z["x"] += rush_offset(z, remaining(z))
                 if z["type"] == "leaper":
                     z["y"] += 0.55 * abs(math.sin(clock * 4))

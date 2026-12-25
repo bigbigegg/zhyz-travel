@@ -105,6 +105,27 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(rtt, 20)
         await ws.close()
 
+    async def test_two_campuses_in_parallel(self):
+        host, other, guest = await self.connect(), await self.connect(), await self.connect()
+        for theme, campus in (("classic", "other"), ("dusk", "zh2z")):
+            await host.send_json(["room_create", "广场", "defense", True, theme, campus])
+            self.assertEqual(await host.receive_json(), ["room_error", "invalid_campus"])
+        await host.send_json(["room_create", "广场", "defense", True, "classic", "zh2z"])
+        _, second, title, theme, campus = await host.receive_json()
+        self.assertEqual((title, theme, campus), ("广场", "classic", "zh2z"))
+        first = await self.create(other)
+        rooms = await self.rooms()
+        self.assertEqual([rooms[k]["campus"] for k in (first, second)], ["zhyz", "zh2z"])
+        await self.join(host, second)
+        await self.join(other, first)
+        await guest.send_json(["room_join", second])
+        self.assertEqual(await guest.receive_json(), ["room_hint", second, "classic", "zh2z"])
+        await guest.send_json(["join", "队友", 1, second])
+        cfg = (await self.read_until(guest, "df_init"))[-1][1]
+        self.assertEqual(cfg["roads"][0][-1], [21, .08, -6])
+        self.assertEqual(cfg["campus"], "zh2z")
+        self.assertEqual(self.hub.rooms[first].mode_state["campus"], "zhyz")
+
     async def test_theme_fixed_at_creation(self):
         host, guest = await self.connect(), await self.connect()
         await host.send_json(["room_create", "夜战", "defense", True, "invalid"])

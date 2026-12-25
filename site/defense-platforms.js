@@ -26,6 +26,10 @@
       index(x,y,z,y+(trap?.22:config.towerHeights[kind])*config.unit,(trap?.97:.55)*config.unit,trap);
     }
     for (const [x,y,z] of config?.posts||[])index(x,y,z,y+1.62,.63);
+    if(config?.depot){
+      const [x,y,z]=config.depot;
+      index(x,y,z,y+1.2,.81);
+    }
     walls.forEach((hp,i)=>{
       if(!hp)return;
       const [[x,y,z],max,,yaw,height]=config.barriers[i];

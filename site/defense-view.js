@@ -56,7 +56,13 @@ window.createDefenseView=function(kit,{model,gun,grenade,recoil,muzzles,muzzleFl
     });
   }
   const left=glove(1),right=glove(-1),leftArm=sleeve(),rightArm=sleeve();
-  scene.add(grip,leftArm,rightArm);
+  const refill=model("gun-refill",(_part,box)=>{
+    box(0,0,0,.10,.225,.066,0x283844,.01);
+    for(const x of [-.032,0,.032])box(x,0,.034,.012,.17,.006,0x526879);
+    box(0,.114,0,.103,.019,.072,0xdfaf60);
+    box(0,-.105,0,.111,.029,.074,0x50865b);
+  });
+  scene.add(grip,leftArm,rightArm,refill);
   grip.add(left,right);
   let current,level,weapon,feed,drum,action,lid,worldCamera,previousTime=-Infinity,stride=0,motion=0;
   const previous=new kit.Vector3();
@@ -191,6 +197,24 @@ window.createDefenseView=function(kit,{model,gun,grenade,recoil,muzzles,muzzleFl
         flash.scale.setScalar((1-.52*phase)*(1-ads*.32));
         flashMaterial.opacity=(k===0?.68:.86)*(1-phase)**1.5*(1-ads*.48);
       }
+    }
+    const take=state.pickup??1;
+    refill.visible=take>.39&&take<.84;
+    if(take<1){
+      const stretch=smooth(take/.4)*smooth((1-take)/.57);
+      const bend=smooth(take/.2)*smooth((1-take)/.24);
+      grip.position.y-=.105*bend;grip.position.x+=.07*bend;
+      grip.rotation.z+=.21*bend;
+      left.visible=true;
+      // Reach in camera space, then return the magazine to the belt.
+      socket.set(-.18+.11*stretch,-.34+.21*stretch,-.32-.35*stretch);
+      if(refill.visible){
+        refill.position.copy(socket);refill.position.y+=.055;
+        refill.rotation.set(-.28,.36,-.28+.54*take);
+      }
+      grip.worldToLocal(socket);
+      left.position.lerp(socket,bend);
+      left.rotation.set(.3+.66*stretch,.12,.76);
     }
     arm(right,rightArm,.36);
     leftArm.visible=left.visible;

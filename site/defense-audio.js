@@ -387,5 +387,29 @@
     voices.clear();
     if (mix) mix.towerVoices = 0;
   });
-  Object.assign(audio, {loadGuns, gun, tower, motor});
+  // Two latch clicks, a canvas scrape and a heavier magazine seating sound.
+  // Reuse one mono buffer across pickups. Each one-shot frees its audio nodes.
+  let pickup;
+  function restock(){
+    const ctx=getContext();
+    if(!ctx||document.hidden)return;
+    if(!pickup){
+      const rate=ctx.sampleRate;
+      pickup=ctx.createBuffer(1,Math.ceil(.84*rate),rate);
+      const out=pickup.getChannelData(0);
+      for(const [at,length,gain,frequency,decay] of [[0,.081,.30,1950,55],[.073,.11,.23,1160,45],
+        [.14,.29,.056,0,4],[.36,.09,.24,2340,52],[.43,.08,.16,1720,60],[.60,.19,.49,168,23],[.65,.13,.32,860,43]]){
+        let low=0;
+        for(let i=0;i<rate*length;i++){
+          const t=i/rate,n=Math.random()*2-1;
+          low+=.24*(n-low);
+          const body=frequency?Math.sin(6.283*t*frequency*(1-.36*t))*.43+low*.8+n*.28:n-low;
+          out[Math.floor(at*rate)+i]+=gain*body*Math.min(1,t*700)*Math.exp(-decay*t)*Math.min(1,(length-t)*65);
+        }
+      }
+    }
+    const source=ctx.createBufferSource();source.buffer=pickup;
+    source.connect(ctx.destination);source.onended=()=>source.disconnect();source.start();
+  }
+  Object.assign(audio, {loadGuns, gun, tower, motor, restock});
 })();

@@ -37,6 +37,7 @@
   }
   const names=["M134 加特林","M870","MGL 榴弹","战术刀","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊","RPK","QBZ-95"];
   const store=window.__defenseStore,gates=["南门","东门","西门"];
+  const baseName=()=>config?.campus==="zh2z"?"中心广场":"三拱内院";
   let reserve=[],spent=0,loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0,lastPrimary=0;
   const initialLevels=names.map(()=>1);
   let levels={};
@@ -96,6 +97,20 @@
     for(const key of hud.querySelectorAll("kbd"))key.textContent=window.__keyLabel?.(key.dataset.code)||key.dataset.code.slice(3);
   }
   window.addEventListener("campus-keybindings-change",keys);keys();
+  const depot=$("dfDepot");
+  function nearDepot(pos){
+    const d=config?.depot;
+    return d&&pos&&Math.abs(d[1]-pos[1])<=1.65&&Math.hypot(d[0]-pos[0],d[1]-pos[1],d[2]-pos[2])<=config.depotReach;
+  }
+  function updateDepot(pos,now){
+    depot.hidden=!playing()||station>=0||placing!=null||!nearDepot(pos)||blocked();
+    if(depot.hidden)return;
+    const full=[...owned,4].every(k=>reserve[k]>=config.reserve[k]&&ammo[k]>=config.capacity[k]);
+    const text=now<takingUntil?"取弹中…":full?"弹药已满":"补齐全部弹药";
+    if(depot.children[1].textContent!==text)depot.children[1].textContent=text;
+    depot.firstChild.hidden=full||now<takingUntil;
+  }
+  let takingUntil=0;
   const supply=$("dfSupply"),supplyKey=supply.querySelector("kbd");
   const specials={
     orbital:["天穹轨道炮","轰击最前方敌群 · 半径 9 米","M5 6l9 9m-7 0h7V8M4 19l8 8m4-9 6-6 6 6-6 6zM19 27h10"],
@@ -135,7 +150,7 @@
       const heading=Math.atan2(point[0]-pos[0],pos[2]-point[2]);
       const direction=["北","东北","东","东南","南","西南","西","西北"][(Math.round(heading*4/Math.PI)+8)%8];
       title="补给宝箱 · "+(ready?"":direction+" ")+(distance/config.unit).toFixed(distance<13?1:0)+" m";
-      hint=ready?"开启宝箱 · 随机限次奖励":distance>30?"按 "+(window.__keyLabel?.("KeyH")||"H")+" 回防至三拱内院":"三拱内院 · 靠近后开启";
+      hint=ready?"开启宝箱 · 随机限次奖励":distance>30?"按 "+(window.__keyLabel?.("KeyH")||"H")+" 回防至"+baseName():baseName()+" · 靠近后开启";
     }
     const head=supply.querySelector("b"),desc=supply.querySelector("small");
     if(head.textContent!==title)head.textContent=title;
@@ -157,7 +172,7 @@
       const w=world(),pos=w?.getPlayer()?.position;
       if(!pos)return;
       nextSupplyHUD=0;updateSupply(performance.now(),pos);
-      if(!supply.classList.contains("ready"))return notice("请靠近三拱内院的金色宝箱");
+      if(!supply.classList.contains("ready"))return notice("请靠近"+baseName()+"的金色宝箱");
       w.syncMovement();send("df_open_crate",nearest);
     }
   }
@@ -253,7 +268,8 @@
     hud.classList.toggle("mounted",i>=0);mg.hidden=i<0;
     if(i>=0){
       const [x,y,z]=config.posts[i],w=world();
-      w.teleportPlayer(x,z-.9,y+.04,config.postYaw[i]);
+      const yaw=config.postYaw[i];
+      w.teleportPlayer(x-.9*Math.sin(yaw),z-.9*Math.cos(yaw),y+.04,yaw);
       window.__campusMobKit.camera.rotation.x=-.015;
       w.syncMovement();
       window.__campusHands?.select("empty");
@@ -315,8 +331,9 @@
     let error="";
     if(dist>=limit||Math.hypot(pos[0]-x,pos[1]-y,pos[2]-z)>24)error="请瞄准附近的地面、楼板或屋顶";
     else if(Math.hypot(x-home[0],y-home[1],z-home[2])<4.2||state.towers.some(t=>t[0]!==moving?.[0]&&Math.hypot(x-t[3][0],y-t[3][1],z-t[3][2])<3.1))error="与水晶或其他塔太近";
+    else if(Math.hypot(x-config.depot[0],y-config.depot[1],z-config.depot[2])<2.6)error="请避开弹药箱";
     else if(config.posts.some(([a,b,c])=>Math.hypot(x-a,y-b,z-c)<2.35)||
-      config.barriers.some(([[a,b,c]])=>Math.hypot(x-a,y-b,z-c)<2.4))error="请避开拱门机枪和围挡";
+      config.barriers.some(([[a,b,c]])=>Math.hypot(x-a,y-b,z-c)<2.4))error="请避开固定机枪和围挡";
     else if(state.crates?.some(([,c])=>Math.hypot(x-c[0],y-c[1],z-c[2])<2.7))error="请避开补给宝箱";
     else if(!moving&&state.towers.length>=config.maxTowers)error="已达房间布防上限";
     else if(!moving&&!state.unlimited&&state.cash<config.towers[placing][0])error="工事金不足";
@@ -351,7 +368,7 @@
     bossBar.classList.toggle("charging",!!seconds);
     bossBar.querySelector("b").textContent=hp+" / "+max;
     bossBar.querySelector("i").style.transform="scaleX("+hp/max+")";
-    bossBar.querySelector("span").textContent=seconds?"轰击水晶 · "+seconds+" 秒":dist>20?"南门 · "+dist+" m":"正在破墙";
+    bossBar.querySelector("span").textContent=seconds?"轰击水晶 · "+seconds+" 秒":dist>20?gates[0]+" · "+dist+" m":"正在破墙";
   }
   function draw(s){
     const previous=state?.phase,stateBeforeWave=state?.intel?.wave;
@@ -374,7 +391,7 @@
       supplyReady=0;
     }
     if(state&&s.crates?.some(([id])=>!state.crates?.some(([old])=>old===id))){
-      notice("金色宝箱空投 · 三拱内院");sound(7);
+      notice("金色宝箱空投 · "+baseName());sound(7);
     }
     art?.syncCrates(s.crates||[]);
     if(previous==="fight"&&s.phase!=="fight"){
@@ -383,7 +400,7 @@
     if(previous!==s.phase&&s.phase==="lost")guard.clear();
     if(station>=0&&(s.phase==="lost"||s.seats[station]!==self))setStation(-1);
     if(art)s.walls.forEach((hp,i)=>{if(state?.walls[i]!==hp)art.arch.damage(i,hp,false)});
-    if(s.boss&&s.boss[0]!==state?.boss?.[0])notice("巨型巢母现身 · 集火南门");
+    if(s.boss&&s.boss[0]!==state?.boss?.[0])notice("巨型巢母现身 · 集火"+gates[0]);
     updateBoss(s.boss);
     state=s;
     if(s.intel?.wave!==undefined&&s.intel.wave!==stateBeforeWave)nextRift=0;
@@ -406,9 +423,9 @@
     aim.style.top=placing!=null&&!first?"51.5%":"";
     $("dfBuild").disabled=end;
     if(!fight){
-      prompt.firstChild.textContent=({ready:"三拱内院 · 备战",countdown:"入侵信号锁定",break:(s.wave%config.bossInterval===0?"击退巢母":"守住了")+" · 军费 +"+s.bonus[0]+" · 工事金 +"+s.bonus[1],lost:"防线失守"})[s.phase];
+      prompt.firstChild.textContent=({ready:baseName()+" · 备战",countdown:"入侵信号锁定",break:(s.wave%config.bossInterval===0?"击退巢母":"守住了")+" · 军费 +"+s.bonus[0]+" · 工事金 +"+s.bonus[1],lost:"防线失守"})[s.phase];
       prompt.children[1].textContent=end?`守住 ${s.wave-1} 波 · 全队击败 ${s.kills} 只`:s.phase==="ready"?
-        (station>=0?"无限弹药 · 一发穿透 3 只":"击杀全队分红 · 水晶旁按 "+keyLabel("KeyB")+" 买枪补弹"):s.phase==="countdown"?s.rifts?.length?"三门夹击 · 虚空之门即将开启":"南门、东门、西门 · 准备迎击":`${s.wait} 秒后下一波 · ${keyLabel("KeyH")} 回基地 · ${keyLabel("KeyB")} 补弹升级`;
+        (station>=0?"无限弹药 · 一发穿透 3 只":"击杀全队分红 · 水晶旁按 "+keyLabel("KeyB")+" 买枪 · 弹药箱按 "+keyLabel("KeyT")+" 补满"):s.phase==="countdown"?s.rifts?.length?"三路夹击 · 虚空之门即将开启":gates.join("、")+" · 准备迎击":`${s.wait} 秒后下一波 · ${keyLabel("KeyH")} 回基地 · ${keyLabel("KeyB")} 补弹升级`;
       $("dfPlay").querySelector("kbd").hidden=end;
       $("dfPlay").querySelector("b").textContent=end?"再来一局":s.phase==="ready"?"开始倒计时":"立即开波";
       if(end){
@@ -416,7 +433,7 @@
         release(true);shop.close();
         if(previous!==s.phase)window.__campusDesktop?.release();
       }
-    }else if(previous!==s.phase)notice(s.wave%config.bossInterval===0?"巢母来袭 · 守住三拱":s.rifts?.length?"虚空之门已开启 · 留意紫色标记":"三路来袭 · 前线直达最紧急一路");
+    }else if(previous!==s.phase)notice(s.wave%config.bossInterval===0?"巢母来袭 · 守住"+baseName():s.rifts?.length?"虚空之门已开启 · 留意紫色标记":"三路来袭 · 前线直达最紧急一路");
     renderShop();
   }
   hud.addEventListener("click",e=>e.target.closest("button")?.blur());
@@ -427,7 +444,8 @@
     }
   }
   function resupplyHint(){
-    return shopDistance()===0?keyLabel("KeyB")+" 商店补给":keyLabel("KeyH")+" 回基地补给";
+    if(nearDepot(world()?.getPlayer()?.position))return keyLabel("KeyT")+" 补齐弹药";
+    return shopDistance()===0?keyLabel("KeyB")+" 免费补给":keyLabel("KeyH")+" 回基地补给";
   }
   function choose(slot){
     if(station>=0||!playing()||blocked()||slot<0||slot>=loadout.length)return;
@@ -552,6 +570,7 @@
     if(k===7||k===9)holding=false;
   }
   function press(){
+    if(performance.now()<takingUntil)return;
     if(!playing()||blocked())return;
     if(placing!=null){
       const w=world(), pos=w?.getPlayer()?.position;
@@ -620,6 +639,10 @@
     if(e.code==="KeyE")return toggleGuard();
     if(e.code==="KeyK")return requestStation();
     if(station>=0&&e.code!=="KeyJ")return;
+    if(e.code==="KeyT"&&station<0&&placing==null&&nearDepot(world()?.getPlayer()?.position)){
+      if(performance.now()>=takingUntil){release(true);world().syncMovement();send("df_resupply")}
+      return;
+    }
     if(e.code==="KeyT"||e.code==="KeyZ")return supplyAction(e.code==="KeyZ");
     if(e.code==="KeyB")return toggleShop();
     if(e.code==="KeyR")return reload();
@@ -754,7 +777,7 @@
     if(!threat.hidden&&now>=threatUntil)threat.hidden=true;
     initArt(kit);
     if(station>=0)heatHUD(now);
-    updateSupply(now,pos);
+    updateSupply(now,pos);updateDepot(pos,now);
     if(pending&&!$("cover")){
       if(w.teleportPlayer(pending[0][0],pending[0][2],pending[0][1]+.12,pending[1])){
         window.__defenseRecoil.reset();
@@ -830,6 +853,7 @@
     window.defenseIntel.clear();
     window.defenseRifts.clear();guard.clear();window.defenseTutorial.clear();
     window.__defensePlatforms.update([]);
+    takingUntil=0;depot.hidden=true;
     art?.dispose();art=state=config=pending=null;aimUntil=nextFire=travelAt=0;shop.close();
   }
   function message(e){
@@ -941,11 +965,12 @@
       const legend=document.querySelector("#mapLegend .mob-key");
       if(legend)legend.lastChild.textContent="敌人";
       config=a;guns=c;levels=d||{};receiveKit(f);
+      if(config.campus==="zh2z")gates.splice(0,3,"北校门","教学区","田径场");
       draw(b);paintGun();window.defenseTutorial.join();
       const home=config.roads[0].at(-1),entry=config.roads[0].at(-2);
       const yaw=Math.atan2(entry[0]-home[0],entry[2]-home[2]);
-      pending=b.phase==="ready"?[[home[0]-3.22,home[1],home[2]-5.65],yaw+(innerWidth < innerHeight ? .19 : .04)]:
-          [[home[0]+2.5,home[1],home[2]+7.6],yaw];
+      pending=config.spawn||(b.phase==="ready"?[[home[0]-3.22,home[1],home[2]-5.65],yaw+(innerWidth < innerHeight ? .19 : .04)]:
+          [[home[0]+2.5,home[1],home[2]+7.6],yaw]);
     }
     if(cmd==="df_state"){
       if(a.phase==="ready" && state?.phase!=="ready"){
@@ -954,17 +979,26 @@
         clearVitals();guard.clear();window.__campusHealth?.reset();
         stopMotor(true);motors.clear();
         const home=config.roads[0].at(-1);
-        pending=[[home[0]-3.22,home[1],home[2]-5.65],.38];
+        pending=config.spawn||[[home[0]-3.22,home[1],home[2]-5.65],.38];
       }
       draw(a);
     }
     if(cmd==="df_move"){pending=[a,b];aimUntil=0;travelAt=performance.now()+3000}
     if(cmd==="df_kit")receiveKit(a);
+    if(cmd==="df_resupplied"){
+      const root=a===self?world()?.getActorRoot():world()?.getRemoteGroup(a)?.children[0];
+      if(root)art?.resupply(root);
+      if(a===self){
+        release(true);loading=null;takingUntil=performance.now()+850;
+        window.__campusActionAudio?.restock();paintGun();notice("全部弹药已补齐 · 手雷 × 2");
+      }
+      window.__campusRequestRender?.();
+    }
     if(cmd==="df_stock"){
       spent=a;wallet();renderShop();
       if(b!=null){
-        sound(7);
-        notice(names[b]+" +"+c+(b===4?" 枚":" 发")+(d?" · 军费 −"+d:" · 应急免费"));
+        window.__campusActionAudio?.restock();
+        notice(names[b]+" +"+c+(b===4?" 枚":" 发")+" · 免费补给");
       }
     }
     if(cmd==="df_loadout"){
@@ -1117,6 +1151,7 @@
     showBoard,
     get self(){return self},
     get active(){return active}, get unit(){return config?.unit||1}, get pinAt(){return pinAt}, get aiming(){return active && (pinAt!=null||station>=0||guard.active()||window.__defenseADS?.active||holding||performance.now()<aimUntil)},press,
+    radar(ctx,player,yaw,large){window.__campusMap.radar(ctx,player,yaw,config,state,large)},
     mini(ctx,x,y,outline,native,player,yaw){
       if(!state||!config)return false;
       return window.drawDefenseMini(ctx,x,y,outline,native,player,yaw,config,state);

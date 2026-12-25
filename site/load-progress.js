@@ -13,6 +13,11 @@
   const pending = new Set(Object.keys(loaded));
   let total = sizes.campus + sizes.car + sizes.ice;
   window.addEventListener("campus-enter", () => {
+    if (document.body?.dataset?.campus === "zh2z") {
+      const bytes = window.__DEPLOY_CONFIG__.assets.maps.zh2z.bytes;
+      total += bytes - sizes.campus;
+      sizes.campus = bytes;
+    }
     if (window.__campusTheme?.bytes) {
       sizes.theme = window.__campusTheme.bytes;
       loaded.theme = 0;

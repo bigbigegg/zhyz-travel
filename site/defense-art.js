@@ -1487,7 +1487,13 @@ window.createDefenseArt = function (kit, config) {
   }
   // A switch and the reload of an empty weapon can arrive in the same network tick,
   // before the renderer has attached the replacement mesh.
-  const pendingReload=new WeakMap();
+  const pendingReload=new WeakMap(),pickups=new WeakMap();
+  function resupply(root){
+    pendingReload.delete(root);
+    const state=weapons.get(root);
+    if(state)state.reloadTime=0;
+    pickups.set(root,performance.now());poseMoving=true;
+  }
   function reload(root,k,durationMs,remaining,needed){
     if(!root||k===3||k===4)return;
     pendingReload.set(root,{k,remaining,needed,start:performance.now(),duration:Math.max(0,durationMs)});
@@ -1546,7 +1552,10 @@ window.createDefenseArt = function (kit, config) {
       }
     }
     state.gear.visible=true;
-    if(k===3){mesh.visible=false;return}
+    const take=state.pickup=(now-(pickups.get(root)??-1000))/850;
+    if(take<1)poseMoving=true;
+    const grab=()=>hold(left,palm.set(.21,.36+.19*take,.25+.42*Math.sin(take*Math.PI)));
+    if(k===3){mesh.visible=false;if(take<1)grab();return}
     mesh.visible=true;
     if(k===4){
       const ms=now-(state.toss??-1e4);
@@ -1557,6 +1566,7 @@ window.createDefenseArt = function (kit, config) {
       mesh.position.set(-.267,.41+throwPose*.389+wind*.334,.188+throwPose*.095-wind*.27);
       mesh.rotation.set(-.22-throwPose*.82,.38,.27);
       hold(right,mesh.position);
+      if(take<1)grab();
       if(ms<760||pin!=null&&wind<1)poseMoving=true;
       return;
     }
@@ -1666,7 +1676,9 @@ window.createDefenseArt = function (kit, config) {
       if(local&&(k===1||k===6))window.__campusActionAudio?.gun(5,.54);
     }
     if(age<(k===6?790:k===1?460:175))poseMoving=true;
-    hold(left,palm.multiplyScalar(gunScale).applyQuaternion(mesh.quaternion).add(mesh.position));
+    palm.multiplyScalar(gunScale).applyQuaternion(mesh.quaternion).add(mesh.position);
+    if(take<1)palm.lerp(reach.set(.19,.39+.17*take,.73),smooth(take*2.6)*smooth((1-take)*2.2));
+    hold(left,palm);
     if(draw||kick||t<1||Math.abs(state.ready-(firing?1:0))>.005)poseMoving=true;
   }
   const coarse=matchMedia("(pointer:coarse)").matches;
@@ -2150,6 +2162,41 @@ window.createDefenseArt = function (kit, config) {
     effects.at(-1).radius=config.towers[1][1]*config.unit*(config.towerRange?.[level-1]??1);
   }
   // All drops share two meshes' geometry, including the inlaid lock and beacon.
+  // Open ammunition locker with visible magazines, brass rounds and bright latches.
+  const depot=place(model("crate-depot",(part,box)=>{
+    const olive=0x395648,paint=0x548065;
+    box(0,.44,0,1.82,.78,1.04,olive,.08);
+    box(0,.84,0,1.88,.12,1.10,black,.035);
+    box(0,1.26,-.49,1.85,.82,.105,paint,.04);
+    box(0,1.27,-.42,1.66,.65,.05,phosphate);
+    box(0,1.27,-.554,1.66,.64,.04,phosphate);
+    for(const x of [-.16,0,.16])box(x,1.26,-.585,.097,.32,.025,aqua);
+    for(const sign of [-1,1])box(sign*.66,1.26,-.59,.066,.48,.026,steel);
+    for(const sign of [-1,1]){
+      box(sign*.8,.46,0,.16,.85,1.13,gunmetal,.026);
+      box(sign*.56,.66,.56,.17,.27,.08,steel,.018);
+      box(sign*.56,.7,.61,.12,.062,.02,brass);
+      box(sign*.68,1.26,-.38,.15,.45,.03,aqua);
+      box(0,.15,sign*.54,1.6,.066,.045,black);
+      box(0,.42,sign*.543,.54,.36,.05,phosphate);
+      for(const x of [-.14,0,.14])box(x,.43,sign*.58,.076,.22,.04,aqua);
+    }
+    for(let i=-1;i<=1;i++){
+      const x=i*.16;
+      box(x,1.24,-.377,.087,.25,.035,gilt);
+      part(x,1.405,-.377,.044,.09,.04,gilt,6,.16);
+    }
+    for(let j=0;j<6;j++){
+      box(.04+j*.13,1.01,.07,.102,.26,.48,gunmetal,.018);
+      box(.04+j*.13,1.07,.31,.09,.067,.025,paint);
+      for(let row=0;row<3;row++){
+        const x=-.69+j*.114,z=-.16+row*.18;
+        part(x,1,z,.047,.26,.047,brass,7);
+        part(x,1.16,z,.044,.082,.044,gilt,7,.22);
+      }
+    }
+  }),config.depot);
+  depot.rotation.y=config.campus==="zh2z"?0:1.32;
   const crates=new Map();
   function syncCrates(rows){
     for(const [id,box] of crates)if(!rows.some(r=>r[0]===id)){
@@ -2395,5 +2442,5 @@ window.createDefenseArt = function (kit, config) {
     arch.dispose();creatures.dispose();
     finish.dispose();grain.dispose();material.dispose();blastMat.dispose();glowTex.dispose();glowMat.dispose();
   }
-  return {photo,setRenderer(r){renderer=r},pose,view,update,preview,focus,reload,frame,burst,shot,kick,dispose,monster,freeze,syncCrates,special,creatures,arch,siege};
+  return {photo,setRenderer(r){renderer=r},pose,view,update,preview,focus,reload,resupply,frame,burst,shot,kick,dispose,monster,freeze,syncCrates,special,creatures,arch,siege};
 };
