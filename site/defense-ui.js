@@ -76,7 +76,6 @@
       <button id="dfBuild"><svg viewBox="0 0 24 24"><path d="M3 4h4v4h3V4h4v4h3V4h4v8l-3 2 2 7H4l2-7-3-2Z M10 21v-5h4v5"/></svg>商店<kbd data-code="KeyB"></kbd></button>
       <button id="dfGuard" title="正面护盾 · 最长 5 秒，再按收盾 · 冷却 12 秒"><svg viewBox="0 0 24 24"><path d="M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z M12 6l5 2v3q0 4-5 6-5-2-5-6V8Z"/></svg><b>护盾</b><kbd data-code="KeyE"></kbd></button>
       <button id="dfFront"><svg viewBox="0 0 24 24"><path d="M4 12l8-8 8 8M4 20l8-8 8 8"/></svg>前线<kbd data-code="KeyF"></kbd></button>
-      <button id="dfMount" hidden title="靠近三拱门楼梯接管机枪">机枪<kbd data-code="KeyK"></kbd></button>
       <button id="dfHome"><svg viewBox="0 0 24 24"><path d="M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z M12 6v12"/></svg>回防<kbd data-code="KeyH"></kbd></button>
     </div>
     <div id="dfBar">
@@ -278,7 +277,6 @@
   @media(max-width:1149px){#dfTools button svg{display:none}#df #dfTools button{padding-inline:7px;gap:5px}}
   @media(max-width:950px){#df #dfTools button{padding-inline:5px;font-size:12px}#df #dfTools kbd{padding-inline:1px}}
   #df:has(#dfThreat:not([hidden])) #dfTowerFocus{visibility:hidden}
-  #dfTools #dfMount{color:#ffce86}
   #dfTools button+button{border-left:1px solid #ffffff23}
   #dfBuild,#dfPlay{color:#112332!important;background:var(--dfGold)!important;font-weight:800!important}
   #dfBuild kbd,#dfPlay kbd{color:inherit;border-color:#5337146b}

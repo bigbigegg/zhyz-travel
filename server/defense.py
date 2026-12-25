@@ -82,7 +82,9 @@ WAVES = (165, 24, 30, 36, 44)
 MAX_LIVE = 36
 RUSH_LIVE = 72
 REFIT_INTERVAL = 10
-REPAIR_REACH = 10 * UNIT
+INTERACT_REACH = 3 * UNIT
+HUNT_REACH = 9 * UNIT
+HUNT_LIMIT = 12  # Keep one player from diverting an entire wave.
 REBUILD_COST = 30
 BOSS_INTERVAL = 5
 SIEGE_STOP = 26.0  # Outside the arch, with room for the brood's front legs.
@@ -139,7 +141,6 @@ def drop_crates(s, count):
 # Surveyed from the middle arch. The stair foot is oblique to the campus grid.
 POSTS = ((-102.8, 2.16, -198.38), (-100.08, 2.16, -199.48))
 POST_HEIGHT = 1.85
-POST_REACH = 24
 POST_RANGE = 112
 POST_INTERVAL = .068
 POST_BELT = 150  # ~10 seconds at full rate, no reload.
@@ -183,9 +184,16 @@ APPROACH = {**FRONT, 5: (12, 3.05), 7: (13, 3.05)}
 COVER_AXES = tuple((math.cos(b[3]), math.sin(b[3])) for b in BARRIERS)
 
 
-def behind_cover(s, start, end):
-    """Intersect a ranged shot at torso height with the surviving courses."""
+def behind_cover(s, start, end, solid=False):
+    return blocking_panel(s, start, end, solid) is not None
+
+
+def blocking_panel(s, start, end, solid):
+    """Ground movement cannot cross even a damaged bottom course."""
+    if min(start[2], end[2]) > -179 or max(start[2], end[2]) < -199:
+        return None
     dx, dy, dz = (b-a for a,b in zip(start, end))
+    first, section = 1, None
     for i, hp in enumerate(s["walls"]):
         if not hp:
             continue
@@ -195,16 +203,16 @@ def behind_cover(s, start, end):
         if abs(speed) < 1e-6:
             continue
         t = ((x-start[0])*sn + (z-start[2])*c) / speed
-        if 0 < t < 1 and abs((start[0]+dx*t-x)*c - (start[2]+dz*t-z)*sn) <= 1.3:
-            if y <= start[1] + .93 + dy*t <= y + height*math.ceil(hp*3/maximum)/3:
-                return True
-    return False
+        if 0 < t < first and abs((start[0]+dx*t-x)*c - (start[2]+dz*t-z)*sn) <= 1.3:
+            if solid or y <= start[1] + .93 + dy*t <= y + height*math.ceil(hp*3/maximum)/3:
+                first, section = t, i
+    return section
 
 
 CONFIG = {
-    "posts": POSTS, "postHeight": POST_HEIGHT, "postReach": POST_REACH, "postRange": POST_RANGE,
+    "posts": POSTS, "postHeight": POST_HEIGHT, "postReach": INTERACT_REACH, "postRange": POST_RANGE,
     "postYaw": (.33, .20), "postDelay": POST_DELAY, "postInterval": POST_INTERVAL, "postCool": POST_COOL, "postUnlock": POST_UNLOCK,
-    "barriers": BARRIERS, "repairReach": REPAIR_REACH, "rebuildCost": REBUILD_COST,
+    "barriers": BARRIERS, "repairReach": INTERACT_REACH, "rebuildCost": REBUILD_COST,
     "refitInterval": REFIT_INTERVAL,
     "crateReach": CRATE_REACH,
     "roads": ROADS,
@@ -441,7 +449,10 @@ def spawn(room):
             "lane": lane,
             "yaw": yaw,
             "jump_start": 0,
-            "speed": speed,
+            "speed": speed, "velocity": 0,
+            # Stable per-creature variation. Do not reroll a steering direction each tick.
+            "flank": 1.3 + 9.7 * (2 * ((n * .618034 + .137) % 1) - 1),
+            "drift": (n * .414214) % 1,
             "damage": damage,
             "slow": 0, "scan": s["clock"] + .5,
             "boss": boss,
@@ -484,8 +495,13 @@ def close_enough(z, pos, distance, walkable):
                         z["z"] + (depth - z["z"]) * i / steps) for i in range(1, steps + 1))
 
 
-def passing_attack(z, targets, clock, walkable, events):
-    """Briefly face one nearby player. Never chase or stop the column indefinitely."""
+def passing_attack(z, targets, clock, walkable, events, s=None):
+    """Reserve a telegraphed strike. Recheck cover and dodges at contact."""
+    def reachable(pos, distance):
+        return (close_enough(z, pos, distance, walkable) and
+                (s is None or (not behind_cover(s, position(z), pos, True)
+                               and geometry.visible(position(z), pos, .93))))
+
     active = z.get("strike")
     if z.get("jam", 0) > clock:
         z.pop("strike", None)
@@ -500,7 +516,7 @@ def passing_attack(z, targets, clock, walkable, events):
         if target in targets:
             player, pos = targets[target]
             distance = math.hypot(pos[0] - z["x"], pos[2] - z["z"])
-            if distance <= reach + 0.3 and close_enough(z, pos, distance, walkable):
+            if distance <= reach + 0.3 and reachable(pos, distance):
                 damage = 26 if z["boss"] else 17 if z["type"] in ARMORED else 11
                 events.append(["hit", z["id"], target, damage, z["name"], position(z)])
         return False, True
@@ -518,7 +534,7 @@ def passing_attack(z, targets, clock, walkable, events):
                 or clock < player.mode_stats.get("threat_after", 0)):
             continue
         distance = math.sqrt(d2)
-        if close_enough(z, pos, distance, walkable):
+        if reachable(pos, distance):
             candidate, best = (player, math.atan2(dx, dz)), distance
     if candidate is None:
         return False, nearby
@@ -588,6 +604,10 @@ def ranged_attack(z, s, targets, effects):
             return False  # keep the close-quarters strike
         if dist <= reach * UNIT and clock >= player.mode_stats.get("threat_after", 0):
             choices.append((dist, False, pid, pos, player.mode_stats))
+    # A nearby tracked player takes priority over suppressing a gun even during dodge grace.
+    if not choices and any(math.dist(origin, pos) <= HUNT_REACH and geometry.visible(origin, pos, .93)
+                           and not behind_cover(s, origin, pos) for _, pos in targets.values()):
+        return False
     for tid, tower in s["towers"].items():
         if tower["kind"] == 14 or not tower.get("hp", 100) or clock < tower.get("threat_after", 0):
             continue  # buried mines cannot be targeted
@@ -595,7 +615,7 @@ def ranged_attack(z, s, targets, effects):
         if dist <= reach * UNIT:
             choices.append((dist, True, tid, tower["pos"], tower))
     # Bound expensive visibility work even in a dense indoor battery.
-    for _, tower, target, aim, stats in sorted(choices)[:4]:
+    for _, tower, target, aim, stats in sorted(choices, key=lambda row: (row[1], row[0]))[:4]:
         if not geometry.visible(origin, aim, .93) or behind_cover(s, origin, aim):
             continue
         delay = .8
@@ -1109,18 +1129,117 @@ def siege(s, z, dt, events):
 
 
 def rush_offset(z, left):
-    # Separate ranks at the rift, then fan into the eight stair approaches.
-    track = (z["id"] - 64001) % len(FILES)
     width = min(1, max(0, (68 - left) / 14))
-    return (FILES[track] - 1.3) * width * .82
+    return (z["flank"] - 1.3) * width * .82
 
 
-def breach(s, z, queues, events):
-    """Route ground enemies through the outer cover, then the matching stair panel."""
+def pursuit(s, z, targets, dt, walkable, hunters, blows):
+    """Leave the route locally. Keep route distance frozen until physically back."""
+    clock = s["clock"]
+    home = z.get("anchor")
+    if z["boss"] or (not home and (clock < z.get("resume", 0) or not targets)):
+        return False
+    origin = position(z)
+    x, y, depth = origin
+    previous = z.get("hunt")
+    ground = sample(z["d"], z["lane"])[0][1]
+    landing = ground > 1.8 and -226 <= depth <= -197 and -122 <= x <= -90
+    if not home and not landing and not walkable(x, depth):
+        return False
+
+    def clear(start, end):
+        distance = math.hypot(end[0]-start[0], end[2]-start[2])
+        steps = max(1, math.ceil(distance/.55))
+        if landing:
+            if not (-226 <= end[2] <= -197 and -122 <= end[0] <= -90):
+                return False
+        elif not all(walkable(start[0]+(end[0]-start[0])*i/steps,
+                              start[2]+(end[2]-start[2])*i/steps) for i in range(1,steps+1)):
+            return False
+        return not behind_cover(s, start, end, True) and geometry.visible(start, end, .93)
+
+    candidates = []
+    if not home or (previous is not None and clock < z["hunt_until"]):
+        for pid, (_, pos) in targets.items():
+            if previous != pid and len(hunters[pid]) >= HUNT_LIMIT:
+                continue
+            dist = math.hypot(pos[0]-x, pos[2]-depth)
+            if dist > (12*UNIT if pid == previous else HUNT_REACH) or abs(pos[1]-y) > 2.05:
+                continue
+            if home and math.hypot(pos[0]-home[0],pos[2]-home[2]) > 14*UNIT:
+                continue
+            if abs(ground-pos[1]) > 1.25:
+                continue
+            candidates.append((dist-(1.8 if pid==previous else 0), pid, pos))
+    target = None
+    for _,pid,pos in sorted(candidates)[:3]:
+        if clear(origin,pos):
+            target = pos
+            z["hunt"] = pid
+            hunters[pid][z["id"]] = (x, depth)
+            if not home:
+                home = z["anchor"] = origin
+                z["hunt_until"] = clock + 6 + 2*z["drift"]
+            break
+    if not home:
+        return False
+    speed = min(5.4, 4*z["speed"]) * UNIT
+    if z["slow"] > clock:
+        speed *= .55
+    step = speed * min(.2,dt)
+    z["velocity"] = 0
+    if z.get("jam",0) > clock:
+        return True
+    if target is None:
+        z.pop("hunt",None)
+        # The whole path back was checked on each outward step. Only a new
+        # barricade can block it. Walk up to that panel and break it first.
+        target = home
+        section = blocking_panel(s, origin, home, True)
+        if section is not None and math.dist(origin, BARRIERS[section][0]) < 1.95:
+            bash_panel(s, z, section, blows)
+            return True
+    dx, dz = target[0]-x, target[2]-depth
+    dist = math.hypot(dx,dz)
+    returning = "hunt" not in z
+    if returning and dist <= step+.02:
+        z.update(x=target[0],z=target[2],resume=clock+2)
+        z.pop("anchor")
+        return True
+    if dist < .01:
+        return True
+    z["yaw"] = math.atan2(dx,dz)
+    if not returning:
+        # Fan around the player rather than occupying the exact same attack point.
+        reach = 1.34 + z["drift"]*.62
+        step = min(step,max(0,dist-reach))
+        if step and dist < 7:
+            turn = (z["drift"]-.5)*1.38 * min(1,(dist-reach)/1.4)
+            dx,dz = dx*math.cos(turn)-dz*math.sin(turn), dz*math.cos(turn)+dx*math.sin(turn)
+        for px,pz in hunters[z["hunt"]].values():
+            ax,az = x-px,depth-pz
+            sep = ax*ax+az*az
+            if 0 < sep < 1.6:
+                push = (1.27/math.sqrt(sep)-1)*dist
+                dx += ax*push
+                dz += az*push
+        dist = max(.001, math.hypot(dx,dz))
+    if step:
+        point = (x+step*dx/dist,y,depth+step*dz/dist)
+        if returning or (clear(origin,point) and clear(point,home)):
+            z.update(x=point[0],z=point[2],velocity=step/max(.001,dt))
+        elif not returning:
+            z.pop("hunt",None)
+    return True
+
+
+def breach(s, z, crowd, events, dt=.1):
+    """Use continuous lateral positions and nearby bodies, not per-panel queues."""
     left = remaining(z)
     if left > 42 or left < 15 or z["type"] in AIR:
         return False
-    track = (z["id"] - 64001) % len(FILES)
+    offset = z["flank"]
+    track = min(range(len(FILES)), key=lambda i: abs(FILES[i]-offset))
     section, depth = track, .55
     if track in APPROACH:
         outer, gap = APPROACH[track]
@@ -1129,17 +1248,28 @@ def breach(s, z, queues, events):
     closed = left >= 19.5 and s["walls"][section]
     if not closed and not z.get("file") and s["wave"] != 1:
         return False
-    rank = queues[track]
-    stop = min(41.9, 21.55 + depth + rank * 1.22)
+    contact = 21.38 + depth + z["drift"]*.34
+    stop = contact
     if closed:
-        queues[track] += 1
+        # Only test the near arc of the swarm. Slip sideways into open space when crowded.
+        cell = math.floor(offset/1.45)
+        push = 0
+        for key in (cell-1,cell,cell+1):
+            for side,ahead in crowd.get(key,()):
+                delta = offset-side
+                if abs(delta) < 1.3 and abs(ahead-left) < 1.6:
+                    stop = max(stop, ahead + math.sqrt(1.69-delta*delta))
+                    push += math.copysign(1.3-abs(delta),delta)
+        if push and left > contact+.45 and z.get("jam",0) <= s["clock"]:
+            slide = min(dt,.16)*2
+            z["flank"] = max(-8.86,min(11.46,offset+max(-slide,min(slide,push))))
         if left <= stop:
-            left = stop
-            z["d"] = ENDS[z["lane"]] - stop
+            left = min(stop,left+dt*z["velocity"])
+            z["d"] = ENDS[z["lane"]] - left
             z["velocity"] = 0
+        crowd.setdefault(cell,[]).append((offset,left))
     z["file"] = True
     gap = left - 20.45
-    offset = FILES[track]
     if track in (5, 7):
         offset += (-1 if track == 5 else 1) * max(0, min(1, (gap-1.6)/2.25))
     tx = WALL_POS[0] + SIDE[0]*offset - SIDE[1]*gap
@@ -1150,15 +1280,25 @@ def breach(s, z, queues, events):
     mix = max(0, (left-30)/12, (20.45-left)/5.45)
     z.update(x=tx+(xyz[0]-tx)*mix, y=xyz[1], z=tz+(xyz[2]-tz)*mix,
              yaw=WALL_YAW-math.pi if mix < .5 else yaw)
-    if not closed or left > stop:
+    if not closed or left > contact+.36:
         return True
-    if rank or s["clock"] < z.get("bash", 0) or s["clock"] < z.get("jam", 0):
-        return True
-    z["bash"] = s["clock"] + .85
+    bash_panel(s, z, section, events)
+    return True
+
+
+def bash_panel(s, z, section, events):
+    if s["clock"] < z.get("bash", 0) or s["clock"] < z.get("jam", 0):
+        return
+    z["bash"] = s["clock"] + .74 + .22*z["drift"]
     amount = 31 if z["type"] in ARMORED else 10 if s["wave"] == 1 else 16
+    # Additional blows within one swing share the panel's damage budget.
+    swings = s.setdefault("wall_hit", {})
+    if s["clock"] < swings.get(section,0):
+        amount = max(2,amount//3)
+    else:
+        swings[section] = s["clock"] + .66
     hp = s["walls"][section] = max(0, s["walls"][section]-amount)
     events.append([section, hp, z["id"]])
-    return True
 
 
 def cool_post(post, now):
@@ -1189,7 +1329,7 @@ def repair(s, player, data):
     else:
         return "工事不存在"
     origin = player.position()
-    if not origin or math.dist(origin, pos) > REPAIR_REACH or not geometry.visible(origin, pos, 1.1*UNIT):
+    if not origin or math.dist(origin, pos) > INTERACT_REACH or not geometry.visible(origin, pos, 1.1*UNIT):
         return "请靠近并瞄准工事"
     if hp >= maximum or hp != quote:
         return "工事耐久已变化"
@@ -1230,7 +1370,8 @@ async def mount(hub, room, player, index, now):
         return
     pos = player.position()
     if (not 0 <= index < len(POSTS) or not pos or player.hp <= 0 or player.car_mode
-            or s["phase"] == "lost" or math.dist(pos, POSTS[index]) > POST_REACH or abs(pos[1]-POSTS[index][1]) > 3):
+            or s["phase"] == "lost" or math.dist(pos, POSTS[index]) > INTERACT_REACH
+            or not geometry.visible(pos, POSTS[index], 1.1 * UNIT)):
         return
     post = s["mounts"][index]
     if post["owner"] is not None:
@@ -1658,7 +1799,11 @@ class Defense:
             attacks, effects = [], []
             if s["bolts"]:
                 resolve_bolts(s, targets, attacks, effects)
-            queues, blows = [0] * len(FILES), []
+            crowd, blows = {}, []
+            hunters = {pid: {} for pid in targets}
+            for mob in room.zombies:
+                if mob.get("hunt") in hunters and not mob.get("dead"):
+                    hunters[mob["hunt"]][mob["id"]] = (mob["x"], mob["z"])
             ordered = sorted(room.zombies, key=remaining) if any(s["walls"]) else room.zombies
             for z in ordered:
                 if z.get("dead"):
@@ -1670,9 +1815,11 @@ class Defense:
                     z["velocity"] = 0
                     continue
                 left = remaining(z) / UNIT
-                waiting, nearby = passing_attack(z, targets, clock, self.walkable, attacks)
+                waiting, nearby = passing_attack(z, targets, clock, self.walkable, attacks, s)
                 if waiting:
                     z["velocity"] = 0
+                    continue
+                if (nearby or "anchor" in z) and pursuit(s, z, targets, dt, self.walkable, hunters, blows):
                     continue
                 slow = 0.55 if z["slow"] > clock else 1
                 boost = z["type"] != "herald" and any(math.dist(d, position(z)) <= 13 * UNIT for d in heralds)
@@ -1688,13 +1835,15 @@ class Defense:
                 elif z["type"] == "oracle" and z["hp"] < z["max_hp"] / 2:
                     pace *= 1.35
                 z["velocity"] = march_speed(s["wave"], left, pace * (1.22 if boost else 1), nearby) * slow
+                if rush and left < 54:
+                    z["velocity"] *= .90 + .20*z["drift"]
                 z["d"] += dt * z["velocity"]
                 if z["boss"] and remaining(z) <= SIEGE_STOP:
                     if siege(s, z, dt, blows):
                         dirty = True
                         await hub.broadcast_fun(["df_leak", z["damage"], position(z)], room_id=room.id)
                     continue
-                if breach(s, z, queues, blows):
+                if breach(s, z, crowd, blows, dt):
                     continue
                 if remaining(z) <= UNIT:
                     s["hp"] = max(0, s["hp"] - z["damage"])

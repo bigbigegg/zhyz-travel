@@ -163,6 +163,32 @@
       }
       return;
     }
+    // Consume chat dismissal before Escape can arm the game menu or the
+    // required input can display browser validation for an empty message.
+    const enter = e.key === "Enter";
+    if ((esc || enter) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+        !e.isComposing && e.keyCode !== 229 && !$("liveCard")?.hidden && $("chat")?.hidden === false &&
+        !document.querySelector("dialog[open]")) {
+      const words = $("words");
+      if (esc || (words && !words.value.trim() &&
+          (e.target === words || e.target === document.body || e.target?.closest?.("#sendChat")))) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        clear();
+        if (!e.repeat) {
+          if (enter) words.value = "";
+          // Reuse the send/close path to restore the overlay and capture the mouse.
+          $("closeLive").click();
+        }
+        return;
+      }
+    }
+    if (enter && e.repeat && $("liveCard")?.hidden && document.body.classList.contains("walking") &&
+        !e.target?.closest?.("input,textarea,select,button,[contenteditable=true],dialog")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (!esc) {
       if (!e.repeat) clear();
       if (/^(Key[WASDE]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(e.code)) movement.add(e.code);

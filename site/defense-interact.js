@@ -92,7 +92,7 @@
   }
 
   function pick(pos, world, state, config) {
-    const unit = config.unit, range2 = (10 * unit) ** 2;
+    const unit = config.unit, range2 = config.repairReach ** 2;
     let ray, nearest, depth = Infinity;
     for (const tower of state.towers) {
       const p = tower[3], dx = pos[0]-p[0], dy = pos[1]-p[1], dz = pos[2]-p[2];
@@ -123,7 +123,7 @@
     }
     for (let i=0; i<config.posts.length; i++) {
       const p=config.posts[i], dx=pos[0]-p[0], dy=pos[1]-p[1], dz=pos[2]-p[2];
-      if (Math.abs(dy)>3 || dx*dx+dy*dy+dz*dz > config.postReach**2) continue;
+      if (dx*dx+dy*dy+dz*dz > config.postReach**2) continue;
       ray ||= world.aimRay(innerWidth*.5, innerHeight*window.__defense.sight);
       if (!ray) return;
       // At the handles the first-person camera can be inside the selection box.
@@ -131,7 +131,7 @@
       const inside=Math.abs(ray.origin[0]-p[0])<.94 && Math.abs(ray.origin[2]-p[2])<.94 &&
         ray.origin[1]>=p[1] && ray.origin[1]<p[1]+config.postHeight+.24;
       const hit=inside ? entry(ray,p,.54,config.postHeight+.24,depth) :
-        entry(ray,p,.94,config.postHeight+.24,depth);
+        entry(ray,p,.78,config.postHeight+.17,depth);
       if (hit < depth) {
         depth=hit;
         nearest={post:i};

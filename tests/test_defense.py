@@ -143,7 +143,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         put(self.p, df.ROAD[-1])
         await self.cmd("df_repair", "wall", 0, 0)
         self.assertEqual(self.s["walls"][0], 0)
-        put(self.p, (-97.47, .195, -186.54))
+        put(self.p, (-98.6, .08, -189.2))
         self.s["cash"] = 29
         await self.cmd("df_repair", "wall", 0, 0)
         self.assertEqual(self.s["cash"], 29)
@@ -154,7 +154,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             await self.cmd("df_repair", "wall", 0, 0)
         self.assertEqual(self.s["walls"][0], 0)
         other = app.Player(object(), 3, name="second", room_id=self.r.id, joined=True)
-        put(other, (-97.47, .195, -186.54))
+        put(other, (-98.6, .08, -189.2))
         self.h.clients[other.ws] = other
         await self.m.on_join(self.h, self.r, other)
         await asyncio.gather(*(self.m.handle_command(self.h, self.r, p, ["df_repair", "wall", 0, 0])
@@ -237,7 +237,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({z["hp"] for z in self.r.zombies}, {10, 14})
         self.assertEqual(sum(z["rift"] for z in self.r.zombies), 144)
         z = self.r.zombies[0]
-        z.update(lane=0, d=df.ENDS[0]-21)
+        z.update(lane=0, d=df.ENDS[0]-21, flank=0)
         self.r.zombies[:] = [z]
         await self.advance(.1)
         self.assertEqual(self.s["walls"][0], df.BARRIERS[0][1]-10)
@@ -255,7 +255,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         z = self.r.zombies[-1]
         self.r.zombies[:] = [z]
         self.s["left"] = 0
-        z.update(lane=0, d=df.ENDS[0]-29)
+        z.update(lane=0, d=df.ENDS[0]-29, flank=df.FILES[1])
         await self.advance(.1)
         outer = df.FRONT[1][0]
         self.assertEqual(self.s["walls"][outer], df.BARRIERS[outer][1]-10)
@@ -273,9 +273,10 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             if track not in (5, 7):
                 continue
             z = self.r.zombies[-1]
+            z["flank"] = df.FILES[track]
             z["d"] = df.ENDS[z["lane"]] - 24
             hits = []
-            self.assertTrue(df.breach(self.s, z, [0]*len(df.FILES), hits))
+            self.assertTrue(df.breach(self.s, z, {}, hits))
             self.assertEqual(hits[0][0], 12 if track == 5 else 13)
             self.assertEqual(self.s["walls"][track], df.BARRIERS[track][1])
 
@@ -288,6 +289,18 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             self.s["walls"][i] = hp//3
             self.assertFalse(df.behind_cover(self.s,a,b))
             self.s["walls"][i] = hp
+
+    async def test_mount_needs_a_near_visible_post(self):
+        x,y,z = df.POSTS[0]
+        put(self.p, (x,y,z-4))
+        await self.cmd("df_mount", 0)
+        self.assertIsNone(self.s["mounts"][0]["owner"])
+        put(self.p, (x,y,z-2))
+        with patch.object(df.geometry, "visible", return_value=False):
+            await self.cmd("df_mount", 0)
+        self.assertIsNone(self.s["mounts"][0]["owner"])
+        await self.cmd("df_mount", 0)
+        self.assertEqual(self.s["mounts"][0]["owner"], self.p.id)
 
     async def test_post_heat_persists_between_players(self):
         put(self.p, df.POSTS[0])
@@ -1118,7 +1131,90 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.r.mode_state["frags"], {})
         self.assertNotIn("deaths", other.mode_stats)
 
-    async def test_passing_attack_telegraphs_hits_once_and_moves_on(self):
+    async def test_pursuit_follows_moving_player_and_returns_without_snapping(self):
+        for kind in ("infected", "hound", "manta", "oracle"):
+            z, = self.targets((0, 0))
+            z.update(type=kind, d=df.ENDS[0]-90, scan=999)
+            x,y,depth = df.sample(z["d"])[0]
+            z.update(x=x, y=y, z=depth)
+            put(self.p, (x+9, y, depth))
+            for _ in range(5):
+                await self.advance(.1)
+            self.assertEqual(z.get("hunt"), self.p.id, kind)
+            self.assertGreater(z["x"], x+1.5)
+            self.assertAlmostEqual(df.remaining(z), 90)
+            put(self.p, (x+7, y, depth+5))
+            for _ in range(7):
+                await self.advance(.1)
+            self.assertGreater(z["z"], depth+.6)
+            put(self.p, (x+40, y, depth))
+            for _ in range(30):
+                previous = df.position(z)
+                await self.advance(.1)
+                self.assertLess(math.dist(previous, df.position(z)), .8)
+                if "anchor" not in z:
+                    break
+            self.assertNotIn("anchor", z)
+            self.assertAlmostEqual(z["x"], x)
+            await self.advance(.1)
+            self.assertLess(df.remaining(z), 90)
+
+    async def test_nearby_hunters_are_bounded_and_need_line_of_sight(self):
+        pack = self.targets(*[(0, 0)] * 20)
+        x,y,depth = df.sample(df.ENDS[0]-90)[0]
+        for z in pack:
+            z.update(x=x, y=y, z=depth, d=df.ENDS[0]-90)
+        put(self.p, (x+9,y,depth))
+        with patch.object(df.geometry, "visible", return_value=False):
+            await self.advance(.1)
+        self.assertFalse(any("hunt" in z for z in pack))
+        put(self.p, (x+9,y+4,depth))
+        await self.advance(.1)
+        self.assertFalse(any("hunt" in z for z in pack))
+        put(self.p, (x+9,y,depth))
+        await self.advance(.1)
+        self.assertEqual(sum("hunt" in z for z in pack), df.HUNT_LIMIT)
+        hunter = next(z for z in pack if "hunt" in z)
+        hunter["hunt_until"] = self.s["clock"]
+        await self.advance(.1)
+        self.assertNotIn("hunt", hunter)
+
+    async def test_rebuilt_cover_stops_detour_and_melee(self):
+        z, = self.targets((0, 0))
+        (x,y,depth),_,_,yaw,_ = df.BARRIERS[0]
+        dx,dz = math.sin(yaw), math.cos(yaw)
+        home = (x-dx,y,depth-dz)
+        z.update(x=x+dx,y=y,z=depth+dz,d=df.ENDS[0]-22,anchor=home,hunt=self.p.id,hunt_until=10)
+        put(self.p, home)
+        self.s["walls"][0] = 1
+        events = []
+        targets = {self.p.id:(self.p,home)}
+        self.assertFalse(df.passing_attack(z, targets, 1, lambda *_: True, events, self.s)[0])
+        self.assertTrue(df.pursuit(self.s, z, {}, .1, lambda *_: True, {}, events))
+        self.assertEqual(self.s["walls"][0], 0)
+        self.assertGreater(z["z"], depth)
+        self.assertEqual(events, [[0, 0, z["id"]]])
+
+    async def test_swarm_shares_panel_and_staggers_blows(self):
+        pack = self.targets((0, 0), (0, 0), (0, 0))
+        crowd, blows = {}, []
+        for flank,z in zip((-.82,.82,.85),pack):
+            z.update(flank=flank, d=df.ENDS[0]-22 if z != pack[-1] else df.ENDS[0]-23.3, velocity=4)
+            df.breach(self.s, z, crowd, blows)
+        self.assertEqual([b[2] for b in blows], [pack[0]["id"],pack[1]["id"]])
+        self.assertNotEqual(pack[0]["bash"],pack[1]["bash"])
+        self.assertNotEqual(pack[2]["flank"], .85)
+        self.assertGreaterEqual(self.s["walls"][0], df.BARRIERS[0][1]-15)
+
+    async def test_ranged_enemy_prefers_visible_player_over_closer_tower(self):
+        z, = self.targets((0, 10))
+        z.update(type="oracle", scan=0)
+        self.arm_tower(0, (0,0,8))
+        with patch.object(df.geometry, "visible", return_value=True):
+            self.assertTrue(df.ranged_attack(z,self.s,{self.p.id:(self.p,(0,0,0))},[]))
+        self.assertEqual(z["charge"][1:3], (False,self.p.id))
+
+    async def test_passing_attack_telegraphs_hits_once_and_tracks(self):
         await self.start_fight()
         df.spawn(self.r)
         z = self.r.zombies[0]
@@ -1133,7 +1229,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await self.advance(0.4)
         self.assertIn("strike", z)
         await self.advance(0.11)
-        self.assertGreater(z["velocity"], 0)
+        self.assertEqual(z.get("hunt"), self.p.id)
         await self.advance(0.1)
         events = [a.args[0][1][0] for a in self.h.broadcast_fun.call_args_list if a.args[0][0] == "df_attacks"]
         self.assertEqual([e[:3] for e in events], [["warn", z["id"], self.p.id], ["hit", z["id"], self.p.id]])

@@ -210,15 +210,9 @@
     if(station>=0)return send("df_mount",-1);
     const w=world(),pos=w.getPlayer()?.position;
     if(!pos)return;
-    let index=window.__defenseInteract.aimedPost(w,pos,state,config)??-1,nearest=config.postReach;
-    if(index>=0&&state.seats[index]!=null)return notice("这挺机枪已有队友操作");
-    if(index<0)config.posts.forEach(([x,y,z],i)=>{
-      const dist=Math.hypot(x-pos[0],y-pos[1],z-pos[2]);
-      if(state.seats[i]==null&&dist<=nearest&&Math.abs(y-pos[1])<=3){
-        nearest=dist;index=i;
-      }
-    });
-    if(index<0)return notice(state.seats.every(id=>id!=null)?"两挺机枪均有队友操作":"请靠近三拱门楼梯");
+    const index=window.__defenseInteract.aimedPost(w,pos,state,config);
+    if(index==null)return;
+    if(state.seats[index]!=null)return notice("这挺机枪已有队友操作");
     window.__campusDesktop?.capture();
     w.syncMovement();
     send("df_mount",index);
@@ -276,7 +270,6 @@
     window.__defenseDial?.hide();
     store.open(loadout.indexOf(selected));shop.showModal();renderShop();
   }
-  $("dfMount").onclick=requestStation;
   $("dfBuild").onclick=toggleShop;
   $("dfClose").onclick=resumeFromShop;
   shop.addEventListener("cancel",e=>{e.preventDefault();resumeFromShop()});
@@ -384,11 +377,10 @@
     aim.hidden=end||station<0&&guns[self]===3&&placing==null;
     aim.style.top=placing!=null&&!first?"51.5%":"";
     $("dfBuild").disabled=end;
-    $("dfMount").hidden=!fight||placing!=null||s.seats.every(id=>id!=null);
     if(!fight){
       prompt.firstChild.textContent=({ready:"三拱内院 · 备战",countdown:"入侵信号锁定",break:s.wave%config.bossInterval===0?"击退巢母 · 修复水晶":s.unlimited?"防守成功 · 准备下一波":"防守成功 · 补给 +50",lost:"防线失守"})[s.phase];
       prompt.children[1].textContent=end?`守住 ${s.wave-1} 波 · 全队击败 ${s.kills} 只`:s.phase==="ready"?
-        (station>=0?"无限弹药 · 一发穿透 3 只":(window.__keyLabel?.("KeyK")||"K")+" 接管机枪 · 首波低血量尸潮"):s.phase==="countdown"?s.rifts?.length?"三门夹击 · 虚空之门即将开启":"南门、东门、西门 · 准备迎击":`${s.wait} 秒后下一波 · 可继续建造或升级`;
+        (station>=0?"无限弹药 · 一发穿透 3 只":"首波低血量尸潮 · 注意虚空之门"):s.phase==="countdown"?s.rifts?.length?"三门夹击 · 虚空之门即将开启":"南门、东门、西门 · 准备迎击":`${s.wait} 秒后下一波 · 可继续建造或升级`;
       $("dfPlay").querySelector("kbd").hidden=end;
       $("dfPlay").querySelector("b").textContent=end?"再来一局":s.phase==="ready"?"开始倒计时":"立即开波";
       if(end){
