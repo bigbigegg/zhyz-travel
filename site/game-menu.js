@@ -26,6 +26,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8V3h5m10 0h5v5m0 8v5h-5M7 21H2v-5"/><circle cx="12" cy="12" r="4"/></svg>
       <span></span><kbd></kbd>
     </button>
+    <button type="button" id="dfSettings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m4 0h9M3 18h10m4 0h4M3 12h13m4 0h1"/><circle cx="10" cy="6" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg>
+      设置
+    </button>
     <button type="button" id="dfReturn">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v11h5v-7h4v7h5V10"/></svg>
       返回主页
@@ -131,6 +135,13 @@
   }
   $("dfContinue").onclick = resume;
   $("dfPerspective").onclick = () => { resume(); $("perspective").click(); };
+  $("dfSettings").onclick = () => {
+    menu.close();
+    window.__defenseMenu?.resetConfirm();
+    $("renameBtn").click();
+    $("look").scrollTop = 0;
+    $("liveCard").scrollTop = 0;
+  };
   $("dfReturn").onclick = () => {
     const url = new URL(location.href);
     url.searchParams.delete("room");

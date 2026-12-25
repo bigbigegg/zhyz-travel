@@ -63,7 +63,8 @@
   const hud=document.createElement("div");
   hud.id="df";
   hud.innerHTML=`
-    <div id="dfLocator"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1116 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><b id="dfArea"></b><span id="dfRoomLabel"><b id="dfRoomName"></b><span id="dfRoom"></span></span><b id="dfHealth" title="个人生命值">100</b></div>
+    <div id="dfLocator"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1116 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><b id="dfArea"></b><span id="dfRoomLabel"><b id="dfRoomName"></b><span id="dfRoom"></span></span></div>
+    <div id="dfWound" aria-hidden="true"></div>
     <div id="dfThreat" hidden role="status"></div>
     <div id="dfScore">
       <b id="dfLife"></b><b id="dfWave"></b><b id="dfCash"></b><i></i>
@@ -80,6 +81,13 @@
         <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 13l3-6h20l3 6v13H3zm0 2h10m6 0h10M9 8v18M23 8v18M13 13h6v6h-6z"/></svg>
         <b></b><small></small><kbd data-code="KeyT"></kbd>
       </button>
+      <div id="dfVitals" role="meter" aria-label="个人生命值" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 2h10v9h9v10h-9v9H11v-9H2V11h9Z"/></svg>
+        <strong id="dfHealth">100</strong><small id="dfMaxHealth">100</small>
+        <span id="dfDelta"></span>
+        <span id="dfCondition">生命值</span>
+        <div id="dfHealthTrack"><i></i><b></b></div>
+      </div>
       <button id="dfSwitch" title="切换装备">
         <span id="dfProfile"></span>
         <kbd data-code="KeyQ"></kbd><b></b><span id="dfTier"></span>
@@ -154,15 +162,53 @@
   #dfLocator,#dfScore,#dfTools{display:flex;align-items:center}
   #dfLocator{left:20px;top:17px;gap:8px;padding:4px 12px;height:40px;box-sizing:border-box;
     max-width:calc(50vw - 202px);white-space:nowrap}
-  #dfLocator :is(svg,#dfHealth){flex:none}
+  #dfLocator svg{flex:none}
   #dfArea{overflow:hidden;text-overflow:ellipsis;flex-shrink:0;max-width:7em}
   #dfLocator svg,#dfLife{color:var(--dfMint)}
   #dfRoomLabel{display:grid;min-width:0;gap:1px;padding-left:10px;margin-left:2px;border-left:1px solid #ffffff36}
   #dfRoomName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:650 12px/15px system-ui;color:#e0f4ff}
   #dfRoom{color:#a9c5d8;font:600 11px/12px monospace}
-  #dfHealth{display:flex;align-items:center;gap:5px;color:#90f9d3;font-variant-numeric:tabular-nums}
-  #dfHealth:before{content:"";width:11px;height:11px;background:currentColor;clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%)}
-  #dfHealth.low{color:#ff9177}
+  /* Keep player health anchored to the weapon readout, including while aiming. */
+  #dfVitals{--vital:#7affd6;--ratio:1;position:relative;grid-column:1/-1;box-sizing:border-box;margin-bottom:7px;
+    height:clamp(62px,8.7vh,78px);display:flex;align-items:center;gap:8px;
+    padding:2px 13px 16px 11px;isolation:isolate;white-space:nowrap;color:var(--vital);
+    text-shadow:0 2px 5px #031324;font-variant-numeric:tabular-nums}
+  @media(max-width:1160px){#dfVitals{gap:5px}#dfVitals #dfCondition{font-size:12px}}
+  #dfVitals:before{content:"";position:absolute;inset:0;z-index:-1;border-radius:5px;
+    background:linear-gradient(102deg,#091928ed 10%,#0a1c2bca 53%,#07152093);
+    clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,0 100%)}
+  #dfVitals svg{width:clamp(23px,2.1vw,31px);height:auto;fill:currentColor;stroke:none;
+    transform:skewX(-7deg);filter:drop-shadow(0 0 6px #6afcde45)}
+  #dfHealth{font:800 clamp(38px,4.9vh,51px)/1 "Helvetica Neue",Arial,sans-serif;color:white;
+    transform:skewX(-6deg);letter-spacing:-.045em}
+  #dfMaxHealth{font:700 16px/1 "Helvetica Neue",Arial,sans-serif;color:#d7ebf7c9;align-self:center;margin-top:13px}
+  #dfMaxHealth:before{content:"/";margin-right:5px;opacity:.68;font-weight:400}
+  #dfCondition{margin-left:auto;font-size:13px;font-weight:750;letter-spacing:.07em}
+  #dfDelta{color:#ffac91;font:800 17px/1 "Helvetica Neue",Arial,sans-serif;opacity:0}
+  #dfHealthTrack{position:absolute;left:12px;right:12px;bottom:9px;height:10px;overflow:hidden;
+    background:#b9deff42;transform:skewX(-14deg);
+    mask-image:repeating-linear-gradient(to right,black 0 calc(10% - 2px),transparent calc(10% - 2px) 10%)}
+  #dfHealthTrack>*{position:absolute;inset:0;transform-origin:left;transform:scaleX(var(--ratio))}
+  #dfHealthTrack i{background:#fff4de}
+  #dfHealthTrack b{background:linear-gradient(#ffffff47,transparent),currentColor}
+  #dfVitals.hit #dfHealthTrack i{transition:transform .38s ease-out .24s}
+  #dfVitals[data-state=wounded]{--vital:#ffcb63}
+  #dfVitals[data-state=critical],#dfVitals[data-state=down]{--vital:#ff705d}
+  #dfVitals[data-state=critical]:before{background:linear-gradient(100deg,#541e29f7,#230c19cc)}
+  #dfVitals[data-state=critical] svg{animation:dfHeartbeat 1.35s ease-in-out infinite}
+  @keyframes dfHeartbeat{50%{opacity:.58}}
+  #df #dfWound{inset:0;pointer-events:none;z-index:6;opacity:0;
+    background:radial-gradient(ellipse at center,transparent 54%,#cf15284d 78%,#dc1020c4 100%)}
+  #df:has(#dfVitals[data-state=critical]) #dfWound{opacity:.36}
+  @media(max-height:600px),(max-width:900px){
+    #dfVitals{height:54px;padding-bottom:13px;gap:5px}
+    #dfHealth{font-size:33px}#dfHealthTrack{height:8px;bottom:7px}
+    #dfMaxHealth{font-size:14px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    #dfVitals[data-state=critical] svg{animation:none}
+    #dfVitals.hit #dfHealthTrack i{transition:none}
+  }
   #dfThreat{left:50%;transform:translateX(-50%);top:calc(var(--dfSight,43%) + 54px);white-space:nowrap;
     padding:6px 22px;background:linear-gradient(90deg,transparent,#481709e0 20% 80%,transparent);
     color:#ffde97;text-shadow:0 1px 3px #280800;border-top:2px solid #ff9b53}
@@ -222,7 +268,14 @@
   #dfBar #dfSupply.ready{border-color:currentColor;box-shadow:0 0 15px #ffc12438}
   #dfBar #dfSupply[data-kind=frost]{color:#91dcff}
   #dfBar #dfSupply[data-kind=repair]{color:#6ef6cf}
-  @media(max-height:540px){#dfBar #dfSupply{bottom:calc(100% + 6px);padding:4px 8px}}
+  @media(max-height:640px){
+    #dfBar #dfSupply{bottom:calc(100% + 6px);padding:4px 8px}
+    #dfBar #dfSupply small{display:none}
+    #df #dfSupply svg{width:22px;height:22px}
+  }
+  @media(max-height:520px){
+    body.mode-defense.walking:not(.touchMode) #tourBox.map-only:not(.map-expanded) #tourMap{max-width:max(65px,calc((100dvh - 302px) * .6))}
+  }
   #dfTier{font:800 .72em/1.4 system-ui;letter-spacing:.04em;padding:0 .4em;transform:skewX(-6deg);
     color:#e2eff7;background:#13212fba;border-left:2px solid currentColor}
   #dfBar[data-level="2"] #dfTier{color:#80f6eb}
@@ -249,7 +302,7 @@
     box-shadow:0 1px 3px #04122261;mask-image:repeating-linear-gradient(to right,black 0 4.5%,transparent 4.5% 5%)}
   #dfBar #dfProgress{height:100%;background:var(--trim);transition:none}
   #dfBar[data-item="3"] #dfReload,#dfBar[data-item="4"] #dfReload{cursor:default;pointer-events:none}
-  #dfBar[data-item="3"] strong,#dfBar[data-item="4"] strong{font-size:2em;font-family:system-ui;line-height:1.2;letter-spacing:.03em}
+  #dfBar[data-item="3"] #dfReload strong,#dfBar[data-item="4"] #dfReload strong{font-size:2em;font-family:system-ui;line-height:1.2;letter-spacing:.03em}
   #dfBar:is([data-item="3"],[data-item="4"]) #dfTrack{height:2px;mask-image:none}
   #dfPrompt{bottom:clamp(28px,4vh,54px);padding:10px 11px 10px 17px;display:grid;align-items:center;
     grid-template-columns:1fr auto;gap:2px 18px}

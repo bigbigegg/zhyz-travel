@@ -3,7 +3,38 @@
   const $=id=>document.getElementById(id),world=()=>window.__campusWorld;
   const hud=$("df"),shop=$("dfShop"),prompt=$("dfPrompt"),aim=$("dfAim");
   const health=$("dfHealth"),threat=$("dfThreat"),guard=window.defenseGuard;
-  let lastHealth,threatUntil=0;
+  const vitals=$("dfVitals"),delta=$("dfDelta"),wound=$("dfWound"),condition=$("dfCondition");
+  const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
+  let lastHealth,threatUntil=0,damageFlash,damageText;
+  function clearVitals(){
+    lastHealth=undefined;
+    damageFlash?.cancel();damageText?.cancel();
+    vitals.classList.remove("hit");
+    vitals.dataset.state="normal";
+  }
+  function updateVitals(hp,max){
+    if(lastHealth===hp)return;
+    const loss=lastHealth===undefined?0:lastHealth-hp;
+    lastHealth=hp;
+    const ratio=hp/max;
+    const state=hp<=0?"down":ratio<=.35?"critical":ratio<=.6?"wounded":"normal";
+    vitals.dataset.state=state;
+    vitals.setAttribute("aria-valuenow",hp);
+    vitals.setAttribute("aria-valuemax",max);
+    vitals.classList.toggle("hit",loss>0);
+    vitals.style.setProperty("--ratio",ratio);
+    health.textContent=hp;
+    $("dfMaxHealth").textContent=max;
+    condition.textContent=({normal:"生命值",wounded:"生命偏低",critical:"生命危急",down:"等待复活"})[state];
+    damageFlash?.cancel();damageText?.cancel();
+    if(loss<=0)return;
+    delta.textContent="−"+loss;
+    damageText=delta.animate?.([{opacity:1},{opacity:1,offset:.66},{opacity:0}],{duration:1050});
+    if(!reducedMotion.matches&&hp>0){
+      damageFlash=wound.animate?.([{opacity:Math.min(.95,.5+loss/55)},{opacity:state==="critical" ? .36 : 0}],
+        {duration:440,easing:"ease-out"});
+    }
+  }
   const names=["水瓶加特林","墨水霰弹枪","汽水榴弹炮","青霜剑","手雷","突击步枪","狙击步枪","冲锋枪","电浆步枪","磁轨步枪"];
   const store=window.__defenseStore,towers=store.names,gates=["南门","东门","西门"];
   let loadout=[0,1,2,3,4],owned=[0,1,2];
@@ -11,7 +42,7 @@
   let levels={};
   const level=(id,k)=>levels[id]?.[k]??1;
   const sound=(n,v)=>window.__campusActionAudio?.gun(n,v);
-  let active=false,socket,self,config,state,art,guns={},pending,raf,noticeTimer,hitTimer;
+  let active=false,entering=false,socket,self,config,state,art,guns={},pending,raf,noticeTimer,hitTimer;
   let holding=false,aimUntil=0,nextFire=0,travelAt=0,selected=null,lastArea=0;
   let moving=null,decals,lastCount=0,placing=null,site,previewAt=0,ammo=[],loading,grenadeAt=0,lastTimer=-1;
   let first=false,preparedSight=false;
@@ -537,16 +568,16 @@
     if(!config||!kit||!w?.isWalking()||document.hidden){if(holding)release(true);return}
     const pos=w.getPlayer()?.position;
     if(!pos)return;
-    const hp=Math.round(window.__campusHealth?.get()??100);
-    if(lastHealth!==hp){
-      lastHealth=hp;health.textContent=hp;health.classList.toggle("low",hp<=35);
-    }
+    const playerHealth=window.__campusHealth;
+    updateVitals(Math.round(playerHealth?.get()??100),playerHealth?.MAX_HP??100);
     if(!threat.hidden&&now>=threatUntil)threat.hidden=true;
     if(!art){art=window.createDefenseArt(kit,config);art.update(state.towers);art.syncCrates(state.crates||[])}
     updateSupply(now,pos);
     if(pending&&!$("cover")){
       if(w.teleportPlayer(pending[0][0],pending[0][2],pending[0][1]+.12,pending[1])){
         window.__defenseRecoil.reset();
+        if(entering&&!w.firstPerson)$("perspective").click();
+        entering=false;
         pending=null;window.__campusRequestRender?.();
         if(!$("dfLink")?.hidden)requestAnimationFrame(()=>requestAnimationFrame(()=>window.__dfBrief?.ready()));
       }
@@ -590,7 +621,7 @@
     clearTimeout(hitTimer);hitTimer=setTimeout(()=>{$("dfHit").textContent="";aim.classList.remove("hit")},220);
   }
   function leave(){
-    resetBoard();
+    clearVitals();resetBoard();
     stopMotor(true);motors.clear();inFlight.length=0;release(true);active=false;cancelAnimationFrame(raf);
     window.__defenseRecoil.reset();
     first=false;hud.classList.remove("first");
@@ -624,7 +655,7 @@
         if(legend)legend.lastChild.textContent="僵尸";
         return;
       }
-      active=true;window.__campusActionAudio?.loadGuns();keys();
+      active=entering=true;window.__campusActionAudio?.loadGuns();keys();
       const roomName=f || "守护高三楼";
       $("dfRoomName").textContent=roomName==="守护高三楼 "+a?"守护高三楼":roomName;
       $("dfRoom").textContent="#"+a;
@@ -678,7 +709,7 @@
     if(cmd==="df_state"){
       if(a.phase==="ready" && state?.phase!=="ready"){
         resetBoard();
-        guard.clear();window.__campusHealth?.reset();
+        clearVitals();guard.clear();window.__campusHealth?.reset();
         stopMotor(true);motors.clear();
         const home=config.roads[0].at(-1);
         pending=[[home[0]-3.22,home[1],home[2]-5.65],.38];

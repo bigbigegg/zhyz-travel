@@ -5,7 +5,9 @@ const path = require("node:path");
 const vm = require("node:vm");
 const code = fs.readFileSync(path.join(__dirname, "../site/load-progress.js"), "utf8");
 const models = {campus:1000000, car:200000, ice:300000};
-const window = {__DEPLOY_CONFIG__:{assets:{models}}};
+let enter;
+const window = {__DEPLOY_CONFIG__:{assets:{models}},
+  addEventListener(event,handler){assert.equal(event,"campus-enter");enter=handler;}};
 const dom = {cover:{dataset:{model:"map",bytes:"5000000"}}, progress:{}, loadEta:{}, loadState:{}};
 let now = 0, tick;
 vm.runInNewContext(code, {
@@ -14,6 +16,7 @@ vm.runInNewContext(code, {
 });
 const loader = window.__campusLoad;
 async function test() {
+  enter();
   loader.start();
   assert.match(dom.loadEta.textContent,/估算/);
   let resume;

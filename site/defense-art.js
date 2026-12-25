@@ -1624,11 +1624,45 @@ window.createDefenseArt = function (kit, config) {
     weapon.firedAt=now;
     weapon.ready=Math.max(.81,weapon.ready);
   }
+  // One additive mesh per shot, shared by the viewmodel and world weapons.
+  // +Z points down the barrel. Dark outer vertices fade under additive blending.
+  function muzzleFlash(k,level){
+    return model("muzzle-"+k+"-"+level,(_part,_box,_oval,face)=>{
+      const energy=k===8||k===9;
+      const hot=energy?(k===8?0x41efff:0xc484ff):0xff9a29;
+      const tip=energy?(k===8?0x032c57:0x360854):0x610b00;
+      const scale=[1.04,1.36,1.16,0,0,.98,1.23,.73,1.06,1.04][k]*(1+.07*(level-1));
+      const length=(k===9?.55:k===1?.23:.33)*scale;
+      const point=(a,r,z)=>[Math.cos(a)*r*scale,Math.sin(a)*r*scale,z*length];
+      const core=[0,0,0],accent=grade[level]||hot;
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/6, b=a+Math.PI/6;
+        // Soft halo and broken gas jets share the same draw and depth test.
+        face([0,0,.045],point(a,.19,.15),point(b,.19,.15),[hot,0,0],.39);
+        const edge=point(a,.055,.23),next=point(b,.055,.23);
+        face(core,edge,next,[white,hot,hot]);
+        face(edge,next,[0,0,length],[hot,hot,tip]);
+        const reach=(k===1?.16:.132)*(1+.27*Math.sin(i*17));
+        if(!energy||i%3===0){
+          const tongue=point(a,reach,.39+.22*Math.cos(i*11));
+          face(point(a-.39,.037,.05),point(a+.39,.037,.05),tongue,[white,hot,tip]);
+          face(point(a,.045,.14),tongue,point(a+.13,reach*.72,.79),[hot,tip,0x080100]);
+        }
+        if(energy){
+          const r=k===8?.128:.094;
+          face(point(a,r,.34),point(b,r,.34),point(a,r-.022,.34),[hot,accent,0x050206]);
+          face(point(b,r,.34),point(b,r-.022,.34),point(a,r-.022,.34),[accent,0x050206,0x050206]);
+        }
+        if(i%2===0)face(point(a,reach*1.2,.57),point(a+.05,reach*1.26,.58),
+          point(a+.13,reach*1.72,.96),[white,accent,tip]);
+      }
+    });
+  }
   let eye;
   function view(renderer,camera,root){
     const state=weapons.get(root);
     if(!state)return;
-    eye??=window.createDefenseView(kit,{model,gun,grenade,foreGrip,recoil,muzzles});
+    eye??=window.createDefenseView(kit,{model,gun,grenade,foreGrip,recoil,muzzles,muzzleFlash});
     eye.render(renderer,camera,state,root);
   }
   function shot(id,k,a,b,root,points){
@@ -1651,12 +1685,18 @@ window.createDefenseArt = function (kit, config) {
       if(k===6)weapon.toss=performance.now();
       else if(id!==window.__defense.self)kick(root,slot,performance.now());
       if(weapon.mesh.visible)weapon.mesh.localToWorld(k===6?tangent.set(0,0,0):
-        tangent.set(0,k===1?.14:.115,muzzles[slot])).toArray(start);
+        tangent.set(0,k===1?.14:k===0?.172:.123,muzzles[slot])).toArray(start);
     }
     const first=id===window.__defense.self&&window.__campusWorld.firstPerson;
     if(first)eye?.origin(start,slot);
     const dx=end[0]-start[0],dy=end[1]-start[1],dz=end[2]-start[2];
     const dist=Math.hypot(dx,dy,dz),theta=Math.atan2(dx,dz);
+    if(id>=0&&!first&&slot!==3&&slot!==4){
+      const fire=muzzleFlash(slot,level);
+      fire.material=bloom;
+      add(fire,start,start,slot===0?52:82,0,"jet");
+      fire.lookAt(...end);fire.rotateZ(performance.now()%6.28);
+    }
     if(k===19){
       beam(start,end,"rail",grade[level]||rifleLight[4],.148*boost,202);
       hitAt=performance.now()+44;
@@ -1676,14 +1716,16 @@ window.createDefenseArt = function (kit, config) {
       return;
     }
     if(k!==6&&!first){
-      const fire=model("jet"+level,(_p,_b,_o,face)=>{
-        for(let i=0;i<9;i++){
-          const a=i*Math.PI*2/9,x=Math.cos(a),y=Math.sin(a);
-          face([-.074*y,.074*x,0],[.074*y,-.074*x,0],[.107*x,.107*y,.32+.56*rand()],[white,white,grade[level]||0xff7817]);
-        }
-      });
-      fire.material=bloom;
-      add(fire,start,start,67,0,"jet");fire.lookAt(...end);
+      if(id<0){
+        const fire=model("jet"+level,(_p,_b,_o,face)=>{
+          for(let i=0;i<9;i++){
+            const a=i*Math.PI*2/9,x=Math.cos(a),y=Math.sin(a);
+            face([-.074*y,.074*x,0],[.074*y,-.074*x,0],[.107*x,.107*y,.32+.56*rand()],[white,white,grade[level]||0xff7817]);
+          }
+        });
+        fire.material=bloom;
+        add(fire,start,start,67,0,"jet");fire.lookAt(...end);
+      }
       if(!lean||weapon){
         const glow=sprite(blastMat);
         add(glow,start,start,84,0,"glint");

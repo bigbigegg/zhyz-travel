@@ -12,17 +12,21 @@
   $("modeVersion").textContent = (deploy.env === "test" ? "测试服 · " : "") + "版本 " + (deploy.version || "开发版");
   const assets = deploy.assets;
   const mb = bytes => (bytes / 1e6).toFixed(1) + " MB";
-  if (assets) {
+  const baseBytes = () => assets.base + (window.__campusTheme?.bytes || 0);
+  function showSizes() {
+    if (!assets) return;
     const sizes = $("packSizes");
-    sizes.querySelector('[data-size="base"]').textContent = mb(assets.base);
+    sizes.querySelector('[data-size="base"]').textContent = mb(baseBytes());
     sizes.querySelector('[data-size="extra"]').textContent = "+" + mb(assets.extra);
-    sizes.querySelector('[data-size="total"]').textContent = mb(assets.base + assets.extra);
+    sizes.querySelector('[data-size="total"]').textContent = mb(baseBytes() + assets.extra);
     sizes.hidden = false;
     for (const label of modal.querySelectorAll("[data-pack-info]")) {
-      label.textContent = "完整包约 " + mb(assets.base + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
+      label.textContent = "完整包约 " + mb(baseBytes() + assets.extra) + " · 含守楼专属 " + mb(assets.extra);
       label.hidden = false;
     }
   }
+  showSizes();
+  window.addEventListener("campus-theme", showSizes);
   const roomParam = new URLSearchParams(location.search).get("room");
   const query = Number(roomParam);
   const invite = Number.isInteger(query) && query >= 100000 && query <= 999999 ? query : null;
@@ -151,7 +155,7 @@
   function start(id) {
     if (id >= 100000 && !supported()) return paint();
     if ($("loadSize") && assets) $("loadSize").textContent = "本模式资源约 " +
-      mb(assets.base + (id >= 100000 ? assets.extra : 0)) + " · 已缓存的资源会复用";
+      mb(baseBytes() + (id >= 100000 ? assets.extra : 0)) + " · 已缓存的资源会复用";
     window.__campusRoomId = id;
     close();
     if (id >= 100000) window.__dfBrief.link(() => open(true));

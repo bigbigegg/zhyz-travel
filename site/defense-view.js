@@ -17,7 +17,7 @@ window.defenseReflex=function(box,accent){
 
 // A small, depth-isolated viewmodel pass shares equipment geometry and materials
 // with the world. No new canvas, render target, physics or animation loop.
-window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles}){
+window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles,muzzleFlash}){
   const scene=new kit.Scene(),camera=new kit.PerspectiveCamera(59,1,.012,4);
   const grip=new kit.Group(),tmp=new kit.Vector3(),socket=new kit.Vector3(),muzzle=new kit.Vector3();
   const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
@@ -25,13 +25,7 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
   const bladeMaterial=new kit.Basic({vertexColors:true,side:kit.DoubleSide});
   const flashMaterial=new kit.Basic({vertexColors:true,side:kit.DoubleSide,transparent:true,blending:2,depthWrite:false});
   flashMaterial.forceSinglePass=true;
-  const flash=model("eye-flash",(_p,_b,_o,face)=>{
-    for(let i=0;i<11;i++){
-      const a=i*2.399,x=Math.cos(a),y=Math.sin(a),r=.047+.045*(i%3);
-      face([.025*y,-.025*x,0],[-.025*y,.025*x,0],[r*x,r*y,.025+i*.016],[0xffc464,0xfff7bc,0x331103]);
-    }
-  });
-  flash.material=flashMaterial;
+  let flash,lastShot=-Infinity;
   function glove(side){
     return model("gun-glove"+side,(part,box,oval)=>{
       oval(0,0,0,.061,.075,.079,rubber,.2*side);
@@ -63,14 +57,17 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
   }
   const left=glove(1),right=glove(-1),leftArm=sleeve(),rightArm=sleeve();
   scene.add(grip,leftArm,rightArm);
-  grip.add(left,right,flash);
+  grip.add(left,right);
   let current,level,weapon,feed,drum,worldCamera,previousTime=-Infinity,stride=0,motion=0;
   const previous=new kit.Vector3();
   function equip(state,now){
     const {k}=state;
     if(weapon)grip.remove(weapon);
     if(feed)grip.remove(feed);
+    if(flash)grip.remove(flash);
     current=state;level=state.level;
+    flash=k===3||k===4?null:muzzleFlash(k,level);
+    if(flash){flash.material=flashMaterial;grip.add(flash)}
     if(k===3)weapon=new kit.Mesh(window.__campusHands.firstBlade(level,now).geometry,bladeMaterial);
     else weapon=k===4?grenade(level):gun(k,level,true);
     grip.add(weapon);
@@ -107,7 +104,8 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
     const t=state.reloadTime?Math.min(1,(now-state.reloadStart)/state.reloadTime):1;
     const ramp=.2/(state.shells||1);
     const reload=t<1?smooth(t/ramp)*smooth((1-t)/ramp):0;
-    flash.visible=false;left.visible=k!==3&&k!==4;weapon.visible=right.visible=true;
+    if(flash)flash.visible=false;
+    left.visible=k!==3&&k!==4;weapon.visible=right.visible=true;
     right.position.set(-.025,-.036,-.016);
     right.rotation.set(0,0,0);
     if(k===3){
@@ -158,13 +156,18 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
         else tmp.x+=.066;
         left.position.lerp(tmp,amount);
       }
-      muzzle.set(0,k===1?.14:k===0?.111:.123,muzzles[k]+.014);
-      if(age>=0&&age<(k===0?34:65)){
+      // The firing station is the top tube, 61 mm above the Gatling axle.
+      muzzle.set(0,k===1?.14:k===0?.172:.123,muzzles[k]+.014);
+      // Even on a slow frame give a fresh shot one flash, never replay stale shots.
+      const life=k===0?43:k===7?52:k===1?94:76;
+      const phase=state.firedAt!==lastShot&&age<160?0:age/life;
+      if(age>=0&&phase<1&&!window.__defenseADS.scoped){
+        lastShot=state.firedAt;
         flash.visible=true;
         flash.position.copy(muzzle);
-        flash.rotation.z=state.firedAt%6;
-        flash.scale.setScalar((1-age/80)*(k===1?1.28:1));
-        flashMaterial.opacity=(1-age/65)*.85;
+        flash.rotation.z=lastShot%6.28;
+        flash.scale.setScalar((1-.52*phase)*(1-ads*.32));
+        flashMaterial.opacity=(k===0?.68:.86)*(1-phase)**1.5*(1-ads*.48);
       }
     }
     arm(right,rightArm,.36);

@@ -2,7 +2,7 @@
 // decoded bytes to readers, even for the gzip-compressed campus model.
 (() => {
   "use strict";
-  const sizes = window.__DEPLOY_CONFIG__?.assets?.models;
+  const sizes = {...window.__DEPLOY_CONFIG__?.assets?.models};
   const cover = document.getElementById("cover");
   const decoded = Number(cover.dataset.bytes);
   if (!cover.dataset.model || !(decoded > 0) || !["campus","car","ice"].every(k => sizes?.[k] > 0)) return;
@@ -11,7 +11,15 @@
   const progress = document.getElementById("progress");
   const loaded = {campus:0, car:0, ice:0};
   const pending = new Set(Object.keys(loaded));
-  const total = sizes.campus + sizes.car + sizes.ice;
+  let total = sizes.campus + sizes.car + sizes.ice;
+  window.addEventListener("campus-enter", () => {
+    if (window.__campusTheme?.bytes) {
+      sizes.theme = window.__campusTheme.bytes;
+      loaded.theme = 0;
+      pending.add("theme");
+      total += sizes.theme;
+    }
+  }, {once:true});
   const samples = [];
   let lastChange, timer, building = false;
   function duration(seconds) {
@@ -22,7 +30,7 @@
   function paint() {
     if (!pending.size) return stop();
     const now = performance.now();
-    const bytes = loaded.campus + loaded.car + loaded.ice;
+    const bytes = loaded.campus + loaded.car + loaded.ice + (loaded.theme || 0);
     if (!samples.length || bytes !== samples.at(-1).bytes) lastChange = now;
     samples.push({now, bytes});
     while (samples.length > 1 && now - samples[1].now >= 4500) samples.shift();
