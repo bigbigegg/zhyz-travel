@@ -20,6 +20,14 @@ window.__initRenderQuality = function (renderer, redraw) {
       reset();
     }
   }
+  // Start the largest campus conservatively. Auto quality can extend the
+  // view as soon as the browser has measured sustained frame headroom.
+  window.addEventListener("campus-enter", () => {
+    if (!mode && document.body.dataset.campus === "zju") {
+      level = 3;
+      apply();
+    }
+  }, {once:true});
   let siegeActive = false;
   let ratio = 0, width = 0, height = 0, dpr = 0;
 
