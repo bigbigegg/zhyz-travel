@@ -7,7 +7,7 @@
     }],
     ["战斗与守护高三楼", {
       KeyQ:"切换道具", KeyJ:"使用武器", KeyB:"商店 / 道具瞄准", KeyF:"前线 / 自由飞行", KeyH:"回防", KeyG:"立即开波",
-      KeyK:"接管 / 离开拱门机枪", KeyI:"显示 / 隐藏敌情预报", Tab:"查看房间战绩（按住）", KeyE:"正面护盾", KeyU:"升级工事", KeyM:"移动工事", KeyX:"拆除工事", KeyT:"开启宝箱", KeyZ:"使用宝箱奖励",
+      KeyK:"接管 / 离开拱门机枪", KeyI:"显示 / 隐藏敌情预报", Tab:"查看房间战绩（按住）", KeyE:"正面护盾", KeyU:"升级工事", KeyY:"修复围挡 / 炮塔", KeyM:"移动工事", KeyX:"拆除工事", KeyT:"开启宝箱", KeyZ:"使用宝箱奖励",
       Digit1:"主武器 1", Digit2:"主武器 2", Digit3:"主武器 3", Digit4:"青霜剑", Digit5:"手雷"
     }],
     ["视角与工具", {
@@ -32,7 +32,7 @@
         delete saved.KeyE;
       }
       const used = new Set(Object.values(saved));
-      for (const code of ["Tab","KeyG","KeyE","KeyU","KeyM","KeyX","KeyT","KeyZ","KeyI","KeyK"]) if (!saved[code]) {
+      for (const code of ["Tab","KeyG","KeyE","KeyU","KeyM","KeyX","KeyT","KeyZ","KeyI","KeyK","KeyY"]) if (!saved[code]) {
         saved[code] = [code, ...keys, ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(c=>"Key"+c)].find(k => !used.has(k));
         used.add(saved[code]);
       }

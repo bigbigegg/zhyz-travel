@@ -22,6 +22,7 @@
         if(context&&context.state!=="closed"){
           rotorLoop(context);
           rotaryReport(context);
+          heavyReport(context);
         }
       })
       .catch(() => { loading = null; console.warn("未能预载枪械音效"); });
@@ -44,7 +45,7 @@
     [[2.401,.018,1.22,.26]], // 空仓
     [[.253,.049,.53,.22], [2.401,.023,.86,.21,.052]], // 切换武器
     [[.85,.33,.59,.44],[.321,.23,.64,.56,.052],[1.65,.12,1.52,.26,.075]], // 虚空门 · 吸入与迸发
-    null, null, null, // 12–14 reserved. Rifle effects have separate IDs on the wire.
+    [], null, null, // 12 is rendered from the weapon bank below. 13–14 reserved.
     [[.181,.094,.83,.60], [1.291,.122,1.22,.54,.004], [0,.041,1.21,.24,.047]], // 步枪
     [[0,.119,.75,.72], [1.29,.54,.92,.76,.006], [.321,.39,.86,.48,.031],
       [.253,.052,.54,.31,.44], [2.401,.033,.73,.30,.56]], // 狙击 · 回响和拉栓
@@ -57,6 +58,36 @@
   // Pre-mix four short reports from the existing weapon bank. At 20 shots/sec
   // the low tail may overlap the next attack, but only one voice starts per shot.
   let reports, reportIndex=0;
+  // Mounted gun. Bake pressure, blast, carrier return and a short outdoor tail
+  // together so a sustained burst starts just one source per trigger.
+  let heavy, heavyIndex=0;
+  function heavyReport(ctx) {
+    if(!heavy){
+      const rate=bank.sampleRate, raw=bank.getChannelData(0);
+      heavy=Array.from({length:5},(_,n)=>{
+        const clip=ctx.createBuffer(1,Math.round(rate*.192),rate), out=clip.getChannelData(0);
+        const sample=(offset,t)=>raw[Math.floor((offset+t)*rate)];
+        let low=0,high=0;
+        for(let i=0;i<out.length;i++){
+          const t=i/rate,delay=t-.033-n*.001;
+          const blast=sample(.321+n*.001,t*(.83+.024*n));
+          const air=sample(1.29+.0013*n,t*(1.13-.022*n));
+          low+=(blast+.68*air-low)*(1-Math.exp(-2700/rate));
+          high+=(air-high)*(1-Math.exp(-6300/rate));
+          const crack=(air-high+.46*blast)*Math.exp(-t*53);
+          const bolt=delay>0?sample(.181,delay*.71)*Math.max(0,1-delay/.027):0;
+          const phase=2*Math.PI*((52+n)*t+1.42*(1-Math.exp(-t*76)));
+          const thump=(Math.sin(phase)+.32*Math.sin(2*phase))*Math.exp(-t*36);
+          const body=low*Math.exp(-t*16);
+          const envelope=Math.min(1,t/.00045,(out.length-1-i)/(.045*rate));
+          out[i]=.9*Math.tanh(1.6*crack+1.48*body+.79*thump+.76*bolt)*envelope;
+        }
+        return [[0,clip.duration,1,1,0,clip]];
+      });
+    }
+    heavyIndex=(heavyIndex+1+Math.floor(Math.random()*3))%heavy.length;
+    return heavy[heavyIndex];
+  }
   function rotaryReport(ctx) {
     if (!reports) {
       const rate=bank.sampleRate, raw=bank.getChannelData(0);
@@ -247,7 +278,7 @@
   function gun(kind, volume = 1) {
     if (!Number.isFinite(volume) || volume < .025 || document.hidden || !shots[kind]) return;
     if (!bank) {
-      if (volume === 1 && (kind < 3 || kind >= 15)) play("hit");
+      if (volume === 1 && (kind < 3 || kind === 12 || kind >= 15)) play("hit");
       return;
     }
     const ctx = getContext();
@@ -261,7 +292,7 @@
       if (now - bus.last[kind] < gap) return;
       bus.last[kind] = now;
     }
-    const playerShot = !remote && (kind < 3 || kind >= 15);
+    const playerShot = !remote && (kind < 3 || kind === 12 || kind >= 15);
     const limit = Math.min(remote ? 2 : 5, maxVoices - voices.size - (playerShot ? 0 : 5));
     if (limit <= 0) return;
     if (playerShot && bus.field.gain.cancelScheduledValues) {
@@ -274,7 +305,8 @@
       gain.setValueAtTime(.72, now + .058);
       gain.linearRampToValueAtTime(1, now + .16);
     }
-    layers(bus, kind===0?rotaryReport(ctx):shots[kind], volume, limit, remote ? bus.distant : bus.local, false, kind < 4 || kind >= 15);
+    const cue=kind===12?heavyReport(ctx):kind===0?rotaryReport(ctx):shots[kind];
+    layers(bus, cue, volume, limit, remote ? bus.distant : bus.local, false, kind < 4 || kind===12 || kind >= 15);
   }
 
   function layers(bus, cue, volume, limit, output, turret, vary = true) {

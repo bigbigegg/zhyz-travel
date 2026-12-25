@@ -147,7 +147,7 @@
     // Keep confirmation tied to the exact tower seen by the player. A teammate
     // may relocate, upgrade or remove it while this dialog remains open.
     if(confirming&&!s.towers.some(t=>t[0]===confirming.id&&JSON.stringify(t)===confirming.snapshot))confirming=null;
-    const key=JSON.stringify([tab,slot,cash,s.towers,loadout,owned,levels,confirming?.id]);
+    const key=JSON.stringify([tab,slot,cash,s.towers,tab===2?s.wear:null,loadout,owned,levels,confirming?.id]);
     if(last===key)return;
     last=key;
     shop.querySelector("header b").textContent=cash+" 补给";
@@ -183,7 +183,8 @@
     }
     if(tab===2)html+=s.towers.length?'<section class="dfDeployed">'+s.towers.map(([id,k,l,p])=>{
       const cost=c.towers[k][0]+l*20;
-      const refund=l*c.towers[k][0]+10*l*(l-1);
+      const hp=s.wear?.[id]??100;
+      const refund=Math.max(0,l*c.towers[k][0]+10*l*(l-1)-Math.ceil(c.rebuildCost*(100-hp)/100));
       const actions=confirming?.id===id?
         `<div class="dfOps dfConfirm">
           <button data-remove="${id}" data-confirm>确认拆除${s.unlimited?"":" · 返 "+refund}</button>
@@ -193,7 +194,7 @@
           <button data-relocate="${id}">移动</button>
           <button data-remove="${id}">拆除</button></div>`;
       return `<article class="dfBuilt" data-tier="${l}" aria-label="#${id+1} ${works[k][0]}">${icon(k)}<strong>#${id+1} ${works[k][0]}${grade(l)}</strong>
-        <small>${window.__campusAreaName(p[0],p[2])}　${Math.round(p[0])}, ${Math.round(p[2])}</small>
+        <small>${hp?"耐久 "+hp+"%":"已停机"}　${window.__campusAreaName(p[0],p[2])}　${Math.round(p[0])}, ${Math.round(p[2])}</small>
         <div class="dfUpStats">${towerStats(c,k,l)}</div>
         ${actions}</article>`;
     }).join("")+"</section>":"<p>还没有部署工事。请在防御工事中选择一种设备。</p>";

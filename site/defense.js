@@ -46,7 +46,8 @@
   let holding=false,aimUntil=0,nextFire=0,travelAt=0,selected=null,lastArea=0;
   let moving=null,decals,lastCount=0,placing=null,site,previewAt=0,ammo=[],loading,grenadeAt=0,lastTimer=-1;
   let first=false,preparedSight=false;
-  let station=-1,mgHeat=0,mgAt=0,overheated=false;
+  const postFlights=new Map();
+  let postSeq=0,station=-1,mgHeat=0,mgAt=0,overheated=false;
   const mg=$("dfMG"),heatLabel=mg.querySelector("b"),heatBar=mg.querySelector("i");
   const sight=()=>station>=0||first ? .5 : placing!=null ? .515 : .43;
   const motors=new Map(),spinRing=$("dfSpin");
@@ -164,6 +165,10 @@
   const tower=id=>state?.towers.find(t=>t[0]===id);
   const actions={
     focus:id=>art?.focus(id),
+    repair(kind,id,hp){
+      world().syncMovement();
+      send("df_repair",kind,id,hp);
+    },
     upgrade(id,level){
       const t=tower(id);
       if(t)send("df_build",id,t[1],level);
@@ -224,11 +229,11 @@
     window.__defenseRecoil.reset();
     nextFire=aimUntil=0;
     window.__defenseInteract.clear();
-    station=i;
+    postFlights.clear();station=i;
     hud.classList.toggle("mounted",i>=0);mg.hidden=i<0;
     if(i>=0){
       const [x,y,z]=config.posts[i],w=world();
-      w.teleportPlayer(x,z-.9,y+.04,i?-.1:.035);
+      w.teleportPlayer(x,z-.9,y+.04,config.postYaw[i]);
       window.__campusMobKit.camera.rotation.x=-.015;
       w.syncMovement();
       window.__campusHands?.select("empty");
@@ -452,10 +457,16 @@
       if(!ray)return;
       const distance=w.sightDistance(ray,config.postRange);
       if(!(distance>0&&Number.isFinite(distance)))return;
-      send("df_mg",...ray.direction,distance);
+      const seq=postSeq=(postSeq+1)&65535;
+      send("df_mg",...ray.direction,distance,seq);
       const at=performance.now();
+      const end=ray.origin.map((v,i)=>v+ray.direction[i]*distance);
+      const flight=art?.arch.shot(station,end,false,true);
+      // No round trip on trigger pull. Only the server may confirm impacts.
+      if(postFlights.size>=16)postFlights.delete(postFlights.keys().next().value);
+      postFlights.set(seq,flight);
       nextFire=at+config.postInterval*1000-(at-nextFire<32?Math.min(12,at-nextFire):0);
-      sound(0);
+      sound(12);
       return;
     }
     if(socket?.readyState!==1||k===3||k!==selected||k===4&&now<grenadeAt)return;
@@ -787,14 +798,24 @@
       draw(state);
     }
     if(cmd==="df_mg"){
-      art?.arch.shot(a,c);
       if(b===self&&station===a){
+        const solid=points,seq=origin;
+        if(solid)art?.arch.hit(c,postFlights.get(seq));
+        postFlights.delete(seq);
         report(d);mgHeat=f;mgAt=performance.now()+config.postDelay*1000;overheated=wall;
         if(overheated)holding=false;
       }else if(b!==self){
         const pos=world()?.getPlayer()?.position;
-        if(pos)sound(0,.48/(1+Math.hypot(pos[0]-config.posts[a][0],pos[2]-config.posts[a][2])/12));
+        art?.arch.shot(a,c,points);
+        if(pos)sound(12,.46/(1+Math.hypot(pos[0]-config.posts[a][0],pos[2]-config.posts[a][2])/12));
       }
+    }
+    if(cmd==="df_repaired"){
+      sound(7);notice("工事耐久已恢复"+(a?" · 消耗 "+a+" 补给":""));
+    }
+    if(cmd==="df_refit"){
+      mgHeat=mgAt=0;overheated=false;
+      sound(7);notice("第 "+a+" 波守住了 · 围挡与炮塔已修复，机枪已冷却");
     }
     if(cmd==="df_walls"){
       let footingChanged=false,breached=false;
@@ -808,7 +829,7 @@
         if(g)g.userData.strike={at:performance.now(),delay:1};
         if(!hp)breached=i>=8&&i<12?"前沿掩体已被摧毁":"楼梯防线出现缺口";
       }
-      if(breached)notice(breached);
+      if(breached)notice(breached+" · 瞄准残骸按 "+(window.__keyLabel?.("KeyY")||"Y")+" 重建");
       if(footingChanged)window.__defensePlatforms.update(state.towers,config,state.walls);
       const pos=world()?.getPlayer()?.position;
       if(pos&&Math.hypot(pos[0]-config.posts[0][0],pos[2]-config.posts[0][2])<35)sound(5,.38);
@@ -820,8 +841,9 @@
     if(cmd==="df_guard")guard.guard(a,b,c);
     if(cmd==="df_projectiles"){
       guard.projectiles(a,warnShot);
-      const jam=a.find(e=>e[0]==="jam");
-      if(jam)notice("炮塔受到干扰 · 暂停射击 "+jam[3]+" 秒");
+      const jam=a.find(e=>e[0]==="jam"&&e[5]===0)||a.find(e=>e[0]==="jam");
+      if(jam)notice(jam[5]===0?"炮塔停机 · 瞄准按 "+(window.__keyLabel?.("KeyY")||"Y")+" 修复":
+        "炮塔耐久 "+jam[5]+"% · 暂停射击 "+jam[3]+" 秒");
     }
     if(cmd==="df_supply"){
       const used=!!reward;
@@ -985,6 +1007,7 @@
   window.__defense={
     level,
     get sight(){return sight()},
+    get rush(){return state?.wave===1&&state.phase==="fight"},
     get mounted(){return station>=0},
     mountView(camera,input){
       if(!art||station<0)return;

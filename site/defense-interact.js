@@ -11,8 +11,9 @@
     <span><kbd data-code="KeyU">U</kbd><b></b></span>
     <span><kbd data-code="KeyM">M</kbd>移动</span>
     <span><kbd data-code="KeyX">X</kbd><b>拆除</b></span>
-    <div class="dfUpStats"></div>`;
-  const [name, level, upgrade, , remove, stats] = panel.children;
+    <div class="dfUpStats"></div>
+    <span class="dfRepair"><kbd data-code="KeyY">Y</kbd><b></b></span>`;
+  const [name, level, upgrade, , remove, stats, repair] = panel.children;
   const hint = document.createElement("div");
   hint.id = "dfPostHint";
   hint.hidden = true;
@@ -35,7 +36,9 @@
     #dfPostHint.busy{display:block;text-align:center}
     #dfPostHint.busy small{display:block;margin-top:3px;color:#bcdfea}
     #dfPostHint.busy:before{border-color:#bcdfea}
-    #df:has(#dfThreat:not([hidden]),#dfNotice:not(:empty)) #dfPostHint{visibility:hidden}
+    #df:has(#dfThreat:not([hidden]),#dfNotice:not(:empty)) #dfPostHint:not([data-post^="w"]){visibility:hidden}
+    #df:has(#dfThreat:not([hidden]),#dfNotice:not(:empty)) #dfPostHint[data-post^="w"]{top:calc(var(--dfSight,43%) - 110px)}
+    #df:has(#dfThreat:not([hidden])) #dfTowerFocus:has(.dfRepair:not([hidden])){visibility:visible;top:calc(var(--dfSight,43%) - 145px)}
     @media(prefers-reduced-motion:no-preference){
       #dfPostHint:not([hidden]) kbd{animation:dfKeyIn .21s ease-out}
       @keyframes dfKeyIn{from{transform:scale(1.28);filter:brightness(1.5)}}
@@ -50,6 +53,8 @@
     #dfTowerFocus small{margin-left:-7px;color:var(--grade);font:700 12px/1.6 system-ui;
       padding-right:11px;border-right:1px solid #bbecff42}
     #dfTowerFocus>span{display:flex;align-items:center;gap:5px}
+    #dfTowerFocus .dfRepair{grid-column:1/-1;justify-content:center;color:#85ffce}
+    #dfTowerFocus .dfRepair[hidden]{display:none}
     #dfTowerFocus b{font-weight:600}
     #dfTowerFocus kbd{box-sizing:border-box;background:#e4f7ff12;line-height:16px;color:var(--dfGold)}
     #dfTowerFocus .unavailable{color:#adbbc7}
@@ -70,8 +75,9 @@
     let lo = 0, hi = limit;
     for (let axis = 0; axis < 3; axis++) {
       const offset = p[axis] - ray.origin[axis], direction = ray.direction[axis];
-      const low = offset - (axis === 1 ? 0 : half);
-      const high = offset + (axis === 1 ? height : half);
+      const radius = Array.isArray(half) ? half[axis] : half;
+      const low = offset - (axis === 1 ? 0 : radius);
+      const high = offset + (axis === 1 ? height : radius);
       if (Math.abs(direction) < 1e-7) {
         if (low > 0 || high < 0) return Infinity;
         continue;
@@ -98,6 +104,21 @@
       if (hit < depth) {
         depth = hit;
         nearest = tower;
+      }
+    }
+    for (let i=0; i<(config.barriers?.length||0); i++) {
+      const [p,max,,yaw,height]=config.barriers[i];
+      if (Math.hypot(pos[0]-p[0],pos[1]-p[1],pos[2]-p[2])>config.repairReach) continue;
+      ray ||= world.aimRay(innerWidth*.5,innerHeight*window.__defense.sight);
+      if (!ray) return;
+      // Intersect the rotated panel, including its original outline above the rubble.
+      const c=Math.cos(yaw),s=Math.sin(yaw);
+      const rotate=([x,y,z])=>[x*c-z*s,y,x*s+z*c];
+      const local={origin:rotate(ray.origin.map((v,j)=>v-p[j])),direction:rotate(ray.direction)};
+      const hit=entry(local,[0,0,0],[1.28,0,.46],height,depth);
+      if (hit<depth) {
+        depth=hit;
+        nearest={wall:i,hp:state.walls[i],max};
       }
     }
     for (let i=0; i<config.posts.length; i++) {
@@ -127,17 +148,31 @@
   }
 
   function same(a,b) {
+    if (a?.wall!=null || b?.wall!=null) return a?.wall===b?.wall && a.hp===b.hp;
     return a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] &&
       a[3].every((v,i) => v === b[3][i]);
   }
   function cost() {
     return config.towers[target[1]][0] + target[2] * 20;
   }
+  function quote() {
+    const wall=target.wall!=null;
+    const hp=wall?target.hp:state.wear?.[target[0]]??100, max=wall?target.max:100;
+    const cost=state.unlimited?0:Math.ceil(config.rebuildCost*(max-hp)/max);
+    return {hp,max,cost,poor:cost>state.cash};
+  }
+  function repairText(q) {
+    return (q.hp?"修复":"重建")+(q.cost?" · "+q.cost+" 补给":" · 免费")+(q.poor?"（不足）":"");
+  }
   function paint() {
     const [,kind,tier] = target;
     name.textContent = window.__defenseStore.names[kind];
     panel.dataset.tier = tier;
-    level.textContent = "Lv." + tier;
+    const q=quote();
+    level.textContent = "Lv." + tier + (q.hp<100?" · "+(q.hp?q.hp+"%":"已停机"):"");
+    repair.hidden=q.hp===100;
+    repair.firstElementChild.hidden=q.poor;
+    repair.lastElementChild.textContent=repairText(q);
     stats.innerHTML = window.__defenseStore.towerStats(config,kind,tier);
     const maxed = tier >= 3, poor = !state.unlimited && state.cash < cost();
     upgrade.classList.toggle("unavailable", maxed || poor);
@@ -163,7 +198,8 @@
       return;
     }
     const changed = s.towers !== state?.towers;
-    const repaint = s.unlimited !== state?.unlimited || (!s.unlimited && s.cash !== state?.cash);
+    const repaint = (target && target.wall==null && s.wear?.[target[0]]!==state?.wear?.[target[0]]) ||
+      s.unlimited !== state?.unlimited || (!s.unlimited && s.cash !== state?.cash);
     world = w;
     state = s;
     config = c;
@@ -171,6 +207,25 @@
     if (!changed && !repaint && now < nextCheck) return;
     nextCheck = now + 50;
     const hit = pick(pos,w,s,c);
+    if (hit?.wall!=null) {
+      if (target && target.wall==null) {actions.focus(null);panel.hidden=true;confirmUntil=0}
+      target=hit;
+      const q=quote();
+      if (q.hp===q.max) {hint.hidden=true;return}
+      const key="w"+hit.wall+"-"+q.hp+"-"+q.cost+"-"+q.poor;
+      if(hint.dataset.post!==key){
+        hint.dataset.post=key;
+        hint.classList.toggle("busy",q.poor);
+        hint.firstElementChild.hidden=q.poor;
+        hint.firstElementChild.dataset.code="KeyY";
+        hint.firstElementChild.textContent=window.__keyLabel?.("KeyY")||"Y";
+        hint.querySelector("strong").textContent=repairText(q);
+        hint.querySelector("small").textContent=(hit.wall>=8&&hit.wall<12?"前沿掩体":"楼梯围挡")+
+          "　·　"+(q.hp?"耐久 "+q.hp+" / "+q.max:"已被摧毁");
+      }
+      hint.hidden=false;
+      return;
+    }
     if (hit?.post!=null) {
       if (target) {actions.focus(null);target=null;confirmUntil=0;panel.hidden=true}
       const busy=s.seats[hit.post]!=null;
@@ -179,6 +234,8 @@
         hint.dataset.post=key;
         hint.classList.toggle("busy",busy);
         hint.firstElementChild.hidden=busy;
+        hint.firstElementChild.dataset.code="KeyK";
+        hint.firstElementChild.textContent=window.__keyLabel?.("KeyK")||"K";
         hint.querySelector("strong").textContent=busy?"队友操作中":"接管重机枪";
         hint.querySelector("small").textContent="三拱门  0"+(hit.post+1)+"　·　"+(busy?"已占用":"无限弹药");
       }
@@ -190,7 +247,7 @@
       if (target) clear();
       return;
     }
-    if (!same(target,hit)) {
+    if (target?.wall!=null || !same(target,hit)) {
       target = hit;
       confirmUntil = 0;
       actions.focus(hit[0]);
@@ -200,7 +257,7 @@
     paint();
   }
   window.addEventListener("keydown", e => {
-    if (!target || (e.code !== "KeyU" && e.code !== "KeyM" && e.code !== "KeyX") ||
+    if (!target || (target.wall!=null && e.code!=="KeyY") || (e.code !== "KeyY" && e.code !== "KeyU" && e.code !== "KeyM" && e.code !== "KeyX") ||
         e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented ||
         e.target?.closest?.("input,textarea,select,[contenteditable=true]")) return;
     if (!window.__defense?.active || window.__defense.placing || window.__campusModeOpen ||
@@ -212,6 +269,14 @@
     // Recast on keydown; even fast camera movement must not confirm a previous tower.
     const pos = world.getPlayer()?.position;
     if (!pos || !same(target,pick(pos,world,state,config))) return clear();
+    if (e.code==="KeyY") {
+      const q=quote();
+      if (q.hp<q.max && !q.poor) {
+        actions.repair(target.wall!=null?"wall":"tower",target.wall??target[0],q.hp);
+        clear();
+      }
+      return;
+    }
     const [id,,tier] = target, run = actions;
     if (e.code === "KeyX") {
       const now = performance.now();

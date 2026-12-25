@@ -141,7 +141,7 @@
       <b>${config.enemyNames[k]}<em>×${counts[k]}</em></b><span>${traits[k]}</span></li>`).join("");
     const air=(counts.manta||0)+(counts.oracle||0)+(counts.scout||0);
     const shortcut="Shift + "+(window.__keyLabel?.("KeyF")||"F");
-    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":counts.brood?"巢母从南门来袭 · 门前蓄力轰击水晶":n%3===2?"路口布地刺拦截猎犬":
+    const tip=n===1?"低血量尸潮 · 机枪可穿透 3 只":n%config.refitInterval===0?"击败巢母并清场 · 全线免费整修":counts.brood?"巢母从南门来袭 · 门前蓄力轰击水晶":n%3===2?"路口布地刺拦截猎犬":
       n%3===0?"优先击杀唤群者":("空中目标 "+air+" 只");
     const scout=n!==1&&rifts.length?shortcut+" 侦察虚空门 · ":"";
     panel.innerHTML=`<header><i></i>第 ${n} 波 · 敌情预报<b>${total} 只 / ${active.length} 路</b>

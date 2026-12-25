@@ -177,6 +177,7 @@
         const info = remoteHp.get(id);
         if (!info) continue;
         const zombie = rp[6] === "zombie";
+        if (zombie && window.__defense?.rush && info.hp===info.max) continue;
         const mob = zombie && world.getRemoteGroup(id);
         if (zombie && (!mob?.visible || info.hp <= 0)) continue;
         // 僵尸有独立倒地动作，人物才需要平躺。

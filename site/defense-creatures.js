@@ -445,7 +445,8 @@ window.createDefenseCreatures=function(kit,config,grain){
     };
     const actor={root:body,tint(){},light(){},pose(){
       const d2=kit.camera.position.distanceToSquared(group.position);
-      const detailed=d2<((near?31:26)*scale)**2;
+      const detailRange=window.__defense?.rush?(near?15:12):(near?31:26);
+      const detailed=d2<(detailRange*scale)**2;
       if(detailed!==near){near=detailed;body.geometry=sculpt(type,!near)}
       const now=performance.now(),phase=now*.001*tempo+id;
       if(now<group.userData.frozenUntil){

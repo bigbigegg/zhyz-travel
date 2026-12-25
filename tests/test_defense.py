@@ -115,14 +115,127 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             await self.cmd("df_start")
         await self.cmd("df_start")  # Skip preparation in tests focused on combat.
 
+    async def test_rush_batches_cap_and_replenish(self):
+        await self.start_fight()
+        for tick in range(52):
+            before = len(self.r.zombies)
+            await self.advance(.1)
+            self.assertLessEqual(len(self.r.zombies)-before, 5)
+            self.assertLessEqual(len(self.r.zombies), df.RUSH_LIVE)
+        self.assertEqual(len(self.r.zombies), 72)
+        self.assertGreaterEqual(sum(z["rift"] for z in self.r.zombies), 50)
+        self.assertGreater(len({round(z["x"]) for z in self.r.zombies if z["rift"]}), 8)
+        for z in self.r.zombies[:10]:
+            df.damage_mob(self.s, z, 100)
+        for _ in range(6):
+            await self.advance(.1)
+        self.assertEqual(len(self.r.zombies), 72)
+        self.assertEqual(self.s["left"] + len(self.r.zombies) + self.s["kills"], 165)
+        self.r.zombies.clear()
+        self.s.update(wave=150, left=df.wave_size(150), spawn=0)
+        for _ in range(48):
+            self.s["spawn"] = 0
+            await self.advance(.01)
+        self.assertEqual(len(self.r.zombies), 36)
+
+    async def test_wall_rebuild_and_shared_quotes(self):
+        self.s["walls"][0] = 0
+        put(self.p, df.ROAD[-1])
+        await self.cmd("df_repair", "wall", 0, 0)
+        self.assertEqual(self.s["walls"][0], 0)
+        put(self.p, (-97.47, .195, -186.54))
+        self.s["cash"] = 29
+        await self.cmd("df_repair", "wall", 0, 0)
+        self.assertEqual(self.s["cash"], 29)
+        self.s["cash"] = 150
+        for i, quote in ((-1, 0), (0, 1), (True, 0), (0, False), (100, 0)):
+            await self.cmd("df_repair", "wall", i, quote)
+        with patch.object(df.geometry, "visible", return_value=False):
+            await self.cmd("df_repair", "wall", 0, 0)
+        self.assertEqual(self.s["walls"][0], 0)
+        other = app.Player(object(), 3, name="second", room_id=self.r.id, joined=True)
+        put(other, (-97.47, .195, -186.54))
+        self.h.clients[other.ws] = other
+        await self.m.on_join(self.h, self.r, other)
+        await asyncio.gather(*(self.m.handle_command(self.h, self.r, p, ["df_repair", "wall", 0, 0])
+                               for p in (self.p, other)))
+        self.assertEqual(self.s["walls"][0], 150)
+        self.assertEqual(self.s["cash"], 120)
+        self.s["walls"][0] = 75
+        await self.cmd("df_repair", "wall", 0, 75)
+        self.assertEqual(self.s["cash"], 105)
+        self.s["unlimited"] = True
+        self.s["cash"] = self.s["walls"][0] = 0
+        await self.cmd("df_repair", "wall", 0, 0)
+        self.assertEqual((self.s["cash"], self.s["walls"][0]), (0, 150))
+
+    async def test_tower_resale_deducts_only_outstanding_repairs(self):
+        await self.cmd("df_build", [-106.4, .08, -183.6], 0, 0)
+        t = self.s["towers"][0]
+        t["hp"] = 50
+        self.assertIsNone(self.m.edit_tower(self.s, ["df_remove", 0, 1, t["pos"]]))
+        self.assertEqual(self.s["cash"], 135)
+
+    async def test_tower_shutdown_repair_and_resume(self):
+        z, = self.targets((0, 12))
+        self.arm_tower(0)
+        t = self.s["towers"][0]
+        t.update(hp=4, level=2)
+        self.s["bolts"].append((0, z["id"], True, 0, df.position(z), tuple(t["pos"]), 12, "test"))
+        df.resolve_bolts(self.s, {}, [], [])
+        self.assertEqual(df.status(self.r, False)["wear"], {0: 0})
+        self.s["clock"] += 3
+        hp = z["hp"]
+        await df.fire_towers(self.h, self.r, self.s)
+        self.assertEqual(z["hp"], hp)
+        put(self.p, (0, 0, 3))
+        with patch.object(df.geometry, "visible", return_value=True):
+            await self.cmd("df_repair", "tower", 0, 0)
+            self.assertEqual((t["hp"], t["level"], self.s["cash"]), (100, 2, 120))
+            await df.fire_towers(self.h, self.r, self.s)
+        self.assertLess(z["hp"], hp)
+        self.assertEqual(df.status(self.r, False)["wear"], {})
+
+    async def test_refit_only_after_tenth_boss_and_clear(self):
+        self.arm_tower(0)
+        t = self.s["towers"][0]
+        self.h.broadcast_fun = AsyncMock()
+        for wave, kill, reset in [(5, True, False), (10, True, True), (20, True, True), (30, False, False)]:
+            self.s["wave"] = wave - 1
+            df.start_wave(self.s, 1)
+            self.s.update(left=2, hp=60)
+            t.update(hp=0, level=3)
+            post = self.s["mounts"][0]
+            post.update(heat=100, hot=True)
+            self.s["walls"][0] = 0
+            df.spawn(self.r)
+            df.spawn(self.r)
+            other, boss = self.r.zombies
+            self.assertTrue(boss["boss"])
+            if kill:
+                df.damage_mob(self.s, boss, boss["hp"])
+            else:
+                self.r.zombies.remove(boss)
+            await self.advance(.1)
+            self.assertEqual(self.s["walls"][0], 0)
+            df.damage_mob(self.s, other, other["hp"])
+            await self.advance(.1)
+            self.assertEqual(self.s["phase"], "break")
+            self.assertEqual(self.s["hp"], 75)
+            self.assertEqual(self.s["walls"][0], 150 if reset else 0)
+            self.assertEqual((t["hp"], t["level"]), (100 if reset else 0, 3))
+            self.assertEqual((post["heat"], post["hot"]), (0, False) if reset else (100, True))
+        events = [c.args[0] for c in self.h.broadcast_fun.call_args_list if c.args[0][0] == "df_refit"]
+        self.assertEqual(events, [["df_refit", 10], ["df_refit", 20]])
+
     async def test_first_rush_and_barricades(self):
         df.start_wave(self.s, 6)
         while self.s["left"]:
             df.spawn(self.r)
-        self.assertEqual(len(self.r.zombies), 48)
+        self.assertEqual(len(self.r.zombies), 165)
         self.assertEqual({z["type"] for z in self.r.zombies}, {"infected", "sprinter"})
-        self.assertEqual({z["hp"] for z in self.r.zombies}, {14, 20})
-        self.assertEqual(sum(z["rift"] for z in self.r.zombies), 30)
+        self.assertEqual({z["hp"] for z in self.r.zombies}, {10, 14})
+        self.assertEqual(sum(z["rift"] for z in self.r.zombies), 144)
         z = self.r.zombies[0]
         z.update(lane=0, d=df.ENDS[0]-21)
         self.r.zombies[:] = [z]
@@ -223,10 +336,11 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             df.spawn(self.r)
             self.r.zombies[-1].update(x=x, y=.06, z=z+14+n)
         pitch = -.177
-        await self.cmd("df_mg", 0, math.sin(pitch), math.cos(pitch), 100)
+        await self.cmd("df_mg", 0, math.sin(pitch), math.cos(pitch), 100, 4080)
         self.assertEqual(self.s["frags"][self.p.id], 3)
         packets = [call.args[0] for call in self.h.broadcast_fun.call_args_list]
         self.assertEqual([p[0] for p in packets], ["hp"]*3 + ["df_mg"])
+        self.assertEqual(packets[-1][-2:], [True, 4080])
         self.assertEqual(packets[0][4][0:2], ["infected", df.position(self.r.zombies[0])])
         self.assertEqual(packets[0][4][-1], .06)
 
@@ -253,7 +367,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await df.hit(self.h, self.r, boss, boss["hp"], self.p.id)
         await self.advance(.1)
         self.assertNotIn("boss", df.status(self.r))
-        self.assertEqual(self.s["walls"], [b[1] for b in df.BARRIERS])
+        self.assertEqual(self.s["walls"], [0] * len(df.BARRIERS))
 
     async def test_countdown_every_wave(self):
         self.h.broadcast_fun = AsyncMock()
@@ -275,7 +389,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(self.r.zombies)
                     await self.advance(0.1)
             self.assertEqual((self.s["phase"], self.s["wave"], self.s["wait"]), ("fight", wave, 0))
-            self.assertEqual(len(self.r.zombies), 1)
+            self.assertEqual(len(self.r.zombies), 5 if wave == 1 else 1)
             self.assertAlmostEqual(self.r.zombies[0]["d"], 0)
             states = [c.args[0][1] for c in self.h.broadcast_fun.call_args_list if c.args[0][0] == "df_state"]
             self.assertEqual([p["wait"] for p in states], list(range(duration, -1, -1)))
@@ -327,6 +441,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
         await self.start_fight()
         df.spawn(self.r)
         z = self.r.zombies[0]
+        z["hp"] = z["max_hp"] = 40  # Survive the first shot for the grenade follow-up.
         put(self.p, df.sample(25)[0])
         await self.spin_up()
         ray = sight(self.p, z)
@@ -1131,7 +1246,7 @@ class DefenseTests(unittest.IsolatedAsyncioTestCase):
             while self.s["phase"] == "fight":
                 self.assertLess(self.now, 500)
                 await self.advance(0.1)
-                self.assertLessEqual(len(self.r.zombies), df.MAX_LIVE)
+                self.assertLessEqual(len(self.r.zombies), df.RUSH_LIVE if wave == 1 else df.MAX_LIVE)
                 if self.r.zombies:
                     z = min(self.r.zombies, key=df.remaining)
                     self.p.yaw = round(math.atan2(z["x"] - pos[0], z["z"] - pos[2]) * 1000)

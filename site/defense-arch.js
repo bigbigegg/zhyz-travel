@@ -1,5 +1,5 @@
 // Shared geometry and equipment shader. No texture downloads or extra render loop.
-window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFlash}){
+window.createArchDefense=function(kit,config,{base,model,add,contact,bloom,muzzleFlash}){
   const {Group,Vector3}=kit;
   const dark=0x171d22,steel=0x798691,slate=0x293742,alloy=0x9da9b3,brass=0xc49453,
     yellow=0xffbb42,ice=0x55ffe0,black=0x070a0e,paint=0x43564f;
@@ -50,8 +50,12 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
       }
       // Open notch keeps the enemy silhouette and aiming dot unobstructed.
       for(const side of [-1,1])box(.125*side,.316,.48,.065,.022,.065,slate);
-      box(0,.16,1.49,.036,.23,.04,dark);
-      box(0,.258,1.49,.038,.027,.042,yellow);
+      // Split front sight leaves the tracer visible above the muzzle.
+      for(const side of [-1,1]){
+        box(.072*side,.145,1.49,.024,.17,.047,dark);
+        box(.072*side,.23,1.49,.026,.024,.05,yellow);
+      }
+      box(0,.074,1.49,.16,.042,.05,slate);
       box(.44,-.23,-.04,.34,.46,.5,paint);
       for(const z of [-.18,.095])box(.44,-.23,z,.36,.49,.041,slate);
       for(let i=0;i<8;i++){
@@ -63,7 +67,7 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
     });
     receiver.position.y=-.11;
     pivot.add(receiver);
-    pivot.rotation.set(.14,index?-.1:.035,0,"YXZ");
+    pivot.rotation.set(.14,config.postYaw[index],0,"YXZ");
     return {root,pivot,receiver,kick:0};
   });
   // One cached mesh per material and damage stage. All straps, face plates,
@@ -71,6 +75,19 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
   function panel(kind,rows,height){
     return model("tower-arch-"+kind+rows,(part,box,oval,face,ring,hull)=>{
       const bone=0xd8d2b8,rust=0x715338,stone=0x8d9188,drab=0x505643;
+      if(!rows){
+        // A low, non-solid foundation left behind as an aim point for rebuilding.
+        box(0,.052,0,2.45,.095,.54,slate);
+        for(let i=0;i<9;i++){
+          const x=(i-4)*.28,h=.08+.10*Math.cos(i*7)**2;
+          box(x,.08+h/2,Math.sin(i*13)*.18,.24,h,.32,i%2?stone:drab,.025);
+        }
+        for(const sign of [-1,1]){
+          box(sign*1.06,.16,0,.11,.31,.48,steel);
+          box(sign*1.06,.29,0,.124,.068,.49,yellow);
+        }
+        return;
+      }
       const H=height*rows/3;
       const strip=(x,y,z,w,h,c)=>box(x,y,z,w,h,.018,c,0);
       function slash(x,y,z,w,h,dx,c){
@@ -213,8 +230,8 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
     const w=walls[i],rows=Math.ceil(hp*3/w.max);
     if(w.rows!==rows){
       if(!rows||!w.rows)shadowsDirty=true;
-      if(rows)w.root.geometry=panel(w.kind,rows,w.height).geometry;
-      w.rows=rows;w.root.visible=rows>0;
+      w.root.geometry=panel(w.kind,rows,w.height).geometry;
+      w.rows=rows;
     }
     if(!animate)return;
     w.until=performance.now()+160;
@@ -226,16 +243,48 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
     }
   }
   const direction=new Vector3(),tip=new Vector3();
-  function shot(i,end){
+  function shot(i,end,solid,local=false){
     const g=stations[i];
     g.kick=performance.now()+87;
-    direction.fromArray(end).sub(g.root.position);direction.y-=config.postHeight;
-    direction.normalize();
-    g.pivot.rotation.set(-Math.asin(direction.y),Math.atan2(direction.x,direction.z),0,"YXZ");
+    if(!local){
+      direction.fromArray(end).sub(g.root.position);direction.y-=config.postHeight;
+      direction.normalize();
+      g.pivot.rotation.set(-Math.asin(direction.y),Math.atan2(direction.x,direction.z),0,"YXZ");
+    }
     const origin=g.pivot.localToWorld(tip.set(0,-.11,1.94+g.receiver.position.z)).toArray();
     const flame=muzzleFlash(0,3);flame.material=bloom;
     add(flame,origin,origin,66,0,"jet");flame.lookAt(...end);flame.rotateZ(g.kick%6);
-    beam(origin,end,"mg",0xffbe5b,.045,74);
+    const distance=tip.distanceTo(direction.fromArray(end));
+    if(distance<.3)return;
+    // Short luminous core and crossed copper wakes. Grow behind the nose, never behind the muzzle.
+    const tracer=model("post-tracer",(part,_box,_oval,face)=>{
+      for(const [x,y] of [[.048,0],[0,.048]]){
+        for(const sign of [-1,1]){
+          face([0,0,0],[x*sign,y*sign,-.085],[0,0,-1],[0xfff9da,0xff8c22,0x160200]);
+          face([0,0,-.48],[x*sign*2.5,y*sign*2.5,-.09],[0,0,0],[0x350400,0x340700,0xffbb49]);
+        }
+      }
+      part(0,0,-.03,.075,.065,.075,0xfff5cd,6,.54,true);
+    });
+    const flight=Math.min(142,70+distance*.91);
+    tracer.material=bloom;
+    const effect=add(tracer,origin,end,flight,0,"post");
+    tracer.lookAt(...end);
+    tracer.scale.z=.01;
+    if(solid)contact(end,0,performance.now()+flight,3);
+    if(local)return {effect,start:effect.start};
+  }
+  function hit(end,pending){
+    const now=performance.now(),e=pending?.effect;
+    let due=now;
+    // Shorten an in-flight tracer to the last pierced target, never reuse a recycled slot.
+    if(e?.mesh && e.start===pending.start && e.style==="post"){
+      e.b.fromArray(end);
+      e.life=Math.min(e.life,70+e.a.distanceTo(e.b)*.91);
+      e.mesh.lookAt(direction.copy(e.b));
+      due=Math.max(now,e.start+e.life);
+    }
+    contact(end,0,due,3);
   }
   function camera(i,camera){
     const g=stations[i];
@@ -253,9 +302,9 @@ window.createArchDefense=function(kit,config,{base,model,add,beam,bloom,muzzleFl
       g.receiver.position.z=.24-.075*Math.max(0,(g.kick-now)/87);
     }
     for(const w of walls){
-      w.root.visible=near&&w.rows>0;
+      w.root.visible=near;
       if(w.root.visible)w.root.rotation.x=.043*Math.max(0,(w.until-now)/160);
     }
   }
-  return {camera,damage,shot,frame,dispose(){shadeGeo.dispose();shadeMat.dispose()}};
+  return {camera,damage,shot,hit,frame,dispose(){shadeGeo.dispose();shadeMat.dispose()}};
 };

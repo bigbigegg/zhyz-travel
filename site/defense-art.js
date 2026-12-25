@@ -1354,6 +1354,7 @@ window.createDefenseArt = function (kit, config) {
     const e=slots.pop()||{a:new Vector3(),b:new Vector3()};
     e.mesh=mesh;e.a.set(...a);e.b.set(...b);e.start=performance.now();
     e.life=life;e.arc=arc;e.style=style;effects.push(e);
+    return e;
   }
   // One segmented sweep and rising chevrons, batched for the whole upgrade.
   function upgradePulse(pos,level,height,radius=1.16){
@@ -1855,7 +1856,7 @@ window.createDefenseArt = function (kit, config) {
     beam(origin,target,"arc",0xff941a,.74,340);
     burst(origin,2,3);
   }
-  const arch=window.createArchDefense(kit,config,{base,model,add,beam,bloom,muzzleFlash});
+  const arch=window.createArchDefense(kit,config,{base,model,add,contact,bloom,muzzleFlash});
   let nextGlow=0,poseMoving=false;
   function frame(now,player,hp){
     creatures.remains(now,player);
@@ -1926,6 +1927,7 @@ window.createDefenseArt = function (kit, config) {
           m.rotation.y=ease*.58;
           m.scale.set(radius,Math.sin(Math.PI*t),radius);break;
         }
+        case "post":m.scale.z=Math.min(9,e.a.distanceTo(e.b)*t,32*(1-t));break;
         case "beam":m.scale.x=m.scale.y=e.radius*(1-t*t);break;
         case "plume":m.scale.x=m.scale.y=e.radius*(1-t*t);break;
         case "mist":m.scale.setScalar(.4+Math.sin(Math.PI*t)*5.4);break;
