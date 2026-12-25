@@ -65,6 +65,7 @@
   hud.innerHTML=`
     <div id="dfLocator"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1116 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></svg><b id="dfArea"></b><span id="dfRoomLabel"><b id="dfRoomName"></b><span id="dfRoom"></span></span></div>
     <div id="dfWound" aria-hidden="true"></div>
+    <div id="dfGuardStatus" hidden role="status"></div>
     <div id="dfThreat" hidden role="status"></div>
     <div id="dfScore">
       <b id="dfLife"></b><b id="dfWave"></b><b id="dfCash"></b><i></i>
@@ -213,6 +214,18 @@
     padding:6px 22px;background:linear-gradient(90deg,transparent,#481709e0 20% 80%,transparent);
     color:#ffde97;text-shadow:0 1px 3px #280800;border-top:2px solid #ff9b53}
   #dfThreat.hurt{color:#fff;border-color:#ff6040}
+  #dfGuardStatus,#dfThreat.blocked{
+    background:none;border:0;padding:0;color:#a7e6ff;white-space:nowrap;
+    text-shadow:0 1px 2px #001834,0 0 4px #00204c,0 0 10px #1276d9}
+  #dfGuardStatus{left:50%;transform:translateX(-50%);top:var(--guardTop,71px);
+    font:750 clamp(20px,2.55vh,26px)/1.25 system-ui;letter-spacing:.12em;opacity:.79}
+  #df:has(#dfDanger:not(:empty)) #dfGuardStatus{top:calc(var(--guardTop,71px) + 34px)}
+  #dfGuardStatus:not([hidden]) ~ #dfCount{top:max(15%,calc(var(--guardTop,71px) + 38px))}
+  body:has(#dfRestart:not([hidden])) #df{--guardTop:89px}
+  @media(max-width:820px){
+    body:has(#dfRestart:not([hidden])) #df{--guardTop:160px}
+    body:has(#dfRestart:not([hidden])) #df #dfGuardStatus{top:var(--guardTop)}
+  }
   @media(max-width:1000px){
     #dfLocator{max-width:calc(50vw - 165px);gap:5px;padding-inline:8px}
     #dfRoomLabel{padding-left:6px}

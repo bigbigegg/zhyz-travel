@@ -3,7 +3,16 @@
   "use strict";
   const panels=new Map(), shots=new Map(), jams=new Map(), pool=[];
   const button=document.getElementById("dfGuard"), text=button.querySelector("b");
-  let geometry,texture,ready=0,last="",cooldown=12;
+  const status=document.getElementById("dfGuardStatus");
+  let geometry,texture,ready=0,last="",cooldown=12,hintUntil=0;
+  function showStatus(label){
+    if(status.textContent===label)return;
+    status.hidden=!label;
+    status.textContent=label;
+  }
+  function showCooldown(){
+    hintUntil=performance.now()+1100;
+  }
   function panel(kit){
     if(!geometry){
       const vertices=[],uv=[],indices=[];
@@ -22,9 +31,13 @@
     const mat=new kit.Shader({
       transparent:true,depthWrite:false,side:kit.DoubleSide,
       uniforms:{age:{value:0},fade:{value:0},impact:{value:10},fp:{value:0}},
-      vertexShader:`varying vec2 p;
-        void main(){p=(uv-.5)*2.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader:`varying vec2 p;
+      vertexShader:`varying vec2 p,clipXY;
+        void main(){
+          p=(uv-.5)*2.;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          clipXY=gl_Position.xy;
+        }`,
+      fragmentShader:`varying vec2 p,clipXY;
         uniform float age,fade,impact,fp;
         void main(){
           vec2 q=abs(p);
@@ -40,10 +53,13 @@
           float dashes=step(.52,fract(p.x*12.+p.y*10.))*exp(-abs(edge-.056)*150.);
           float scan=exp(-abs(p.y+1.2-2.4*fract(age*.46))*21.);
           float wave=exp(-abs(length(p*vec2(1.25,1.))-impact*3.)*10.)*max(0.,1.-impact*1.6);
-          float detail=mix(1.,.36,fp)*(1.-.86*exp(-dot(p,p)*5.));
+          // Keep the clear area on the reticle as the player looks up or down.
+          vec2 screen=clipXY*gl_FragCoord.w;
+          float outer=fp*smoothstep(.012,.55,dot(screen,screen));
+          float detail=mix(1.-.86*exp(-dot(p,p)*5.),.1+.56*outer,fp);
           float light=trim+dashes*.72+wave+rim*.34+hex*.36*detail;
-          vec3 color=vec3(.009,.20,.87)+vec3(.42,.87,1.)*light;
-          float alpha=fade*min(.95,.046+detail*(.14+hex*.24+scan*.24)+rim*.48+trim+wave*.68+dashes*.55);
+          vec3 color=mix(vec3(.009,.20,.87),vec3(.005,.13,.76),fp)+vec3(.42,.87,1.)*light;
+          float alpha=fade*min(.95,.046+.044*outer+detail*(.14+hex*.24+scan*.24)+rim*.48+trim+wave*.68+dashes*.55);
           gl_FragColor=vec4(color,alpha);
           #include <colorspace_fragment>
         }`
@@ -62,7 +78,7 @@
     remove(id);
     const start=performance.now(),end=start+seconds*1000;
     if(seconds>0)panels.set(id,{start,end,hit:-1000});
-    if(id===window.__defense.self){ready=end+cd*1000;cooldown=cd;last=""}
+    if(id===window.__defense.self){ready=end+cd*1000;cooldown=cd;last="";hintUntil=0}
     window.__campusRequestRender?.();
   }
   function block(id){
@@ -150,6 +166,7 @@
       u.fp.value=own&&first?1:0;
     }
     const own=panels.get(self),left=Math.max(0,((own?.end||ready)-now)/1000);
+    showStatus(own?"护盾生效中":now<hintUntil&&left?"护盾充能中":"");
     const label=own?left.toFixed(1)+"s":left?Math.ceil(left)+"s":"护盾";
     if(label!==last){
       last=text.textContent=label;
@@ -163,13 +180,13 @@
     for(const map of [shots,jams])for(const id of map.keys())drop(map,id);
   }
   function clear(){
-    stop();last="";ready=0;
+    stop();last="";ready=hintUntil=0;showStatus("");
     for(const id of panels.keys())remove(id);
     for(const node of pool)node.material.dispose();
     pool.length=0;
     texture?.dispose();geometry?.dispose();texture=geometry=null;
   }
-  window.defenseGuard={frame,guard,block,projectiles,stop,clear,
+  window.defenseGuard={frame,guard,block,projectiles,stop,clear,showCooldown,
     active:()=>panels.has(window.__defense.self),
     cooling:()=>!panels.has(window.__defense.self)&&performance.now()<ready};
 })();

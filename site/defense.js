@@ -514,7 +514,7 @@
   document.addEventListener("visibilitychange",closeBoard);
   function toggleGuard(){
     if(!playing()||blocked())return;
-    if(guard.cooling())return notice("护盾充能中");
+    if(guard.cooling())return guard.showCooldown();
     world()?.syncMovement();
     send("df_guard");
   }
@@ -522,7 +522,7 @@
   function warnShot(delay){
     threatUntil=performance.now()+delay*1000;
     threat.textContent="远程锁定 · 横移躲避"+(guard.cooling()?"":guard.active()?"或面向射手":"或按 "+window.__keyLabel("KeyE")+" 迎击");
-    threat.classList.remove("hurt");
+    threat.classList.remove("hurt","blocked");
     threat.hidden=false;
   }
   function attacks(events){
@@ -540,6 +540,7 @@
           threatUntil=now+520;
           threat.textContent="护盾格挡 · "+name.split("·")[0];
           threat.classList.remove("hurt");
+          threat.classList.add("blocked");
           threat.hidden=false;
         }
         continue;
@@ -558,6 +559,7 @@
       }
       threatUntil=now+(warning?value*1000:650);
       threat.textContent=name.split("·")[0]+(warning?" 近袭 · 快闪避":"  −"+damage+" 生命");
+      threat.classList.remove("blocked");
       threat.classList.toggle("hurt",!warning);
       threat.hidden=false;
     }
