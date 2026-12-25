@@ -63,13 +63,15 @@
   }
 
   function secondSchool() {
-    return `<path d="M65 49Q90 55 115 49L121 60L103 68L90 55L77 68L59 60Z" fill="#171d30" stroke="#0d1323"/>
-      <path d="M61 58L77 65L87 55M119 58L103 65L93 55" stroke="#eef3fa" stroke-width="1.3" fill="none"/>
-      <path d="M88 58V79H92V58M50 128Q90 134 130 128" fill="none" stroke="#c7d2dc"/>
-      <path d="M90 55V80" stroke="#171d30" stroke-width="1.8"/>
-      <circle cx="109" cy="76" r="5.7" fill="#f6fbff" stroke="#264f68" stroke-width="1.2"/>
-      <circle cx="109" cy="76" r="3.9" fill="#264f68"/>
-      <path d="M107 74.8H111M106.4 77.1H111.6" stroke="white" stroke-width="1.1"/>`;
+    const crest=window.__campusTailor.crest;
+    return `<path d="M88 55V80H92V55M50 128Q90 134 130 128" fill="none" stroke="#c7d2dc"/>
+      <path d="M65 49Q90 55 115 49L121 60L103 68L90 55L77 68L59 60Z" fill="#fafbfc" stroke="#bac4d0"/>
+      <path d="M61 58L77 65L87 55M119 58L103 65L93 55M62 55L77 62L85 54M118 55L103 62L95 54" stroke="#171d30" stroke-width="1.3" fill="none"/>
+      <g fill="#fff" stroke="#a5afbd" stroke-width=".55"><circle cx="90" cy="63" r="1.3"/><circle cx="90" cy="74" r="1.3"/></g>
+      <g transform="translate(103 72) scale(.245)">
+        <path d="${crest.disc}" fill="${crest.blue}"/><path d="${crest.arrow}" fill="${crest.gold}"/>
+        <text x="22" y="63" text-anchor="middle" font-size="18" font-weight="800" fill="${crest.blue}">${crest.name}</text>
+      </g>`;
   }
 
   function portrait(i, kit, armed = false) {

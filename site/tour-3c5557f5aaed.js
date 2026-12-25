@@ -4116,7 +4116,7 @@ totalEmissiveRadiance *= diffuseColor.rgb;`)})(o.onBeforeCompile);function o7(L)
  #campusLive #dyes [data-kit=""] i{background:var(--skin)}
  #campusLive #dyes :where([data-kit=polo],[data-kit=track],[data-kit=zh2z],[data-kit=zhongshan]) i{border-radius:0;box-shadow:none;clip-path:polygon(0 20%,33% 3%,40% 14%,60% 14%,67% 3%,100% 20%,89% 51%,77% 46%,77% 98%,23% 98%,23% 46%,11% 51%);background:linear-gradient(#adc3e6 0 9%,#dce6f5 9% 37%,#162f59 37% 42%,#7095d9 42% 49%,white 49% 57%,#517fcc 57%)}
  #campusLive #dyes [data-kit=track] i{background:linear-gradient(90deg,transparent 47%,#b1bfd4 47% 53%,transparent 53%),linear-gradient(#df1037 0 10%,#dce6f5 10% 44%,#18264c 44% 56%,#df1037 56% 68%,#dce6f5 68% 90%,#df1037 90%)}
- #campusLive #dyes [data-kit=zh2z] i{background:radial-gradient(circle at 64% 38%,#284c72 0 7%,transparent 8%),linear-gradient(#192031 0 15%,#edf3f8 15% 88%,#192031 88%)}
+ #campusLive #dyes [data-kit=zh2z] i{background:radial-gradient(circle at 64% 40%,#f6c315 0 4%,#101932 5% 8%,transparent 9%),linear-gradient(#edf3f8 0 17%,#171d30 17% 22%,white 22% 26%,#171d30 26% 31%,#edf3f8 31%)}
  #campusLive #dyes [data-kit=zhongshan] i{background:radial-gradient(circle,#e0dcd7 0 1px,transparent 1px) center / 3px 5px repeat-y,#3b5065}
  #campusLive #dyes [data-kit][aria-pressed=true] i:after{content:none}
  #campusLive #dyes [data-kit][aria-pressed=true]{box-shadow:inset 0 0 0 1px #008471}
