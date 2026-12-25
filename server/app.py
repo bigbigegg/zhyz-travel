@@ -5360,7 +5360,7 @@ def game_assets():
     # Count published file sizes, including the already compressed campus,
     # excluding historical recordings, admin, support and runtime API data.
     entry = (SITE_DIR / "index.html").read_text(encoding="utf-8")
-    shared = {"index.html", "maps/awakening-v2.webp", "mob-marker.svg"}
+    shared = {"index.html", "maps/awakening-blue-v3.webp", "mob-marker.svg"}
     shared.update(re.findall(r'"/?([a-z0-9-]+\.js)"', entry))
     shared.discard("deploy-config.js")  # Runtime configuration, not a static asset.
     models = {"large/" + name for name in re.findall(r'/local-assets/([a-z0-9-]+\.glb)', entry)}

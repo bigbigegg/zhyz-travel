@@ -41,7 +41,7 @@ class RouteTests(unittest.TestCase):
                  *audio.glob("turrets-*.wav"), *audio.glob("defense-*.wav"),
                  audio / "dispatch-74cd2bb43a350f51.m4a", audio / "riftwind-51a2ea01ec582911.m4a"]
         self.assertEqual(assets["extra"], len(bundle) + sum(p.stat().st_size for p in extra))
-        shared = [site / "index.html", site / "maps/awakening-v2.webp", site / "mob-marker.svg",
+        shared = [site / "index.html", site / "maps/awakening-blue-v3.webp", site / "mob-marker.svg",
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
         shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense"))
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
