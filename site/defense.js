@@ -441,9 +441,10 @@
       $("dfPlay").click();
       return;
     }
-    if(blocked()||!["Digit1","Digit2","Digit3","Digit4","Digit5","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ","KeyE"].includes(e.code))return;
+    if(blocked()||!["Digit1","Digit2","Digit3","Digit4","Digit5","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ","KeyE","KeyI"].includes(e.code))return;
     e.stopImmediatePropagation();e.preventDefault();
     if(e.repeat)return;
+    if(e.code==="KeyI")return window.defenseIntel.toggle();
     if(e.code==="KeyE")return toggleGuard();
     if(e.code==="KeyT"||e.code==="KeyZ")return supplyAction(e.code==="KeyZ");
     if(e.code==="KeyB")return toggleShop();

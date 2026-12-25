@@ -13,6 +13,12 @@
   const tones=["#ffc369","#cc9cff","#52e7ee"];
   const panel=document.createElement("div");
   panel.id="dfIntel";panel.hidden=true;panel.setAttribute("aria-label","下一波敌情");
+  const reopen=document.createElement("button");
+  reopen.id="dfIntelOpen";reopen.hidden=true;reopen.type="button";
+  reopen.setAttribute("aria-controls","dfIntel");
+  reopen.setAttribute("aria-label","展开敌情预报");
+  reopen.innerHTML='敌情预报 <kbd data-code="KeyI"></kbd>';
+  reopen.onclick=toggle;
   const style=document.createElement("style");
   style.textContent=`
     /* Anchor chat below the live bar, and intelligence above the shop. */
@@ -26,14 +32,23 @@
     body.mode-defense #chatOverlay p,body.mode-defense #liveToast{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     body.mode-defense #chatOverlay p:not(:nth-last-child(-n+3)),
     body.mode-defense #chatOverlay:has(~ #liveToast:not([hidden])){display:none}
-    #dfIntel{--intelBottom:86px;--intelScale:1;bottom:var(--intelBottom);left:20px;
+    #dfIntel,#dfIntelOpen{--intelBottom:86px;bottom:var(--intelBottom);left:20px}
+    #df #dfIntelOpen{position:fixed;z-index:12;padding:6px 10px;border:1px solid #a6fff538;
+      background:var(--dfPanel);color:var(--dfMint);border-radius:7px}
+    #df #dfIntelOpen:hover{background:#204959}
+    #dfIntel{--intelScale:1;
       box-sizing:border-box;max-height:calc((100dvh - var(--dfFeedTop) - var(--dfFeedReserve) - var(--intelBottom)) / var(--intelScale));
       width:clamp(286px,23vw,342px);border-radius:9px;color:#e4f2fa;
       background:linear-gradient(125deg,#071823ee,#102739d6 82%,#142635b3);
       border:1px solid #b8e6fa38;box-shadow:0 8px 26px #06152134;overflow:hidden;
       font:500 12px/1.38 system-ui,sans-serif;pointer-events:none}
     #dfIntel header,#dfIntel footer{display:flex;align-items:center;gap:8px;padding:10px 12px}
-    #dfIntel header{background:linear-gradient(90deg,#6bfff11d,transparent);font-weight:750;font-size:14px}
+    #dfIntel header{position:sticky;top:0;gap:5px;padding:5px 6px 5px 10px;white-space:nowrap;
+      background:linear-gradient(90deg,#183542,#10202f);font-weight:750;font-size:13px}
+    #df #dfIntelClose{padding:3px 5px;gap:4px;min-height:30px;border-radius:5px;color:#e4f2fa}
+    #df #dfIntelClose:hover{background:#ffffff24}
+    #df #dfIntelClose svg{width:16px;height:16px}
+    #dfIntel header kbd{min-width:13px}
     #dfIntel header b{margin-left:auto;font:700 12px system-ui;color:var(--dfGold)}
     #dfIntel header i{display:block;width:6px;height:6px;border-radius:50%;background:var(--dfMint);box-shadow:0 0 9px #7ffadc}
     #dfIntel section{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 10px 8px}
@@ -57,7 +72,7 @@
     #dfIntel footer{color:#c8efed;background:#55e8ff0a;border-top:1px solid #9ec5e625;font-size:12px}
     #dfIntel footer i{flex:none;width:17px;height:16px;background:repeating-linear-gradient(90deg,#75edeb 0 2px,transparent 2px 4px);
       clip-path:polygon(0 40%,18% 40%,29% 19%,43% 41%,54% 0,72% 32%,100% 41%,100% 60%,72% 69%,54% 100%,43% 62%,29% 80%,18% 60%,0 60%)}
-    #df:has(#dfPlace:not([hidden])) #dfIntel ul,#df.ads #dfIntel{display:none}
+    #df:has(#dfPlace:not([hidden])) #dfIntel ul,#df.ads :is(#dfIntel,#dfIntelOpen){display:none}
     @media(max-height:730px){
       body.mode-defense{--dfFeedHeight:52px}
       body.mode-defense #chatOverlay p:not(:nth-last-child(-n+2)){display:none}
@@ -72,7 +87,7 @@
       #dfIntel{--intelScale:.82;transform-origin:bottom left;transform:scale(var(--intelScale))}
     }
     @media(max-width:900px){
-      #dfIntel{--intelBottom:178px}
+      #dfIntel,#dfIntelOpen{--intelBottom:178px}
     }
     @media(max-height:740px),(max-width:900px){
       #dfIntel{overflow-y:auto;pointer-events:auto;scrollbar-width:thin;overscroll-behavior:contain}
@@ -83,8 +98,15 @@
   `;
   document.head.append(style);
   let wave=0,plan=null,ribbon=null,last=0,lastMap=0,fade=0;
+  // Closing the card must leave the route preview and radio schedule intact.
+  function toggle(){
+    if(!plan)return;
+    panel.hidden=!panel.hidden;
+    reopen.hidden=!panel.hidden;
+    if(!panel.hidden)panel.scrollTop=0;
+  }
   function clear(){
-    panel.hidden=true;
+    panel.hidden=reopen.hidden=true;
     wave=0;plan=null;
     if(ribbon){
       ribbon.removeFromParent();ribbon.geometry.dispose();ribbon.material.dispose();
@@ -93,7 +115,7 @@
   }
   function update(s,config){
     if(!s.intel){
-      if(plan){window.__dfBrief.silence();plan=null;panel.hidden=true;wave=0;fade=performance.now()}
+      if(plan){window.__dfBrief.silence();plan=null;panel.hidden=reopen.hidden=true;wave=0;fade=performance.now()}
       return;
     }
     const {counts,lanes,wave:n}=s.intel;
@@ -104,7 +126,7 @@
     clear();wave=n;
     const active=s.routes.filter(i=>lanes[i]);
     plan={active,roads:config.roads,announce:s.phase==="ready"||s.wait>=15};
-    if(!panel.isConnected)document.getElementById("df").append(panel);
+    if(!panel.isConnected)document.getElementById("df").append(panel,reopen);
     const total=lanes.reduce((a,b)=>a+b,0);
     const rifts=s.rifts||[];
     const extra=new Map(rifts);
@@ -122,8 +144,14 @@
     const tip=counts.brood?"巢母从南门来袭":n%3===2?"路口布地刺拦截猎犬":
       n%3===0?"优先击杀唤群者":("空中目标 "+air+" 只");
     const scout=rifts.length?shortcut+" 侦察虚空门 · ":"";
-    panel.innerHTML=`<header><i></i>第 ${n} 波 · 敌情预报<b>${total} 只　/　${active.length} 路</b></header>
+    panel.innerHTML=`<header><i></i>第 ${n} 波 · 敌情预报<b>${total} 只 / ${active.length} 路</b>
+      <button type="button" id="dfIntelClose" aria-label="关闭敌情预报"><kbd data-code="KeyI"></kbd>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></header>
       <section>${summary}</section>${portals}<ul>${cards}</ul><footer role="status"><i></i>${scout}${tip}</footer>`;
+    const close=panel.querySelector("#dfIntelClose");
+    close.onclick=toggle;
+    close.querySelector("kbd").textContent=reopen.querySelector("kbd").textContent=window.__keyLabel?.("KeyI")||"I";
+    panel.scrollTop=0;
     panel.hidden=false;
   }
 
@@ -224,5 +252,5 @@
     u.time.value=now*.001;u.opacity.value=(plan?progress:1-progress)*.86;
     if(now-last>40){last=now;window.__campusRequestRender?.()}
   }
-  window.defenseIntel={update,frame,clear};
+  window.defenseIntel={update,frame,clear,toggle};
 })();
