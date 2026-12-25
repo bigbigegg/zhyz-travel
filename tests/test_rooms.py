@@ -267,16 +267,16 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         rid = await self.create(host, public=True)
         state = await self.join(host, rid)
         self.assertTrue(state["unlimited"])
-        await host.send_json(["df_buy", 0, 9])
+        await host.send_json(["df_buy", 1, 9])
         self.assertEqual(
-            (await self.read_until(host, "df_loadout"))[-1], ["df_loadout", [9, 1, 2, 3, 4], [0, 1, 2, 9]]
+            (await self.read_until(host, "df_loadout"))[-1], ["df_loadout", [0, 9, 3, 4], [0, 1, 2, 7, 9]]
         )
         joined = await self.join(guest, rid)
         self.assertTrue(joined["unlimited"])
         self.assertEqual(joined["cash"], state["cash"])
-        await guest.send_json(["df_buy", 2, 5])
+        await guest.send_json(["df_buy", 0, 5])
         self.assertEqual(
-            (await self.read_until(guest, "df_loadout"))[-1], ["df_loadout", [0, 1, 5, 3, 4], [0, 1, 2, 5]]
+            (await self.read_until(guest, "df_loadout"))[-1], ["df_loadout", [5, 7, 3, 4], [0, 1, 2, 7, 5]]
         )
 
     async def test_private_gate_reservation_and_refresh(self):

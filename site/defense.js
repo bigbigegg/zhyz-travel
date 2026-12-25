@@ -35,9 +35,9 @@
         {duration:440,easing:"ease-out"});
     }
   }
-  const names=["水瓶加特林","墨水霰弹枪","汽水榴弹炮","青霜剑","手雷","突击步枪","狙击步枪","冲锋枪","电浆步枪","磁轨步枪"];
+  const names=["M134 加特林","M870","MGL 榴弹","青霜剑","破片手雷","M4A1","AWM","USP","AK-47","沙漠之鹰","M60","汤姆逊"];
   const store=window.__defenseStore,towers=store.names,gates=["南门","东门","西门"];
-  let loadout=[0,1,2,3,4],owned=[0,1,2];
+  let loadout=[],owned=[],pinAt=null,stowAt=0,previousSlot=0;
   const initialLevels=names.map(()=>1);
   let levels={};
   const level=(id,k)=>levels[id]?.[k]??1;
@@ -184,12 +184,14 @@
     }
   };
   function renderShop(){
-    if(shop.open)store.render({state,loadout,owned,config,names,place,levels:levels[self]||initialLevels,
+    if(shop.open)store.render({state,art,loadout,owned,config,names,place,levels:levels[self]||initialLevels,
       upgradeWeapon(k,tier){
         if(playing()&&tier<3&&level(self,k)===tier)send("df_upgrade",k,tier);
       },
       buy(slot,k){
-        resumeFromShop();selected=k;
+        resumeFromShop();
+        if(loadout.includes(k))return choose(loadout.indexOf(k));
+        selected=k;
         send("df_buy",slot,k);
       },
       ...actions
@@ -396,9 +398,12 @@
     if(station>=0||!playing()||blocked()||slot<0||slot>=loadout.length)return;
     const k=loadout[slot];
     if(placing!=null)stopPlacing();
-    window.__defenseDial?.show(slot,loadout);
+    if(slot===3){
+      if(selected!==4)previousSlot=Math.max(0,loadout.indexOf(selected));
+      window.__defenseDial?.hide();
+    }else window.__defenseDial?.show(slot,loadout);
     if(selected===k)return;
-    release(true);selected=k;
+    release(true);stowAt=0;selected=k;
     send("df_gun",k);
   }
   function paintGun(){
@@ -424,7 +429,7 @@
     button.querySelector("strong").textContent=isGun?count:k===3?"近战":cooling?Math.ceil((grenadeAt-now)/1000)+"s":"就绪";
     button.querySelector("span").textContent=isGun?capacity:"";
     button.querySelector("em").textContent=isGun?
-      (loading?"换弹中":low?"立即换弹":"换弹　∞"):k===3?"长按重击 · 右键剑气":cooling?"冷却中":"左键投掷";
+      (loading?"换弹中":low?"立即换弹":"换弹　∞"):k===3?"长按重击 · 右键剑气":cooling?"冷却中":pinAt!=null?"松开投掷":"按住备投";
     button.querySelector("kbd").hidden=!isGun||!!loading;
     button.disabled=!isGun;
     button.title=isGun?(loading?"装填中":"换弹"):"";
@@ -437,11 +442,11 @@
   function reload(){
     if(station>=0)return;
     const k=guns[self];
-    if(playing()&&config.capacity[k]&&!loading&&ammo[k]<config.capacity[k]&&placing==null)send("df_reload");
+    if(playing()&&config.capacity[selected]&&(!loading||selected!==k)&&ammo[selected]<config.capacity[selected]&&placing==null)send("df_reload");
   }
   $("dfReload").onclick=reload;
   $("dfSwitch").onclick=()=>window.__defense.cycle(1);
-  function fire(now,pos){
+  function fire(now,pos,throwing=false){
     const w=world(),k=guns[self];
     if(station>=0){
       if(now<nextFire||overheated)return;
@@ -461,7 +466,7 @@
       sound(12);
       return;
     }
-    if(socket?.readyState!==1||k===3||k!==selected||k===4&&now<grenadeAt)return;
+    if(socket?.readyState!==1||k===3||k!==selected||k===4&&(!throwing||now<grenadeAt))return;
     if(loading&&(k!==1||!ammo[1]))return;
     if(k===0&&ammo[k]&&!spin(now)){
       // Pay the first collision query during spin-up, then aim again at discharge.
@@ -498,7 +503,8 @@
     // Carry a small amount of frame jitter at 20 rounds/s, never a stalled frame.
     const drift=k===0&&at-nextFire<32?Math.min(14,at-nextFire):0;
     nextFire=at-drift+(k===4?460:delay*1000);
-    if(k===4){grenadeAt=at+delay*1000;holding=false;paintGun()}
+    if(k===4){grenadeAt=at+delay*1000;stowAt=at+590;paintGun()}
+    if(k===7||k===9)holding=false;
   }
   function press(){
     if(!playing()||blocked())return;
@@ -517,11 +523,26 @@
     }
     if(station>=0&&overheated)return;
     if(station<0&&guns[self]===3)return window.__campusHands?.press("defense");
+    if(station<0&&selected===4){
+      const now=performance.now();
+      if(guns[self]===4&&pinAt==null&&now>=Math.max(grenadeAt,nextFire)){
+        pinAt=now;sound(22);paintGun();window.__campusRequestRender?.();
+      }
+      return;
+    }
     holding=true;
     const pos=world()?.getPlayer()?.position;
     if(pos)fire(performance.now(),pos);
   }
   function release(cancel=false){
+    if(pinAt!=null){
+      pinAt=null;
+      const pos=world()?.getPlayer()?.position;
+      if(!cancel&&pos&&playing()&&!blocked()&&station<0&&guns[self]===4)fire(performance.now(),pos,true);
+      if(config)paintGun();
+      window.__campusRequestRender?.();
+    }
+    if(cancel)stowAt=0;
     holding=false;
     stopMotor();
     if(cancel){window.__defenseADS?.release();window.__campusHands?.cancel("defense")}
@@ -546,7 +567,7 @@
       $("dfPlay").click();
       return;
     }
-    if(blocked()||!["Digit1","Digit2","Digit3","Digit4","Digit5","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ","KeyE","KeyI","KeyK"].includes(e.code))return;
+    if(blocked()||!["Digit1","Digit2","Digit3","Digit4","KeyB","KeyF","KeyH","KeyJ","KeyR","KeyT","KeyZ","KeyE","KeyI","KeyK"].includes(e.code))return;
     e.stopImmediatePropagation();e.preventDefault();
     if(e.repeat)return;
     if(e.code==="KeyI")return window.defenseIntel.toggle();
@@ -675,7 +696,7 @@
     if(!active)return;
     raf=requestAnimationFrame(frame);
     const w=world(),kit=window.__campusMobKit;
-    if(!config||!kit||!w?.isWalking()||document.hidden){if(holding)release(true);return}
+    if(!config||!kit||!w?.isWalking()||document.hidden){if(holding||pinAt!=null)release(true);return}
     const pos=w.getPlayer()?.position;
     if(!pos)return;
     const playerHealth=window.__campusHealth;
@@ -700,15 +721,21 @@
     if(placing!=null&&now>=previewAt){preview(w,pos);previewAt=now+50}
     if(!playing()||blocked()||placing!=null){
       window.__defenseInteract?.clear();
-      if(holding||window.__defenseADS.active)release(true);
+      if(holding||pinAt!=null||window.__defenseADS.active)release(true);
     }else if(station<0)window.__defenseInteract?.frame(now,w,pos,state,config,actions);
     else window.__defenseInteract?.clear();
     decals?.frame(now);
+    if(stowAt&&now>=stowAt){
+      stowAt=0;
+      if(selected===4&&placing==null)choose(previousSlot);
+    }
     if(holding)fire(performance.now(),pos);
     if(loading){
       const t=Math.max(0,Math.min(1,(now-loading.start)/loading.duration));
       $("dfProgress").style.width=t*100+"%";
-      if(!loading.inserted&&t>.55&&guns[self]!==1){sound(6);loading.inserted=true}
+      const k=guns[self];
+      if(!loading.inserted&&t>.58&&k!==1&&k!==2){sound(6);loading.inserted=true}
+      if((k===0||k===10)&&t>.76&&!loading.latch){sound(5);loading.latch=true}
     }
     if(guns[self]===4){
       const remaining=Math.max(0,Math.ceil((grenadeAt-now)/1000));
@@ -861,7 +888,7 @@
     if(cmd==="df_init"){
       const legend=document.querySelector("#mapLegend .mob-key");
       if(legend)legend.lastChild.textContent="敌人";
-      config=a;guns=c;levels=d||{};loadout=[0,1,2,3,4];owned=[0,1,2];selected=guns[self];ammo=a.capacity.slice();
+      config=a;guns=c;levels=d||{};loadout=a.loadout.slice();owned=a.owned.slice();selected=guns[self];ammo=a.capacity.slice();
       draw(b);paintGun();window.defenseTutorial.join();
       const home=config.roads[0].at(-1),entry=config.roads[0].at(-2);
       const yaw=Math.atan2(entry[0]-home[0],entry[2]-home[2]);
@@ -914,7 +941,7 @@
     if(cmd==="df_reload"){
       if(c&&a===self)stopMotor(true);
       const root=a===self?world()?.getActorRoot():world()?.getRemoteGroup(a)?.children[0];
-      if(root)art?.reload(root,b,c);
+      if(root)art?.reload(root,b,c,d);
       if(a===self){
         loading=c?{start:performance.now(),duration:c}:null;
         if(c){window.__defenseADS?.release();sound(5)}
@@ -1009,6 +1036,7 @@
       input.rotation.x+=camera.rotation.x-x;
     },
     view(renderer,camera,fp){
+      art?.setRenderer(renderer);
       if(fp!==first){
         first=fp;
         hud.classList.toggle("first",fp);
@@ -1023,7 +1051,7 @@
     cancel(){release(true);window.__defenseInteract?.clear()},
     showBoard,
     get self(){return self},
-    get active(){return active}, get unit(){return config?.unit||1}, get aiming(){return active && (station>=0||guard.active()||window.__defenseADS?.active||holding||performance.now()<aimUntil)},press,
+    get active(){return active}, get unit(){return config?.unit||1}, get pinAt(){return pinAt}, get aiming(){return active && (pinAt!=null||station>=0||guard.active()||window.__defenseADS?.active||holding||performance.now()<aimUntil)},press,
     mini(ctx,x,y,outline,native,player,yaw){
       if(!state||!config)return false;
       return window.drawDefenseMini(ctx,x,y,outline,native,player,yaw,config,state);
@@ -1037,7 +1065,7 @@
     get sword(){return station<0&&active&&guns[self]===3},
     get placing(){return placing!=null},
     get reloading(){return !!loading},
-    cycle:step=>choose((loadout.indexOf(selected)+step+loadout.length)%loadout.length),
+    cycle:step=>choose(selected===4?previousSlot:(loadout.indexOf(selected)+step+3)%3),
     pose(root,group,distance){
       if(!art)return;
       const id=group?Object.keys(guns).find(i=>world().getRemoteGroup(+i)===group):self;
@@ -1049,7 +1077,7 @@
     if(!window.__campusNet)return setTimeout(connect,100);
     socket=window.__campusNet.connect("fun");
     socket.onmessage=message;
-    socket.onclose=()=>{stopMotor(true);holding=false;setTimeout(connect,150)};
+    socket.onclose=()=>{stopMotor(true);release(true);setTimeout(connect,150)};
   }
   connect();
 })();

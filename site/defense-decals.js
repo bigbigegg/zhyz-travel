@@ -6,7 +6,7 @@
   const types = {
     0:[0,.17,7500], 1:[1,.48,8100], 2:[2,1.14,12000],
     5:[3,.135,6800], 6:[4,.275,9500], 7:[5,.102,4900],
-    8:[6,.38,5800], 9:[7,.32,7600]
+    8:[3,.185,7400], 9:[4,.21,7600], 10:[0,.196,7900], 11:[5,.132,5750]
   };
   const max = 64, cell = 128;
 
@@ -64,7 +64,7 @@
         ctx.restore();
       }
     }
-    for(let tile=0;tile<8;tile++){
+    for(let tile=0;tile<6;tile++){
       ctx.save();
       ctx.translate((tile%4+.5)*cell,(Math.floor(tile/4)+.5)*cell);
       if(tile===1){
@@ -90,15 +90,6 @@
         fractures(10,51,"#2e180fa6");
         chip(22,"#211211ba");
         chip(14,"#0a090cee");
-      }else if(tile===6||tile===7){
-        const rail=tile===7;
-        if(rail)ctx.scale(.48,1);
-        haze(60,"#050715","#15122dd7","#0d142800");
-        fractures(rail?8:5,53,rail?"#b998ffba":"#51ffecb2");
-        chip(36,rail?"#8c6af6b7":"#00aca6b7");
-        chip(29,rail?"#e1d1ff":"#a1ffff");
-        chip(25,"#111326");
-        chip(15,"#060612");
       }else if(tile===4){
         fractures(9,59,"#211719aa");
         hole(6,16);

@@ -17,7 +17,7 @@ window.defenseReflex=function(box,accent){
 
 // A small, depth-isolated viewmodel pass shares equipment geometry and materials
 // with the world. No new canvas, render target, physics or animation loop.
-window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles,muzzleFlash}){
+window.createDefenseView=function(kit,{model,gun,grenade,recoil,muzzles,muzzleFlash}){
   const scene=new kit.Scene(),camera=new kit.PerspectiveCamera(59,1,.012,4);
   const grip=new kit.Group(),tmp=new kit.Vector3(),socket=new kit.Vector3(),muzzle=new kit.Vector3();
   const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
@@ -58,7 +58,7 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
   const left=glove(1),right=glove(-1),leftArm=sleeve(),rightArm=sleeve();
   scene.add(grip,leftArm,rightArm);
   grip.add(left,right);
-  let current,level,weapon,feed,drum,worldCamera,previousTime=-Infinity,stride=0,motion=0;
+  let current,level,weapon,feed,drum,action,lid,worldCamera,previousTime=-Infinity,stride=0,motion=0;
   const previous=new kit.Vector3();
   function equip(state,now){
     const {k}=state;
@@ -73,6 +73,10 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
     grip.add(weapon);
     drum=state.drum?.clone();
     if(drum)weapon.add(drum);
+    lid=state.lid?.clone();
+    if(lid)weapon.add(lid);
+    action=state.action?.clone();
+    if(action)weapon.add(action);
     feed=state.feed?.clone();
     if(feed)grip.add(feed);
   }
@@ -102,7 +106,7 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
     const age=now-(state.firedAt??-Infinity);
     const kick=window.__defenseRecoil.stock(k,age)*(1-ads*.73);
     const t=state.reloadTime?Math.min(1,(now-state.reloadStart)/state.reloadTime):1;
-    const ramp=.2/(state.shells||1);
+    const ramp=.21/(k===1?state.shells||1:1);
     const reload=t<1?smooth(t/ramp)*smooth((1-t)/ramp):0;
     if(flash)flash.visible=false;
     left.visible=k!==3&&k!==4;weapon.visible=right.visible=true;
@@ -124,38 +128,49 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
       const ready=smooth((ms-545)/205);
       grip.scale.setScalar(.93);
       grip.position.set(.205+sway-.115*throwing,-.16+bob-.2*draw-.32*(1-ready)+.47*throwing,-.45-.15*throwing);
-      grip.rotation.set(.2-throwing,-.42,.29);
+      const pin=window.__defense.pinAt,wind=pin==null?0:smooth((now-pin)/225);
+      grip.position.x+=wind*.081;grip.position.y+=wind*.087;grip.position.z+=wind*.056;
+      grip.rotation.set(.2-throwing-.58*wind,-.42,.29+.3*wind);
       weapon.visible=ms>540;
       right.position.set(.05,-.029,.019);
       right.rotation.y=-.9;
     }else{
-      const scale=.70;
+      const heavy=k===0,handgun=k===7||k===9;
+      const scale=heavy?.64:handgun?.76:.70;
       grip.scale.setScalar(scale);
       grip.position.set(.194*(1-ads)+sway+.05*reload,
         -.256+(.256-.28*scale)*ads+bob-.22*draw+.043*reload,
         -.471+.049*ads+.034*kick-.055*reload);
       grip.rotation.set(-.109*(1-ads)-kick*recoil[k]+.44*draw-.22*reload,
         Math.PI+.218*(1-ads)-.28*reload,-.061*(1-ads)+.69*reload,"YXZ");
+      let sight=.28;
+      if(heavy){
+        grip.position.set(.205*(1-ads)+sway+.037*reload,-.29+bob-.136*draw+.097*ads+.067*reload,-.632+.026*kick);
+        grip.rotation.set(-.028*(1-ads)-kick*.045+.32*draw-.144*reload,Math.PI+.29*(1-ads)-.24*reload,-.026+.32*reload,"YXZ");
+        right.position.set(-.014,.065,-.238);
+        sight=.278;
+      }else if(handgun){
+        grip.position.set(.132*(1-ads)+sway,-.186+.03*ads+bob-.2*draw+.032*reload,-.444+.047*kick);
+        grip.rotation.y=Math.PI+.14*(1-ads)-.49*reload;
+        sight=.206;
+      }
       // Pivot about the reflex window, leaving the single HUD dot on the actual shot ray.
       if(ads>0&&k!==6){
-        tmp.set(0,.28,-.082).multiplyScalar(scale).applyQuaternion(grip.quaternion).add(grip.position);
+        tmp.set(0,sight,-.082).multiplyScalar(scale).applyQuaternion(grip.quaternion).add(grip.position);
         grip.position.x-=tmp.x*ads;
         grip.position.y-=tmp.y*ads;
       }
       if(drum)drum.rotation.z=state.drum.rotation.z;
+      if(lid)lid.rotation.x=state.lid.rotation.x;
       feed.position.copy(state.feed.position);
       feed.quaternion.copy(state.feed.quaternion);
       feed.visible=state.feed.visible;
-      left.position.set(k===0||k===2||k>=8?.094:.068,.017,foreGrip[k]);
-      left.rotation.set(.22,-.35,.69);
-      if(reload){
-        const amount=k===1?reload:smooth((t-.08)/.18)*smooth((.84-t)/.21);
-        tmp.copy(feed.position);
-        if(k===0)tmp.add(socket.set(.075,.012,.046));
-        else if(k>=5)tmp.add(socket.set(.044,-.068,.14));
-        else tmp.x+=.066;
-        left.position.lerp(tmp,amount);
-      }
+      action.position.copy(state.action.position);
+      action.quaternion.copy(state.action.quaternion);
+      action.visible=state.action.visible;
+      action.geometry=state.action.geometry;
+      if(state.palm)left.position.copy(state.palm);
+      left.rotation.set(heavy?1.27:.22,-.35,heavy?1.47:handgun?.17:.69);
       // The firing station is the top tube, 61 mm above the Gatling axle.
       muzzle.set(0,k===1?.14:k===0?.172:.123,muzzles[k]+.014);
       // Even on a slow frame give a fresh shot one flash, never replay stale shots.
@@ -183,6 +198,14 @@ window.createDefenseView=function(kit,{model,gun,grenade,foreGrip,recoil,muzzles
     }
   }
   return {render,
+    port(point,state){
+      if(current!==state||!worldCamera||window.__defenseADS.scoped)return false;
+      grip.localToWorld(point);
+      point.y*=Math.tan(worldCamera.fov*Math.PI/360)/Math.tan(camera.fov*Math.PI/360);
+      point.x*=Math.tan(worldCamera.fov*Math.PI/360)/Math.tan(camera.fov*Math.PI/360);
+      point.applyMatrix4(worldCamera.matrixWorld);
+      return true;
+    },
     origin(start,k){
       if(!worldCamera)return;
       // Project the viewmodel muzzle onto the gameplay camera's ray. This

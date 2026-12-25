@@ -1,7 +1,7 @@
-// Five slots share one static SVG. Switching only moves the highlight and changes the centre label.
+// Three slots share one static SVG. Switching only moves the highlight and changes the centre label.
 (() => {
   "use strict";
-  const slots = [0,1,2,3,4];
+  const slots = [0,1,2];
   const dial = document.createElement("div");
   dial.id = "defenseDial";
   dial.setAttribute("role", "status");
@@ -36,7 +36,7 @@
     return [120 + r * Math.sin(a), 120 - r * Math.cos(a)];
   };
   dial.innerHTML = `<svg viewBox="0 0 240 240" aria-hidden="true">${slots.map(index => {
-    const angle = index * 72, a = angle - 35, b = angle + 35;
+    const angle = index * 120, a = angle - 59, b = angle + 59;
     const [x,y] = point(83, angle);
     return `<g data-index="${index}">
       <path class="dd-sector" d="M${point(112,a)}A112 112 0 0 1 ${point(112,b)}L${point(57,b)}A57 57 0 0 0 ${point(57,a)}Z"/>
@@ -60,7 +60,7 @@
       el.dataset.item = k;
       el.style.setProperty("--mark", window.__defenseTint(k));
       const icon = el.querySelector(".dd-icon g");
-      icon.setAttribute("transform", `scale(${k === 4 ? .51 : i === 0 ? .31 : .23}) translate(-102 -32)`);
+      icon.setAttribute("transform", `scale(${i === 1 ? .39 : i === 0 ? .36 : .28}) translate(-102 -32)`);
       icon.innerHTML = window.__defenseIcon(k);
       // Nested SVG viewports otherwise default to the full 240×240 dial.
       icon.firstElementChild.setAttribute("width",204);
@@ -70,7 +70,7 @@
     dial.style.setProperty("--tint", window.__defenseTint(item));
     const touch = document.body.classList.contains("touchMode");
     const slot = touch ? "0" + (index + 1) : window.__keyLabel("Digit" + (index + 1));
-    dial.querySelector("small").textContent = slot + " · LV " + window.__defense.level(window.__defense.self,item);
+    dial.querySelector("small").textContent = slot + " · " + ["主武器","副武器","近战"][index];
     dial.querySelector("b").textContent = window.__defense.names[item];
     dial.querySelector("span").textContent = touch ? "轻触切换" : window.__keyLabel("KeyQ") + " / 滚轮";
     dial.classList.add("show");

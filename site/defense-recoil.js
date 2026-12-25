@@ -11,9 +11,11 @@
     null, null, // sword, grenade
     {lift:.33, punch:.18, cap:2.25, side:.1, ads:.49, rise:31, hold:111, recover:355},
     {lift:1.42, punch:.96, cap:1.42, side:.12, ads:.29, rise:49, hold:100, recover:485},
-    {lift:.19, punch:.13, cap:1.65, side:.12, ads:.58, rise:27, hold:83, recover:290, pulseEnd:72},
-    {lift:.28, punch:.24, cap:.86, side:.04, ads:.54, rise:42, hold:175, recover:381},
-    {lift:1.05, punch:.83, cap:1.05, side:.06, ads:.43, rise:46, hold:91, recover:418}
+    {lift:.4, punch:.26, cap:1.5, side:.12, ads:.58, rise:27, hold:83, recover:290, pulseEnd:72},
+    {lift:.52, punch:.29, cap:3, side:.18, ads:.53, rise:35, hold:133, recover:406},
+    {lift:1.05, punch:.83, cap:1.05, side:.06, ads:.43, rise:46, hold:91, recover:418},
+    {lift:.41, punch:.22, cap:2.8, side:.13, ads:.61, rise:28, hold:102, recover:460},
+    {lift:.23, punch:.14, cap:2, side:.13, ads:.56, rise:25, hold:88, recover:305}
   ];
   const rad=Math.PI/180;
   const drift=[0,-.32,-.74,-.85,-.52,.15,.63,.92,.54,.12,-.56,-.73];

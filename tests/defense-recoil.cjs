@@ -30,7 +30,7 @@ function burst(k,interval,zoom,hz){
   assert.equal(spread,0);
   return frames;
 }
-for(const [k,interval] of [[0,50],[1,680],[2,1240],[5,110],[6,1050],[7,74],[8,280],[9,1480]]){
+for(const [k,interval] of [[0,50],[1,680],[2,1240],[5,110],[6,1050],[7,165],[8,123],[9,335],[10,95],[11,76]]){
   const hip=burst(k,interval,0,30), aimed=burst(k,interval,1,60);
   assert.deepEqual(burst(k,interval,0,144),hip);
   assert(aimed.every((v,i)=>v.x<hip[i].x));
@@ -66,4 +66,4 @@ assert.equal(view(302).x,0);
 recoil.shot(5,0,600);
 recoil.reset();
 assert.deepEqual(view(650),{x:0,y:0});
-console.log("8 firearms, frame-rate independence, ADS, recovery and manual compensation OK");
+console.log("10 firearms, frame-rate independence, ADS, recovery and manual compensation OK");
