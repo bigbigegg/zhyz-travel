@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="car-model" content="/local-assets/car-benchi.glb?v=5f2379c1"><title>觉醒吧，我的重炮</title>
-<meta name="description" content="觉醒吧，我的重炮是一款浏览器 3D 联机校园游戏。在珠海一中自由漫游、挥剑对抗僵尸，或与好友组队选择七张校园地图，在校园防线 2126 守卫水晶，在生化大逃亡撑过每波五分钟的追击。">
+<meta name="description" content="觉醒吧，我的重炮是一款浏览器 3D 联机校园游戏。在七张校园地图中自由漫游、挥剑对抗僵尸，或与好友组队，在校园防线 2126 守卫水晶，在生化大逃亡撑过每波五分钟的追击。">
 <meta property="og:title" content="觉醒吧，我的重炮">
 <meta property="og:description" content="和好友一起探索 3D 校园，组队守卫水晶，或在生化大逃亡中撑过每波五分钟的追击。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2300685e%22%2F%3E%3Cpath%20fill%3D%22%23fff7dd%22%20d%3D%22M16%2028h32v26H16zM11%2024h42L32%209z%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2240%22%20r%3D%2210%22%20fill%3D%22%2300685e%22%2F%3E%3Cpath%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%20d%3D%22M32%2034v6l6%202%22%2F%3E%3C%2Fsvg%3E"><style>
@@ -896,7 +896,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         <button type="button" id="promoEscape" class="promo-mode"><span class="mode-hot">推荐</span>生化大逃亡</button>
         <button type="button" id="promoGo" class="promo-mode">校园防线 2126</button>
         <button type="button" id="promoCopy" hidden>复制电脑端链接</button>
-        <button type="button" id="promoSkip">查看其他模式</button>
+        <button type="button" id="promoSkip">选择游戏模式</button>
       </div>
       <div class="mapThanks" aria-label="校园地图贡献项目"></div>
       <div id="promoResult" role="status"></div>
@@ -915,30 +915,67 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
       </button>
     </header>
     <section class="mode-news" aria-label="本次更新">
-      <b>本次更新</b>
-      <span>新增生化大逃亡。两种合作模式都可按学校或城市查找地图，邀请好友一起出战。</span>
+      <b>本次更新</b><span>漫游、僵尸开放七张地图，手机也能一起玩。</span>
     </section>
+    <div class="mode-board">
+      <button type="button" class="mode-opt trip" data-room="0">
+        <svg class="buddy" viewBox="0 0 110 96" aria-hidden="true">
+          <g stroke="#265852" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+          <path fill="#66ca8d" d="M20 96Q22 53 56 59Q90 60 92 96"/><path fill="#fff5ce" d="M34 96Q37 68 56 72Q74 70 80 96"/>
+          <path fill="#93e3a3" d="M16 44C5 6 40 3 48 24Q55 22 64 24C79-2 101 16 95 44C119 94-4 94 16 44Z"/>
+          <g fill="#204941" stroke="white" stroke-width="5"><circle cx="33" cy="29" r="9"/><circle cx="79" cy="29" r="9"/></g>
+          <path fill="none" d="M45 51q10 12 21 0"/><path stroke="#ff9686" stroke-width="7" d="M24 50h7m48 0h7"/>
+          <path fill="#ffd058" d="M11 26Q26-5 53 18L31 21L9 36L4 33Z"/>
+          <path fill="#ffc25c" d="M78 86l17-24 10 2-12 32H81Z"/></g>
+        </svg>
+        <span class="mode-opt-head"><b>自由漫游</b></span>
+        <span class="mode-desc">逛校园，拍合照</span><span class="mode-online" data-online="0"></span>
+      </button>
+      <button type="button" class="mode-opt chase" data-room="1">
+        <svg class="buddy" viewBox="0 0 110 96" aria-hidden="true">
+          <g stroke="#423660" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(9 52 62)">
+          <path fill="#8663ca" d="M16 98Q18 58 58 62Q91 59 97 98"/><path fill="#f6e0fc" d="M35 72L58 96L73 72"/>
+          <rect x="16" y="20" width="81" height="57" rx="27" fill="#baf0e9"/>
+          <path fill="#7660b2" d="M17 33Q21 6 54 6Q89 5 96 33Z"/><rect x="11" y="25" width="90" height="11" rx="5" fill="#554486"/>
+          <path fill="#ffdb7c" d="M46 21H65V53H46Z"/><path stroke="#da6857" d="M52 29h7l-6 7h7l-6 8"/>
+          <path d="M32 46v6m48-6v6M47 61q9 5 18 0" fill="none" stroke-width="5"/><path d="M56 64l4 7 4-8" fill="white" stroke-width="2"/>
+          <path stroke="#f5a5bb" stroke-width="6" d="M24 60h6m52 0h6"/></g>
+        </svg>
+        <span class="mode-opt-head"><b>僵尸模式</b></span>
+        <span class="mode-desc">和同学一起打怪</span><span class="mode-online" data-online="1"></span>
+      </button>
+      <div class="coopLabel"><b>合作挑战</b>电脑横屏 · 1–6 人<button id="posterLink" type="button">查看海报 ↗</button></div>
     <button class="mode-opt" type="button" data-room="3">
       <span class="mode-opt-head"><b>生化大逃亡</b><em class="mode-new-tag mode-hot">推荐</em><span class="mode-online" data-online="3"></span></span>
-      <span class="mode-desc">电脑横屏 · 1–6 人生存。每波 5 分钟，至少一人撑到最后，下一波全员复活。</span>
+      <span class="mode-desc">每波坚持 5 分钟，带队逃出生天。</span>
     </button>
     <button class="mode-opt" type="button" data-room="2">
       <span class="mode-opt-head"><b>校园防线 2126</b><span class="mode-online" data-online="2"></span></span>
-      <span class="mode-desc">电脑横屏 · 1–6 人合作塔防。架设炮塔，升级武器，守住三路进攻下的水晶。</span>
+      <span class="mode-desc">架设炮塔，守住三路进攻。</span>
     </button>
-    <button class="mode-opt selected" type="button" data-room="0">
-      <span class="mode-opt-head"><b>自由漫游 · 珠海一中</b><span class="mode-online" data-online="0"></span></span>
-      <span class="mode-desc">经典校园漫游：鞭炮、水枪、篮球、火箭、金币、散步 NPC、组队与基地回血</span>
-    </button>
-    <button class="mode-opt" type="button" data-room="1">
-      <span class="mode-opt-head"><b>僵尸模式 · 珠海一中</b><span class="mode-online" data-online="1"></span></span>
-      <span class="mode-desc">挥剑抵挡追来的僵尸，击败它们赢取积分。支持组队。</span>
-    </button>
-    <div id="packSizes" hidden>
-      <div><b>完整资源包 <span data-size="total"></span></b><span>首次加载估算 · 缓存可减少流量</span></div>
-      <div><span>基础包 <b data-size="base"></b></span><span>合作战斗包 <b data-size="extra"></b> · 按需下载</span></div>
     </div>
-    <button id="modeEnter" type="button">进入游戏</button>
+    <div id="packSizes" hidden>
+      <div><b>一中合作模式约 <span data-size="total"></span></b><span>选图时可查看各校资源大小</span></div>
+      <div><span>一中基础包 <b data-size="base"></b></span><span>合作战斗包 <b data-size="extra"></b> · 按需下载</span></div>
+    </div>
+    <div class="mapThanks"></div>
+  </div>
+  <div id="tripPage" hidden>
+    <header>
+      <button type="button" id="tripBack" aria-label="返回选择模式">‹ 返回</button>
+      <h2 id="tripTitle">选择校园</h2>
+      <div id="tripTabs" role="group" aria-label="休闲玩法">
+        <button type="button" data-trip="0">漫游</button>
+        <button type="button" data-trip="1">僵尸</button>
+      </div>
+    </header>
+    <div class="tripTools"><span id="tripLead"></span><input type="search" id="tripSearch" aria-label="搜索校园" placeholder="搜索学校或城市"></div>
+    <div id="tripGrid" role="radiogroup" aria-label="校园地图"></div>
+    <div id="tripEmpty" hidden>没有匹配的校园，换个名字试试吧。</div>
+    <div class="tripFoot">
+      <div id="tripReview" aria-live="polite"></div>
+      <button id="modeEnter" type="button">进入校园</button>
+    </div>
   </div>
   <section id="defenseLobby" hidden aria-labelledby="lobbyTitle">
     <header>
@@ -1228,6 +1265,113 @@ body.mode-defense #campusLive #look .bottom{display:none}
 }
 @media(max-width:1200px) and (min-width:1081px), (min-width:841px) and (max-width:935px){.campusChoice{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:455px){.campusChoice{grid-template-columns:1fr}}
+</style>
+<style>
+/* Campus home and casual campus picker */
+#modeSelectModal:has(:is(.mode-card,#tripPage):not([hidden])){
+ background:radial-gradient(ellipse at 21% -20%,#fff6d8,transparent 56%),linear-gradient(150deg,#a1e3da,#b8def6 66%,#d4caf3);
+ padding:clamp(8px,2vw,24px)}
+#modeSelectModal :is(.mode-card,#tripPage){--ink:#143f4a;--mint:#087668;
+ display:flex;flex-direction:column;gap:16px;width:min(100%,780px);max-height:94dvh;box-sizing:border-box;
+ background:#fffef8;color:var(--ink);padding:clamp(16px,3vw,32px);border:2px solid white;border-radius:28px;
+ box-shadow:0 12px 0 #27657613,0 24px 85px #30578033;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#modeSelectModal .mode-heading>span:first-of-type{display:none}
+#modeSelectModal #modeTitle{font:950 clamp(19px,4vw,32px)/1.22 system-ui;letter-spacing:-.05em}
+#modeSelectModal .mode-news{background:#f5efe2;color:#665635;padding:9px 14px;font-size:13px}
+#modeSelectModal .mode-news b{color:#986121}
+.mode-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#modeSelectModal .mode-board .mode-opt{position:relative;overflow:hidden;background:#173452;color:#fff;
+ border:0;box-shadow:inset 0 -4px #0001;border-radius:19px;padding:18px;gap:7px;transition:transform .18s}
+#modeSelectModal .mode-board .mode-opt[data-room="2"]{background:#2f4766}
+#modeSelectModal .mode-board .trip,#modeSelectModal .mode-board .chase{min-height:140px;justify-content:center;background:#cdf4da;color:#145849}
+#modeSelectModal .mode-board .chase{background:#e9e3ff;color:#564287}
+#modeSelectModal .mode-board .mode-opt:not(:disabled):hover{transform:translateY(-3px);filter:brightness(1.035)}
+.mode-board .buddy{width:37%;max-width:140px;position:absolute;bottom:-2px;right:3%;pointer-events:none}
+#modeSelectModal .mode-board :is(.mode-desc,.mode-opt-head,.mode-online){color:inherit;position:relative}
+#modeSelectModal .mode-board .mode-opt-head{font:900 clamp(16px,2.8vw,22px)/1.3 system-ui;flex-wrap:wrap}
+#modeSelectModal .mode-board .mode-desc{font:600 14px/1.5 system-ui;opacity:.9}
+#modeSelectModal .mode-board .mode-online{margin:0;font:650 12px/1.45 system-ui;opacity:.82}
+.mode-board .coopLabel{display:flex;align-items:center;gap:10px;grid-column:1/-1;font:500 13px system-ui;color:#55747b}
+.coopLabel b{font-size:16px;color:#143f4a}
+#posterLink{margin-left:auto;font:700 13px system-ui;color:#00685e;padding:5px 0;background:none}
+.mode-card .mapThanks{color:#55747b}
+#modeSelectModal #tripPage{width:min(100%,1070px);--accent:#087668;--wash:#e0f5ea;overflow:hidden}
+#tripPage[data-mode="1"]{--accent:#6843a3!important;--wash:#f0eaff!important}
+#tripPage header,#tripPage .tripFoot,#tripPage .tripTools{flex:none;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#modeSelectModal #tripTitle{font:900 clamp(19px,3vw,26px)/1.2 system-ui;letter-spacing:0;color:var(--accent)}
+#tripBack,#tripTabs button{font:750 15px/1.3 system-ui;color:var(--accent);padding:10px 16px;border:0;background:transparent;border-radius:32px}
+#tripBack{padding-left:0}
+#tripTabs{display:flex;padding:3px;background:var(--wash);border-radius:36px}
+#tripTabs button[aria-pressed="true"]{background:var(--accent);color:white}
+.tripTools{font:650 14px/1.45 system-ui;color:#4d6a71}
+#tripSearch{background:#fff;border:1px solid #c3d9d8;border-radius:22px;width:min(40%,270px);font:15px system-ui;color:#19363c;padding:9px 16px}
+#tripGrid{touch-action:pan-y;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;overflow:auto;padding:3px;min-height:0;scrollbar-width:thin;overscroll-behavior:contain;align-content:start}
+#tripGrid label{position:relative;display:grid;isolation:isolate;align-content:start;gap:3px;padding:5px 5px 11px;background:#fff;
+ border:3px solid #dfebe9;border-radius:19px;cursor:pointer;transition:background .15s,border-color .15s}
+#tripGrid label:is(:hover,:has(:checked)){background:var(--wash);border-color:var(--accent)}
+#tripGrid label:has(:focus-visible){outline:2px solid #153850;outline-offset:1px}
+#tripGrid input{position:absolute;inset:0;appearance:none;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}
+#tripGrid .photo{background:var(--preview) var(--pos) center/var(--size,cover) no-repeat;height:clamp(80px,15vh,160px);border-radius:12px;margin-bottom:4px}
+#tripGrid label:has(:checked)::after{content:"✓";position:absolute;top:12px;right:12px;color:#fff;background:var(--accent);font:900 15px/24px system-ui;
+ width:24px;height:24px;border:2px solid white;border-radius:50%;text-align:center;pointer-events:none}
+#tripGrid strong,#tripGrid small{padding:0 6px;font:850 17px/1.35 system-ui}
+#tripGrid small{font:600 12px/1.55 system-ui;color:#48676e;letter-spacing:0}
+#tripGrid .mapScore{position:absolute;top:13px;left:11px;font:800 13px/1.6 system-ui;color:#fff0bb;background:#192c39dc;border-radius:22px;padding:1px 8px}
+#tripGrid .mapScore:before{content:"★ ";color:#ffd55a}
+#tripGrid .mapScore b{margin-left:5px;color:#ffdb69;font-size:12px}
+#tripReview{font:550 14px/1.55 system-ui;color:#436069}
+#tripReview b{display:block;color:var(--accent);font-size:16px}
+#tripReview a{color:inherit;font-size:12px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}
+#modeSelectModal #tripPage #modeEnter{flex:none;align-self:center;background:var(--accent);border-radius:18px;padding:16px 25px;font:800 17px/1.3 system-ui;box-shadow:inset 0 -4px #0002}
+#tripEmpty{text-align:center;padding:20px}
+@media(max-width:850px){#tripGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){
+ #modeSelectModal :is(.mode-card,#tripPage){gap:12px;padding:14px;border-radius:21px;max-height:96dvh}
+ .mode-board{gap:10px}
+ #modeSelectModal .mode-board .mode-opt{padding:12px 10px;gap:4px;min-height:104px}
+ #modeSelectModal .mode-board :is(.trip,.chase){min-height:144px;justify-content:flex-start}
+ #modeSelectModal .mode-board .mode-desc{font-size:12px}
+ #modeSelectModal .mode-board .mode-online{font-size:11px}
+ .mode-board .buddy{width:50%}
+ .mode-board .coopLabel{font-size:12px;gap:6px}
+ .mode-board .coopLabel b{font-size:14px}
+ #tripGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #tripGrid .photo{height:clamp(70px,22vw,115px)}
+ #tripGrid label{padding:3px 3px 7px;border-radius:16px}
+ #tripGrid .mapScore{top:9px;left:8px;padding:1px 6px;font-size:12px}
+ #tripGrid label:has(:checked)::after{top:9px;right:8px;width:19px;height:19px;line-height:19px;font-size:13px}
+ #tripGrid strong{font-size:15px}
+ #tripGrid small{font-size:11px}
+ #tripPage header,#tripPage .tripTools{gap:5px}
+ #tripBack,#tripTabs button{font-size:14px;padding:8px 10px}
+ #tripBack{padding-left:0}
+ #tripSearch{padding:8px 12px;font-size:16px;min-width:140px}
+ .tripTools{font-size:12px}
+ #tripPage .tripFoot{display:grid;gap:8px;grid-template-columns:1fr}
+ #tripReview{font-size:12px}
+ #tripReview b{font-size:14px}
+ #modeSelectModal #tripPage #modeEnter{padding:12px}
+}
+@media(orientation:landscape) and (max-height:540px){
+ #modeSelectModal :is(.mode-card,#tripPage){gap:7px;padding:9px 16px;max-height:96dvh}
+ #tripGrid{grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:8px}
+ #tripGrid .photo{height:62px}
+ #tripGrid strong{font-size:14px}
+ #tripGrid label{padding-bottom:5px}
+ #tripReview,#tripGrid small{font-size:11px}
+ #tripReview b{font-size:13px}
+ #tripPage .tripFoot{display:flex}
+ #tripTabs button,#tripSearch{padding:5px 12px}
+ #modeSelectModal #tripPage #modeEnter{padding:12px 18px;font-size:15px}
+ .mode-board{gap:7px}
+ #modeSelectModal .mode-board .mode-opt{padding:10px;min-height:0;gap:1px}
+ .mode-board .buddy{max-width:82px}
+ #modeSelectModal .mode-board .mode-opt-head{font-size:16px}
+ #modeSelectModal .mode-board .mode-desc{font-size:12px}
+}
+@media(pointer:coarse),(max-width:768px){
+ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only:not(.map-expanded) #tourMap{width:clamp(108px,28vw,156px)!important}
+}
 </style>
 <dialog id="supportDialog" aria-labelledby="supportTitle" aria-describedby="supportText">
   <div class="support-layout">

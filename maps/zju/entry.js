@@ -56,17 +56,26 @@ function unpack(){
 export async function build(parse,renderer){
   const scope=unpack(),U=scope.ZJU,scene=new T.Group()
   const ctx=U.Campus.build(scene,{skipBuildingsAt:U.LUX3DHERO.planSkip()})
-  const hero=await U.LUX3DHERO.create(scene,ctx,{})
-  await hero.loadDetail('library_main')
+  const landmarks=U.LUX3DHERO.create(scene,ctx,{}).then(async hero=>{
+    await hero.loadDetail('library_main')
+    return hero
+  })
+  // Decode landmark meshes while the scene generator assembles the garden.
+  await new Promise(resolve=>setTimeout(resolve,0))
   ctx.foliage=U.FOLIAGE.create(scene,ctx,{seed:20261029,maxBroad:1500,maxConif:900,maxStreet:700,maxCards:420,chunkCount:2})
   U.FOLIAGE.hideCampusTrees(ctx)
   ctx.vegetationAssets=U.VegetationAssets.create(scene,ctx)
+  const trees=ctx.vegetationAssets.preload()
+  await new Promise(resolve=>setTimeout(resolve,0))
   const skipFamilies=U.LUX3DPROPS.skipFamilies()
   ctx.props=U.PROPS.create(scene,ctx,{seed:20261029,skipFamilies})
   ctx.roofDetail=U.ROOFDETAIL.create(scene,ctx,{seed:20261029,skipFamilies})
   ctx.luxProps=U.LUX3DPROPS.create(scene,ctx,{propsApi:ctx.props,roofApi:ctx.roofDetail,tier:'high'})
   const water=U.WATER.create(scene,ctx,{})
-  await Promise.all([...(ctx.architecturalAssetPromises||[]),ctx.luxProps.ready,ctx.vegetationAssets.preload(),U.CampusSurfaces.ready()])
+  // Geometry has no dependency on the in-flight textures and GLB assets.
+  const geometry=collisionWorld(data)
+  const [hero]=await Promise.all([landmarks,trees,...(ctx.architecturalAssetPromises||[]),
+    ctx.luxProps.ready,U.CampusSurfaces.ready()])
   if(renderer)await U.CampusGlazing.prepare(renderer,scene)
   // r180 requires every preprocessor directive at the start of a GLSL line.
   scene.traverse(o=>{
@@ -83,6 +92,7 @@ export async function build(parse,renderer){
     }
   })
   scene.updateMatrixWorld(true)
+  const cull=visibility(scene)
   let last=performance.now()
   function update(camera,_,tier){
     const t=performance.now(),dt=Math.min(.2,(t-last)*.001)
@@ -96,8 +106,58 @@ export async function build(parse,renderer){
     U.PlantLeaves.update(t*.001)
     ctx.foliage.cullUpdate(camera,dt)
     water.update(dt,camera)
+    cull(camera)
   }
-  return {scene,geometry:collisionWorld(data),update}
+  return {scene,geometry,update}
+}
+
+// Mesh visibility is independent of the collision world and the scene graph.
+// Keep the original LOD controls. Only skip drawing a complete batch when
+// every vertex is behind opaque fog, or beyond the camera's clipping plane.
+function visibility(scene){
+  const bounded=[],instances=[]
+  scene.traverse(o=>{
+    if(!o.isMesh || !o.geometry || o.isSkinnedMesh)return
+    if(o.isInstancedMesh){
+      // Immutable roof/detail batches cover the entire campus in the source.
+      // Use a private matrix copy so every instance can be restored on teleport.
+      if(/^roof_rail_|^ground_scattered_stones$/.test(o.name)&&o.count>200){
+        instances.push({o,source:o.instanceMatrix.array.slice(),colors:o.instanceColor?.array.slice(),n:o.count})
+      }
+      return
+    }
+    const g=o.geometry
+    if(!g.boundingSphere)g.computeBoundingSphere()
+    const sphere=g.boundingSphere.clone().applyMatrix4(o.matrixWorld)
+    bounded.push({o,sphere,mask:o.layers.mask})
+  })
+  const previous=new T.Vector3(Infinity,0,0)
+  let range=0
+  return camera=>{
+    const density=scene.parent?.fog?.density
+    const radius=Math.min(camera.far,density?2.5/density:Infinity)
+    const at=camera.position
+    if(radius===range&&previous.distanceToSquared(at)<16)return
+    range=radius
+    previous.copy(at)
+    for(const {o,sphere,mask} of bounded){
+      o.layers.mask=sphere.center.distanceToSquared(at)>(radius+sphere.radius+6)**2?0:mask
+    }
+    for(const {o,source,colors,n} of instances){
+      const matrix=o.instanceMatrix.array,col=o.instanceColor?.array
+      let count=0
+      for(let i=0;i<n;i++){
+        const j=i*16
+        if((source[j+12]-at.x)**2+(source[j+14]-at.z)**2>(radius+30)**2)continue
+        matrix.set(source.subarray(j,j+16),count*16)
+        if(colors)col.set(colors.subarray(i*3,i*3+3),count*3)
+        count++
+      }
+      o.count=count
+      o.instanceMatrix.needsUpdate=true
+      if(colors)o.instanceColor.needsUpdate=true
+    }
+  }
 }
 
 export const spawn=[[-673,.08,-62],3.14]

@@ -99,6 +99,7 @@ return function radar(c,player,yaw,config,s,large){
     const enemy=p[6]==='zombie'
     mark(p,enemy?'#ff405c':'#67ff9e',enemy?1.9:2.7,enemy)
   }
+  if(!config.casual){
   const home=config.roads[0].at(-1)
   mark(home,'#47ffe3',3.7,!config.escape)
   if(config.escape){
@@ -120,6 +121,7 @@ return function radar(c,player,yaw,config,s,large){
     trace(c,[[x,z],[52,-33],[75,-33]]);c.stroke()
     c.fillStyle='#091d29';c.fillRect(52,-39,33,11)
     c.fillStyle='#9affbb';c.font='bold 7px system-ui';c.fillText("弹药箱",56,-31)
+  }
   }
   c.translate(...project([player[0],0,-player[1]]));c.rotate(-yaw)
   if(!large)c.scale(1.8,1.8)

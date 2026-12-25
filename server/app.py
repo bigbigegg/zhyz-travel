@@ -41,9 +41,9 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import stairs, defense, online_history, horde
+    from . import stairs, defense, online_history, horde, casual
 else:
-    import stairs, defense, online_history, horde
+    import stairs, defense, online_history, horde, casual
 
 from aiohttp import WSMsgType, web
 
@@ -566,9 +566,9 @@ def _nav_reachable_near(x: float, z: float, radius: int = 1) -> bool:
     return False
 
 
-def _nav_slide_dir(x: float, z: float, dx: float, dz: float, step: float) -> tuple[float, float] | None:
+def _nav_slide_dir(x: float, z: float, dx: float, dz: float, step: float, step_ok=_nav_step_ok) -> tuple[float, float] | None:
     """朝 (dx,dz) 走 step 距离；被墙挡住时依次尝试左右偏转绕行，全被挡返回 None。"""
-    if _NAV_GRID is None:
+    if _NAV_GRID is None and step_ok is _nav_step_ok:
         d = math.hypot(dx, dz) or 1.0
         return (x + dx / d * step, z + dz / d * step)
     if dx or dz:
@@ -579,12 +579,12 @@ def _nav_slide_dir(x: float, z: float, dx: float, dz: float, step: float) -> tup
         ang = base + off
         nx = x + math.sin(ang) * step
         nz = z + math.cos(ang) * step
-        if _nav_step_ok(x, z, nx, nz):
+        if step_ok(x, z, nx, nz):
             return nx, nz
     return None
 
 
-def _nav_line_walkable(x0: float, z0: float, x1: float, z1: float) -> float:
+def _nav_line_walkable(x0: float, z0: float, x1: float, z1: float, step_ok=_nav_step_ok) -> float:
     """沿 (x0,z0)->(x1,z1) 直线检查可行走性，返回从起点出发最远可连续行走的距离。"""
     total = math.hypot(x1 - x0, z1 - z0)
     if total < 1e-4:
@@ -596,11 +596,11 @@ def _nav_line_walkable(x0: float, z0: float, x1: float, z1: float) -> float:
     last_ok = 0.0
     while d <= total + 1e-6:
         dd = min(d, total)
-        if not _nav_step_ok(x0, z0, x0 + ux * dd, z0 + uz * dd):
+        if not step_ok(x0 + ux*last_ok, z0 + uz*last_ok, x0 + ux*dd, z0 + uz*dd):
             return last_ok
         last_ok = dd
         d += step
-    if not _nav_step_ok(x0, z0, x1, z1):
+    if not step_ok(x0 + ux*last_ok, z0 + uz*last_ok, x1, z1):
         return last_ok
     return total
 
@@ -717,7 +717,7 @@ def finite_point(value: Any) -> list[float] | None:
         point = [float(component) for component in value]
     except (TypeError, ValueError):
         return None
-    if not all(math.isfinite(component) and abs(component) <= 2000 for component in point):
+    if not all(math.isfinite(v) and abs(v) <= limit for v, limit in zip(point, (6400, 2000, 6400))):
         return None
     return [round(component, 3) for component in point]
 
@@ -828,6 +828,7 @@ class Room:
         self.visibility = "public"
         self.theme = "classic"
         self.campus = "zhyz"
+        self.walk: casual.CampusWalk | None = None
         self.escape = False
         self.owner_guest = ""
         self.owner_deadline: float | None = None
@@ -959,12 +960,20 @@ class CampusHub:
         self._apply_npc_count_locked(int(self.admin_config.get("npcCount") or 0))
 
     def _init_rooms(self) -> None:
-        self.rooms[ROOM_DEFAULT_ID] = Room(ROOM_DEFAULT_ID, "自由漫游", "free")
-        room = Room(ROOM_JIANGSHI_ID, "僵尸模式", "jiangshi")
-        room.max_players = JIANGSHI_MAX_PLAYERS
-        self.rooms[ROOM_JIANGSHI_ID] = room
+        # Keep the original IDs stable. Append new campuses to the catalogue.
+        for i, (campus, meta) in enumerate(defense.CAMPUSES.items()):
+            walk = None if campus == "zhyz" else casual.CampusWalk(defense.FIELDS[campus])
+            base = 0 if walk is None else 100 + 2*i
+            for offset, mode in enumerate((FreeMode, JiangshiMode)):
+                name = mode.name if walk is None else meta["name"] + " · " + mode.name
+                room = Room(base+offset, name, mode.id)
+                room.campus, room.walk = campus, walk
+                if mode is JiangshiMode:
+                    room.max_players = JIANGSHI_MAX_PLAYERS
+                self.rooms[room.id] = room
         self._load_room_state()
-        log("rooms initialized: %s, zombies restored: %s", [(r.id, r.name, r.mode_id) for r in self.rooms.values()], len(room.zombies))
+        log("rooms initialized: %s, zombies restored: %s", len(self.rooms),
+            sum(len(r.zombies) for r in self.rooms.values()))
 
     # ── 房间世界状态持久化（当前只保存僵尸模式：僵尸实体、击杀榜、编号计数）──
     _ZOMBIE_FIELD_DEFAULTS: dict[str, Any] = {
@@ -982,25 +991,16 @@ class CampusHub:
 
     def _save_room_state_locked(self) -> None:
         try:
-            room = self.rooms.get(ROOM_JIANGSHI_ID)
-            if room is None:
-                return
-            st = room.mode_state
-            zombies = []
-            for z in room.zombies:
-                if z.get("hidden") or "_stairs" in z or "_stack" in z:
+            records = {}
+            for room in self.rooms.values():
+                if room.mode_id != JiangshiMode.id:
                     continue
-                zombies.append({k: v for k, v in z.items() if not k.startswith("_")})
-            payload = {
-                "version": 1,
-                "rooms": {
-                    str(ROOM_JIANGSHI_ID): {
-                        "kills": st.get("kills") or {},
-                        "next_idx": int(st.get("next_idx") or 0),
-                        "zombies": zombies,
-                    }
-                },
-            }
+                st = room.mode_state
+                zombies = [{k: v for k, v in z.items() if not k.startswith("_")}
+                           for z in room.zombies if not z.get("hidden") and "_stairs" not in z and "_stack" not in z]
+                records[str(room.id)] = {"campus": room.campus, "kills": st.get("kills") or {},
+                                         "next_idx": int(st.get("next_idx") or 0), "zombies": zombies}
+            payload = {"version": 2, "rooms": records}
             tmp = ROOM_STATE_FILE.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             tmp.replace(ROOM_STATE_FILE)
@@ -1012,12 +1012,15 @@ class CampusHub:
             raw = json.loads(ROOM_STATE_FILE.read_text(encoding="utf-8"))
         except Exception:
             return
-        room = self.rooms.get(ROOM_JIANGSHI_ID)
-        if room is None or not isinstance(raw, dict):
+        if not isinstance(raw, dict) or not isinstance(raw.get("rooms"), dict):
             return
-        data = (raw.get("rooms") or {}).get(str(ROOM_JIANGSHI_ID))
-        if not isinstance(data, dict):
-            return
+        for room in self.rooms.values():
+            data = raw["rooms"].get(str(room.id))
+            if (room.mode_id == JiangshiMode.id and isinstance(data, dict) and
+                    data.get("campus", "zhyz") == room.campus):
+                self._restore_zombies(room, data)
+
+    def _restore_zombies(self, room: Room, data: dict) -> None:
         st = room.mode_state
         kills = data.get("kills")
         if isinstance(kills, dict):
@@ -1042,7 +1045,11 @@ class CampusHub:
                 continue
             if not all(math.isfinite(v) for v in (x, y, zz)):
                 continue
-            if not _nav_walkable(x, zz):
+            if room.walk:
+                y = room.walk.surface(x, zz)
+                if y is None:
+                    continue
+            elif not _nav_walkable(x, zz):
                 continue
             tkey = item.get("type")
             if tkey not in ZOMBIE_TYPES:
@@ -1741,6 +1748,8 @@ class CampusHub:
             pos = p.position()
             area = _area_name_for_position(pos[0], pos[2]) if pos else "未知区域"
             room = self.rooms.get(p.room_id)
+            if room and room.campus != "zhyz":
+                area = defense.CAMPUSES[room.campus]["full"]
             players.append({"id": p.id, "name": p.name, "area": area, "room": room.name if room else ""})
         return web.json_response({"ok": True, "players": players, "npcCount": len(self.npcs)})
 
@@ -1807,7 +1816,7 @@ class CampusHub:
         self._save_admin_config(npcCount=count)
         async with self.lock:
             self._apply_npc_count_locked(count)
-            await self.broadcast_roster()
+            await self.broadcast_roster(ROOM_DEFAULT_ID)
             for n in self.npcs:
                 await self.broadcast_fun(["hp", n["id"], n["name"], int(n.get("hp", 100))])
         return web.json_response({"ok": True, "npcCount": count})
@@ -1947,6 +1956,8 @@ class CampusHub:
     def _pick_zombie_spawn_point(self, room: Room, cfg: dict[str, Any]) -> tuple[float, float, float]:
         positions = [pos for p in self._joined_players(self, room.id) if (pos := p.position()) is not None]
         min_dist = float(cfg["spawnMinDist"])
+        if room.walk:
+            return room.walk.spawn_around(positions, room.zombies, min_dist, float(cfg["aggroRadius"]))
         best: tuple[float, float, float] | None = None
         best_score = -1.0
         for _ in range(16):
@@ -2029,6 +2040,8 @@ class CampusHub:
                 continue
             if abs(pos[1] - z["y"]) > 1.2 or math.hypot(pos[0] - z["x"], pos[2] - z["z"]) > radius:
                 continue
+            if room.walk and not room.walk.visible(horde.position(z), pos, .93):
+                continue
             payload = compact_json(["zombie_attack", z["id"], z["name"], p.id, p.name, dmg])
             for q in players:
                 await self._send_text(q.ws, payload)
@@ -2064,7 +2077,7 @@ class CampusHub:
         if team:
             await self._broadcast_team_state_locked(team)
         await self._broadcast_jiangshi_state_locked(room)
-        await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=None)
+        await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=ROOM_DEFAULT_ID)
 
     async def _apply_zombie_damage_locked(
         self, room: Room, z: dict[str, Any], amount: int, attacker: str = ""
@@ -2129,7 +2142,7 @@ class CampusHub:
             await self._apply_zombie_damage_locked(room, zb, 10, attacker)
 
     def _schedule_rocket_blast(self, room_id: int, point: list[float], attacker: str) -> None:
-        if room_id == ROOM_DEFAULT_ID:
+        if not (room := self.rooms.get(room_id)) or not room.zombies:
             return
         task = asyncio.create_task(self._rocket_blast_later(room_id, point, attacker))
         self.blast_tasks.add(task)
@@ -2154,6 +2167,7 @@ class CampusHub:
         n = len(alive)
         if n < 2:
             return
+        step_ok = room.walk.step if room.walk else _nav_step_ok
         origin = [(z, z["x"], z["z"]) for z in alive]
         for i in range(n):
             a = alive[i]
@@ -2174,7 +2188,7 @@ class CampusHub:
                 b["x"] += ux * push
                 b["z"] += uz * push
         for z, ox, oz in origin:
-            if not _nav_step_ok(ox, oz, z["x"], z["z"]):
+            if not step_ok(ox, oz, z["x"], z["z"]):
                 z["x"], z["z"] = ox, oz
 
     async def _jiangshi_tick_locked(self, room: Room, now: float, dt: float) -> bytes:
@@ -2186,7 +2200,7 @@ class CampusHub:
         if online == 0:
             # 房间无人时冻结僵尸（不清空）：保留位置/血量/名字，重新进入可继续；状态变化时落盘
             st["next_spawn_at"] = 0.0
-            if st.pop("persist_dirty", False) or st.get("last_saved_at", 0.0) == 0.0:
+            if st.pop("persist_dirty", False) or (room.zombies and not st.get("last_saved_at")):
                 self._save_room_state_locked()
                 st["last_saved_at"] = now
             return b""
@@ -2204,6 +2218,11 @@ class CampusHub:
             st["next_spawn_at"] = now + 0.35
             dirty_roster = True
 
+        walk = room.walk
+        visible = walk.visible if walk else defense.geometry.visible
+        surface = walk.surface if walk else _outdoor_surface
+        step_ok = walk.step if walk else _nav_step_ok
+        height = walk.height if walk else lambda x, z: nearest_walkable_point(x, z)[1]
         pbyid = {p.id: p for p in players}
         alive_players: dict[int, list[float]] = {}
         elevated = {}
@@ -2211,7 +2230,9 @@ class CampusHub:
             pos = p.position()
             if pos is None or p.hp <= 0:
                 continue
-            if pos[1] > 1.25:
+            if walk:
+                alive_players[p.id] = pos
+            elif pos[1] > 1.25:
                 node = stairs.nearest(pos, defense.geometry.visible)
                 if node and node[1] > .5:
                     elevated[p.id] = node
@@ -2245,7 +2266,12 @@ class CampusHub:
         walk_speed_base = float(cfg["walkSpeed"])
         chase_speed_base = float(cfg["chaseSpeed"])
         climbs = stairs.assign(room.zombies, elevated, _NAV_GRID, now, aggro, limit=4)
-        columns = horde.towers(st,room.zombies,alive_players,elevated,now,dt,defense.geometry.visible)
+        routed = set(elevated)
+        if walk:
+            for pid, (x, y, depth) in alive_players.items():
+                if y > 1.45 and (floor := surface(x, depth)) is not None and abs(floor-y) < .5:
+                    routed.add(pid)
+        columns = horde.towers(st, room.zombies, alive_players, routed, now, dt, visible)
         for z in list(room.zombies):
             if z.get("dead"):
                 if z.get("hidden") is False and now >= z.get("dead_at", 0.0) + 1.2:
@@ -2331,7 +2357,7 @@ class CampusHub:
                 z["cur_speed"]=0
                 pid=columns[z["id"]]
                 tgt=pbyid.get(pid)
-                if not tgt or not defense.geometry.visible(horde.position(z),alive_players[pid],.93):
+                if not tgt or not visible(horde.position(z),alive_players[pid],.93):
                     continue
                 if math.dist(horde.position(z),alive_players[pid]) > attack_range + .4:
                     continue
@@ -2350,7 +2376,7 @@ class CampusHub:
                     if d2 > 1e-4:
                         ux2, uz2 = dx2 / d2, dz2 / d2
                         want_d = min(float(ab["leap_dist"]), max(1.5, d2 - 0.6))
-                        avail = _nav_line_walkable(z["x"], z["z"], z["x"] + ux2 * want_d, z["z"] + uz2 * want_d)
+                        avail = _nav_line_walkable(z["x"], z["z"], z["x"] + ux2 * want_d, z["z"] + uz2 * want_d, step_ok)
                         leap_d = min(want_d, avail)
                         if leap_d < 1.2:
                             # 前方被墙挡住，放弃起跳
@@ -2380,7 +2406,7 @@ class CampusHub:
                 z["x"] = z.get("leap_fx", z["x"]) + (z.get("leap_tx", z["x"]) - z.get("leap_fx", z["x"])) * p
                 z["z"] = z.get("leap_fz", z["z"]) + (z.get("leap_tz", z["z"]) - z.get("leap_fz", z["z"])) * p
                 z["cur_speed"] = chase_speed * 2.0
-                wy0 = nearest_walkable_point(z["x"], z["z"])[1]
+                wy0 = height(z["x"], z["z"])
                 if p >= 1.0:
                     z["leap_phase"] = ""
                     z["y"] = wy0
@@ -2394,11 +2420,11 @@ class CampusHub:
                 step = dash_spd * dt
                 nx = z["x"] + z.get("dash_x", 0.0) * step
                 nz = z["z"] + z.get("dash_z", 0.0) * step
-                if _nav_step_ok(z["x"], z["z"], nx, nz):
+                if step_ok(z["x"], z["z"], nx, nz):
                     z["x"], z["z"] = nx, nz
                     z["state"] = "chase"
                     z["cur_speed"] = dash_spd
-                    wy = nearest_walkable_point(nx, nz)[1]
+                    wy = height(nx, nz)
                     z["y"] += (wy - z["y"]) * min(1.0, dt * 6.0)
                 else:
                     # 撞墙：提前结束冲刺
@@ -2413,7 +2439,7 @@ class CampusHub:
                 dz = pos[2] - z["z"]
                 dist = math.hypot(dx, dz)
                 if (dist <= attack_range and abs(pos[1] - z["y"]) <= 1.2
-                        and defense.geometry.visible(horde.position(z),pos,.93)):
+                        and visible(horde.position(z),pos,.93)):
                     z["state"] = "attack"
                     z["cur_speed"] = 0.0
                     if dist > 1e-4:
@@ -2433,7 +2459,7 @@ class CampusHub:
                     if "_stack" in z or "_stairs" in z:
                         continue
                     if dist > 1e-4:
-                        dx,dz=horde.steer(z,pos,_outdoor_surface,now,st)
+                        dx,dz=horde.steer(z,pos,surface,now,st)
                         if (
                             ztype == "hopper" and not z.get("_detour")
                             and float(ab.get("pounce_min", 1e9)) <= dist <= float(ab.get("pounce_max", 0.0))
@@ -2459,23 +2485,23 @@ class CampusHub:
                             step = chase_speed * float(ab["dash_speed_mult"]) * dt
                             nx = z["x"] + z["dash_x"] * step
                             nz = z["z"] + z["dash_z"] * step
-                            if _nav_step_ok(z["x"], z["z"], nx, nz):
+                            if step_ok(z["x"], z["z"], nx, nz):
                                 z["x"], z["z"] = nx, nz
                                 z["cur_speed"] = chase_speed * float(ab["dash_speed_mult"])
-                                wy = nearest_walkable_point(nx, nz)[1]
+                                wy = height(nx, nz)
                                 z["y"] += (wy - z["y"]) * min(1.0, dt * 6.0)
                             else:
                                 z["dash_until"] = 0.0
                                 z["cur_speed"] = 0.0
                                 z["next_dash_at"] = now + 1.5
                         else:
-                            moved = _nav_slide_dir(z["x"], z["z"], dx, dz, chase_speed * dt)
+                            moved = _nav_slide_dir(z["x"], z["z"], dx, dz, chase_speed * dt, step_ok)
                             if moved is not None:
                                 nx, nz = moved
                                 z["yaw"] = math.atan2(nx - z["x"], nz - z["z"])
                                 z["x"], z["z"] = nx, nz
                                 z["cur_speed"] = chase_speed
-                                wy = nearest_walkable_point(nx, nz)[1]
+                                wy = height(nx, nz)
                                 z["y"] += (wy - z["y"]) * min(1.0, dt * 6.0)
                             else:
                                 z["cur_speed"] = 0.0
@@ -2485,7 +2511,17 @@ class CampusHub:
                 dz = z["wz"] - z["z"]
                 dist_goal = math.hypot(dx, dz)
                 if dist_goal < 1.0 or now >= z.get("next_goal_at", 0.0):
-                    gx, gy, gz = NPC_POINTS[secrets.randbelow(len(NPC_POINTS))]
+                    if walk:
+                        if alive_players and all(math.hypot(pos[0]-z["x"], pos[2]-z["z"]) > max(70, deaggro+12)
+                                                 for pos in alive_players.values()):
+                            # After a player teleports, bring idle mobs back outside the safe radius.
+                            gx, gy, gz = self._pick_zombie_spawn_point(room, cfg)
+                            z.update(x=gx, y=gy, z=gz, wx=gx, wy=gy, wz=gz, next_goal_at=now+4)
+                            z.pop("_detour", None)
+                            continue
+                        gx, gy, gz = walk.sample(horde.position(z), 5, 18) or horde.position(z)
+                    else:
+                        gx, gy, gz = NPC_POINTS[secrets.randbelow(len(NPC_POINTS))]
                     z["wx"], z["wy"], z["wz"] = gx, gy, gz
                     z["next_goal_at"] = now + _rand_between(4.0, 9.0)
                     dx = gx - z["x"]
@@ -2493,7 +2529,7 @@ class CampusHub:
                     dist_goal = math.hypot(dx, dz)
                 if dist_goal > 1e-4:
                     step = min(walk_speed * dt, dist_goal)
-                    moved = _nav_slide_dir(z["x"], z["z"], dx, dz, step)
+                    moved = _nav_slide_dir(z["x"], z["z"], dx, dz, step, step_ok)
                     if moved is None:
                         # 目的点方向被挡：立刻换一个目的点
                         z["next_goal_at"] = 0.0
@@ -2503,7 +2539,7 @@ class CampusHub:
                         z["yaw"] = math.atan2(nx - z["x"], nz - z["z"])
                         z["x"], z["z"] = nx, nz
                         z["cur_speed"] = walk_speed
-                        wy = nearest_walkable_point(nx, nz)[1]
+                        wy = height(nx, nz)
                         z["y"] += (wy - z["y"]) * min(1.0, dt * 6.0)
 
         # 蹦跳节奏：追击时跳得快，空闲时慢慢蹦；不同僵尸类型跳跃幅度不同
@@ -2529,8 +2565,10 @@ class CampusHub:
                     z["next_jump_at"] = now + 0.5
         self._zombie_separate(room)
         if dirty_roster:
-            await self.broadcast_roster()
-        if dirty_roster or st.pop("persist_dirty", False) or now - float(st.get("last_saved_at", 0.0)) >= 8.0:
+            await self.broadcast_roster(room.id)
+        if dirty_roster:
+            st["persist_dirty"] = True
+        if now - float(st.get("last_saved_at", 0.0)) >= 8.0:
             self._save_room_state_locked()
             st["last_saved_at"] = now
         alive_now = sum(1 for z in room.zombies if not z.get("dead") and not z.get("hidden"))
@@ -3315,7 +3353,7 @@ class CampusHub:
             if not m.get("online"):
                 continue
             p = self._player_by_id(m.get("id", 0))
-            if p:
+            if p and p.room_id == team.get("roomId", 0):
                 await self._send_text(p.ws, payload)
         self._save_teams_locked()
 
@@ -3841,8 +3879,8 @@ class CampusHub:
                 if self.restart_at is not None and mode.id == DefenseMode.id:
                     await self._send_defense_restart(player)
                 if self._coin_sync_name_locked(player):
-                    await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=None)
-                if mode.allow_coins and player.coin_player_id:
+                    await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=ROOM_DEFAULT_ID)
+                if room.id == ROOM_DEFAULT_ID and player.coin_player_id:
                     await self._send_text(player.ws, compact_json(self._coin_state_event(player)))
                 # 防线中途加入时必须在实体名单之前发路线和敌人模型配置。
                 if mode.id == DefenseMode.id:
@@ -3868,8 +3906,8 @@ class CampusHub:
                     if m:
                         m["coin_id"] = player_id
                 if self._coin_sync_name_locked(player):
-                    await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=None)
-                if self._mode_of_room(self._room_of(player)).allow_coins:
+                    await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=ROOM_DEFAULT_ID)
+                if player.joined and player.room_id == ROOM_DEFAULT_ID:
                     await self._send_text(player.ws, compact_json(self._coin_state_event(player)))
             return
 
@@ -3937,7 +3975,7 @@ class CampusHub:
                     "delivered": delivered,
                 }
                 log("throw %s (%s) -> %s listener(s), %.2fs", player.name, player.id, delivered, duration)
-                self.schedule_blast(player.id, target, duration)
+                self.schedule_blast(player.id, target, duration, player.room_id)
             return
 
         if command == "basketball":
@@ -4226,7 +4264,7 @@ class CampusHub:
                 x, y, z, yaw, air = (int(value) for value in data[1:6])
             except (TypeError, ValueError):
                 return
-            horizontal = 320000 if player.room_id >= 100000 else 32768
+            horizontal = 320000 if player.room_id >= 100000 or self._room_of(player).walk else 32768
             if (not 0 <= air <= 255 or not all(-32768 <= value <= 32767 for value in (y, yaw))
                     or not all(-horizontal <= value < horizontal for value in (x,z))):
                 return
@@ -4274,7 +4312,7 @@ class CampusHub:
                         data[2], data[3] if len(data) > 3 else ""
                     )
                 if self._coin_sync_name_locked(player):
-                    await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=None)
+                    await self.broadcast_fun(["coin_board", self._coin_leaderboard()], room_id=ROOM_DEFAULT_ID)
                 await self.broadcast_roster(player.room_id)
             return
 
@@ -4285,7 +4323,7 @@ class CampusHub:
                 coin_id = int(data[1])
             except (TypeError, ValueError):
                 return
-            if not self._mode_of_room(self._room_of(player)).allow_coins:
+            if player.room_id != ROOM_DEFAULT_ID:
                 await self._send_text(player.ws, compact_json(["coin_error", "disabled", coin_id]))
                 return
             async with self.lock:
@@ -4401,7 +4439,7 @@ class CampusHub:
                 player.team_id = tid
                 await self._team_clear_pending_locked(player.name)
                 log("team created id=%s name=%s leader=%s", tid, name, player.name)
-                await self.broadcast_roster()
+                await self.broadcast_roster(player.room_id)
                 await self._broadcast_team_state_locked(team)
             return
 
@@ -4446,7 +4484,7 @@ class CampusHub:
                 player.team_id = tid
                 await self._team_clear_pending_locked(player.name)
                 log("team join id=%s player=%s", tid, player.name)
-                await self.broadcast_roster()
+                await self.broadcast_roster(player.room_id)
                 await self._broadcast_team_state_locked(team)
             return
 
@@ -4476,7 +4514,7 @@ class CampusHub:
                     self._save_teams_locked()
                 else:
                     await self._broadcast_team_state_locked(team)
-                await self.broadcast_roster()
+                await self.broadcast_roster(player.room_id)
             return
 
         if command == "team_kick":
@@ -4504,7 +4542,7 @@ class CampusHub:
                     await self._send_text(target.ws, compact_json(["team_error", "kicked"]))
                 log("team kick id=%s leader=%s target=%s", team["id"], player.name, target_name)
                 await self._broadcast_team_state_locked(team)
-                await self.broadcast_roster()
+                await self.broadcast_roster(player.room_id)
             return
 
         if command in ("team_approve", "team_reject"):
@@ -4544,7 +4582,7 @@ class CampusHub:
                 team["members"].append(member)
                 target.team_id = team["id"]
                 log("team approve id=%s leader=%s target=%s", team["id"], player.name, target.name)
-                await self.broadcast_roster()
+                await self.broadcast_roster(player.room_id)
                 await self._broadcast_team_state_locked(team)
             return
 
@@ -4586,7 +4624,7 @@ class CampusHub:
                     old_name = team["name"]
                     team["name"] = new_name
                     log("team renamed id=%s %s -> %s by %s", team["id"], old_name, new_name, player.name)
-                    await self.broadcast_roster()
+                    await self.broadcast_roster(player.room_id)
                     await self._broadcast_team_state_locked(team)
                 else:
                     await self._broadcast_team_state_locked(team)
@@ -4693,7 +4731,7 @@ class CampusHub:
             push = min(0.38, 2.75 - dist)
             if push > 0 and dist > 0.001 and "_stairs" not in z:
                 nx, nz = z["x"] + dx * push / dist, z["z"] + dz * push / dist
-                if _nav_step_ok(z["x"], z["z"], nx, nz):
+                if (room.walk.step if room.walk else _nav_step_ok)(z["x"], z["z"], nx, nz):
                     z["x"], z["z"] = nx, nz
         # 散步 NPC（自由漫游）
         if rid == ROOM_DEFAULT_ID:
@@ -4748,17 +4786,19 @@ class CampusHub:
         await asyncio.sleep(0.22)
         fx, fz = math.sin(yaw), math.cos(yaw)
 
+        step_ok = room.walk.step if room.walk else _nav_step_ok
+
         def impulse(x: float, y: float, z: float, power: float):
             dx, dz = x - origin[0], z - origin[2]
             dist = math.hypot(dx, dz)
             if (not 0.01 < dist <= WAVE_RANGE_M or abs(y - origin[1]) > 2.2
                     or dx * fx + dz * fz < dist * WAVE_COS):
                 return None
-            if _nav_line_walkable(origin[0], origin[2], x, z) < dist - 0.001:
+            if _nav_line_walkable(origin[0], origin[2], x, z, step_ok) < dist - 0.001:
                 return None
             ux, uz = dx / dist, dz / dist
             length = power * (1 - 0.4 * dist / WAVE_RANGE_M)
-            push = _nav_line_walkable(x, z, x + ux * length, z + uz * length)
+            push = _nav_line_walkable(x, z, x + ux * length, z + uz * length, step_ok)
             return (ux, uz, push) if push > 0.05 else None
 
         async with self.lock:
@@ -4789,14 +4829,13 @@ class CampusHub:
                     other.last_knockback = now
                     await self._send_text(other.ws, compact_json(["wave_push", *hit, 0.34]))
 
-    async def _explode_later(self, thrower_id: int, target: list[float], duration: float) -> None:
+    async def _explode_later(self, thrower_id: int, target: list[float], duration: float, blast_room: int = 0) -> None:
         """鞭炮飞行结束后在爆炸点触发范围击退，向受影响玩家发送 knockback（不影响投掷者自己）。"""
         await asyncio.sleep(max(0.05, duration))
         async with self.lock:
             affected: list[str] = []
             thrower = next((p for p in self._joined_players(self) if p.id == thrower_id), None)
-            thrower_name = thrower.name if thrower else ""
-            blast_room = thrower.room_id if thrower else ROOM_DEFAULT_ID
+            thrower_name = thrower.name if thrower and thrower.room_id == blast_room else ""
             now = time.monotonic()
             for player in self._joined_players(self, blast_room):
                 if player.id == thrower_id:
@@ -4839,8 +4878,8 @@ class CampusHub:
             if affected:
                 log("blast at (%.1f, %.1f, %.1f) knocked: %s", target[0], target[1], target[2], ", ".join(affected))
 
-    def schedule_blast(self, thrower_id: int, target: list[float], duration: float) -> None:
-        task = asyncio.create_task(self._explode_later(thrower_id, target, duration))
+    def schedule_blast(self, thrower_id: int, target: list[float], duration: float, blast_room: int = 0) -> None:
+        task = asyncio.create_task(self._explode_later(thrower_id, target, duration, blast_room))
         self.blast_tasks.add(task)
         task.add_done_callback(self.blast_tasks.discard)
 
@@ -4923,7 +4962,7 @@ class CampusHub:
             variant = secrets.randbelow(4)
             position = player.position() or [None, None, None]
             event = ["firecracker", player.id, player.name, *position, variant]
-            delivered = await self.broadcast_fun(event)
+            delivered = await self.broadcast_fun(event, room_id=player.room_id)
             self.last_event = {
                 "at": time.time(),
                 "id": player.id,
@@ -4971,7 +5010,7 @@ class CampusHub:
             player.last_fire = now
             variant = secrets.randbelow(4)
             event = ["throw", player.id, player.name, start, target, duration, variant]
-            delivered = await self.broadcast_fun(event)
+            delivered = await self.broadcast_fun(event, room_id=player.room_id)
             self.last_event = {
                 "kind": "throw",
                 "at": time.time(),
@@ -4984,7 +5023,7 @@ class CampusHub:
                 "delivered": delivered,
             }
             log("throw %s (%s) -> %s listener(s), %.2fs", player.name, player.id, delivered, duration)
-            self.schedule_blast(player.id, target, duration)
+            self.schedule_blast(player.id, target, duration, player.room_id)
             return web.json_response(
                 {"ok": True, "delivered": delivered, "variant": variant, "id": player.id, "duration": duration}
             )

@@ -45,6 +45,78 @@
     choices.append(label);
     return {label, radio, tag, tip, map, keywords:[map.city,map.full,map.name,id].join(" ").toLowerCase()};
   });
+  const trip = $("tripPage"), tripGrid = $("tripGrid"), tripSearch = $("tripSearch");
+  const roomNumber = (index,mode) => (index ? 100 + index * 2 : 0) + mode;
+  const tripCards = cards.map(({label,radio,map,keywords},index) => {
+    const tile = document.createElement("label"), input = radio.cloneNode();
+    tile.style.cssText = label.style.cssText;
+    tile.title = label.title;
+    input.name = "destination";
+    input.checked = !index;
+    const photo = document.createElement("div"), title = document.createElement("strong"), info = document.createElement("small");
+    photo.className = "photo";
+    title.textContent = map.name;
+    tile.append(input,photo,title,info);
+    const badge = label.querySelector(".mapScore");
+    if (badge) tile.append(badge.cloneNode(true));
+    tripGrid.append(tile);
+    return {tile,input,info,index,id:radio.value,map,keywords};
+  });
+  const tripChoice = () => tripCards.find(t => !t.tile.hidden && t.input.checked);
+  let publicRooms = new Map();
+  function drawTrip() {
+    if (trip.hidden) return;
+    const target = tripChoice();
+    for (const card of tripCards) {
+      const room = publicRooms.get(roomNumber(card.index,selected));
+      card.info.textContent = card.map.city + (room ? " · " + room.online + "人" : "") +
+        (assets ? " · "+mb(campusBytes(card.id)).replace(" ","") : "");
+    }
+    $("tripEmpty").hidden = !!target;
+    $("tripReview").replaceChildren();
+    enter.disabled = !target;
+    enter.textContent = selected ? "出发打僵尸　→" : "出发漫游　→";
+    if (!target) return;
+    const {id,map,index} = target;
+    const b = document.createElement("b");
+    const room = publicRooms.get(roomNumber(index,selected));
+    if (room?.max && room.online >= room.max && current?.[1] !== room.id) {
+      enter.disabled = true;
+      enter.textContent = "校园已满";
+    }
+    b.textContent = map.name + " · " + (id === "zju" ? "大型场景，首次进入较慢" : !index && !selected ? "可找金币、偶遇散步同学" : map.home);
+    $("tripReview").append(b,map.review+" ",credit(id,true));
+  }
+  function filterTrip() {
+    const term = tripSearch.value.trim().toLowerCase();
+    for (const card of tripCards) card.tile.hidden = !card.keywords.includes(term);
+    const first = tripCards.find(c => !c.tile.hidden);
+    if (first && !tripChoice()) first.input.checked = true;
+    tripGrid.scrollTop = 0;
+    drawTrip();
+  }
+  function chooseTrip(mode, initial) {
+    selected = mode;
+    promo.hidden = lobby.hidden = modes.hidden = true;
+    trip.hidden = modal.hidden = false;
+    trip.dataset.mode = mode;
+    modal.setAttribute("aria-labelledby","tripTitle");
+    $("tripLead").textContent = mode ? "挥剑打怪，和同学一起守校园！" : "挑一所校园，和朋友一起逛逛。";
+    for (const tab of $("tripTabs").children) tab.setAttribute("aria-pressed",String(+tab.dataset.trip === mode));
+    if (initial) {
+      tripSearch.value = "";
+      initial.input.checked = true;
+      filterTrip();
+      initial.tile.scrollIntoView({block:"nearest"});
+    } else drawTrip();
+    clearInterval(reload);
+    reload = setInterval(() => { if(!document.hidden) refresh(); },6000);
+    refresh();
+  }
+  for (const tab of $("tripTabs").children) tab.onclick = () => chooseTrip(+tab.dataset.trip);
+  tripGrid.onchange = drawTrip;
+  tripSearch.oninput = filterTrip;
+  $("tripBack").onclick = () => { open(); modes.querySelector(".selected")?.focus({preventScroll:true}); };
   const chosenCampus = () => choices.querySelector("input:checked")?.value;
   function credit(id,full=false){
     const {name:title,repo}=campuses[id];
@@ -170,8 +242,7 @@
       card.querySelector(".mode-desc").textContent = allowed ? descriptions[i] : restricted;
     });
     modes.querySelectorAll(".mode-opt").forEach(b => b.classList.toggle("selected", +b.dataset.room === selected));
-    enter.textContent = selected >= 2 ? allowed ? "选择行动房间" : "仅支持电脑横屏" : "进入游戏";
-    enter.disabled = selected >= 2 && !allowed;
+    drawTrip();
     $("roomBack").disabled = !!pending;
     search.disabled = !!pending;
     name.disabled = access.disabled = $("roomTheme").disabled = !!pending || !allowed || rooms.length >= limit;
@@ -222,12 +293,14 @@
       const data = await res.json();
       if (ticket !== sequence || modal.hidden) return;
       limit = data.defenseMaxRooms || 5;
+      publicRooms = new Map(data.rooms.filter(r => r.modeId !== "defense").map(r => [r.id,r]));
+      drawTrip();
       rooms = data.rooms.filter(r => r.modeId === "defense").sort((a,b) =>
         Number(b.id === invite) - Number(a.id === invite) || b.online - a.online);
       for (const el of modes.querySelectorAll("[data-online]")) {
         const id = +el.dataset.online;
         const count = id >= 2 ? rooms.filter(r => matchesMode(r,id)).reduce((n, r) => n + r.online, 0) :
-          data.rooms.find(r => r.id === id)?.online || 0;
+          tripCards.reduce((sum,card) => sum + (publicRooms.get(roomNumber(card.index,id))?.online || 0),0);
         el.textContent = count + " 人在线";
       }
       if (!lobby.hidden) {
@@ -247,7 +320,7 @@
     }
   }
   function open(showRooms = false, error = "") {
-    promo.hidden = true;
+    trip.hidden = promo.hidden = true;
     modal.hidden = false;
     window.__campusModeOpen = true;
     modes.hidden = showRooms;
@@ -288,7 +361,7 @@
     setEscape(escape);
     if (id >= 100000) selected = activeMode();
     const {name:school,home:objective,osm} = campuses[campus];
-    if (id>=100000) {
+    if (id>=100000 || campus!=="zhyz") {
       $("credit").querySelector("span").replaceChildren("地图鸣谢 ",credit(campus,true));
     }
     if (campus !== "zhyz" || escape) {
@@ -299,10 +372,11 @@
         load.replaceChildren(school, goal);
       }
       $("credit").querySelector("a").hidden = !osm;
-      $("mapLegend").innerHTML = '<span>▲ 自己</span><span style="color:#67ff9e">● 队友</span><span style="color:#ff6576">◆ 敌人</span>' +
+      $("mapLegend").innerHTML = id<100000 ? '<span>▲ 自己</span><span style="color:#67ff9e">● 同学</span>' +
+        (id%2 ? '<span style="color:#ff6576">◆ 僵尸</span>' : '') : '<span>▲ 自己</span><span style="color:#67ff9e">● 队友</span><span style="color:#ff6576">◆ 敌人</span>' +
         (escape ? '<span style="color:#47ffe3">◆ 出生点</span>' : '<span style="color:#47ffe3">◆ 水晶</span><span style="color:#9fcbff">◆ 工事</span>');
     }
-    if(id>=100000){
+    if(id>=100000 || campus!=="zhyz"){
       const box=$("tourBox");
       let credits=$("dfMapSources");
       if(!credits){credits=document.createElement("div");credits.id="dfMapSources";box.append(credits)}
@@ -467,7 +541,7 @@
   function showPromo() {
     window.__campusModeOpen = true;
     modal.hidden = promo.hidden = false;
-    lobby.hidden = modes.hidden = true;
+    trip.hidden = lobby.hidden = modes.hidden = true;
     modal.setAttribute("aria-labelledby", "dfPromoTitle");
     paint();
     (supported() ? promoEscape : promoCopy).focus({preventScroll:true});
@@ -477,6 +551,7 @@
     open();
     modes.querySelector(".selected").focus({preventScroll:true});
   }
+  $("posterLink").onclick = showPromo;
   $("promoClose").onclick = $("promoSkip").onclick = dismissPromo;
   function enterCoop(mode) {
     if (!supported()) return;
@@ -513,8 +588,7 @@
   window.__campusModeShow = () => {
     let kicked=false;
     try { kicked=sessionStorage.getItem("dfRemoved")==="1";sessionStorage.removeItem("dfRemoved"); } catch {}
-    const promote = firstVisit && !kicked && !invite &&
-      (roomParam === null || (selected >= 2 && !supported()));
+    const promote = firstVisit && !kicked && !invite && (location.hash === "#poster" || (roomParam !== null && selected >= 2 && !supported()));
     firstVisit = false;
     let resume = false;
     try {
@@ -526,19 +600,32 @@
       open(true);
       return request(["room_join",invite]);
     }
-    if (resume && (query === 0 || query === 1)) return start(query);
+    const destination = roomParam !== null && query >= 0 && tripCards.find(c => roomNumber(c.index,query%2) === query && Number.isInteger(query));
+    if (destination && !kicked) {
+      if (resume) return start(query,false,destination.id);
+      window.__campusModeOpen = true;
+      return chooseTrip(query%2,destination);
+    }
     if (promote) return showPromo();
-    open((kicked || selected >= 2) && supported(), kicked ? errors.kicked : "");
+    if (roomParam === null && !supported()) selected = 0;
+    open((kicked || roomParam !== null && selected >= 2) && supported(), kicked ? errors.kicked : "");
   };
   window.__campusModeRefresh = refresh;
   modes.querySelectorAll(".mode-opt").forEach(button => {
     button.onclick = () => {
       selected = +button.dataset.room;
       if (selected >= 2 && supported()) open(true);
-      else paint();
+      else if (selected < 2) {
+        chooseTrip(selected,tripChoice() || tripCards[0]);
+        $("tripBack").focus({preventScroll:true});
+      }
     };
   });
-  enter.onclick = () => selected >= 2 ? open(true) : start(selected);
+  enter.onclick = () => {
+    const choice = tripChoice();
+    if (!choice || trip.hidden || enter.disabled || selected >= 2) return;
+    start(roomNumber(choice.index,selected),false,choice.id);
+  };
   $("roomBack").onclick = () => open();
   $("roomRefresh").onclick = () => { say("正在刷新…");refresh(); };
   create.onsubmit = e => {
@@ -555,6 +642,7 @@
     if (e.type === "keyup" && started) return;
     e.stopImmediatePropagation();
     if ($("supportDialog")?.open) return;
+    if (e.target === tripSearch && e.key === "Enter") { tripSearch.blur();return; }
     if (e.target === search && e.key === "Enter") e.preventDefault();
     if (e.target === search && e.key === "Escape" && search.value) {
       e.preventDefault();
@@ -563,7 +651,11 @@
       return;
     }
     if (e.type === "keydown" && e.key === "Escape" && !pending && !modal.hidden && !e.repeat) {
-      if (!promo.hidden) dismissPromo();
+      if (!trip.hidden) {
+        if (e.target === tripSearch && tripSearch.value) {
+          e.preventDefault();tripSearch.value = "";filterTrip();
+        } else $("tripBack").click();
+      } else if (!promo.hidden) dismissPromo();
       else if ($("dfBrief")?.hidden === false) window.__dfBrief.back();
       else if (!lobby.hidden) open();
     }

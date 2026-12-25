@@ -22,6 +22,8 @@ class RoomDefaultTests(unittest.TestCase):
 
 
 class RoomTests(unittest.IsolatedAsyncioTestCase):
+    system_rooms = {0, 1, *range(102, 100 + 2*len(app.defense.CAMPUSES))}
+
     async def asyncSetUp(self):
         hub = self.hub = object.__new__(app.CampusHub)
         hub.clients = {}
@@ -182,7 +184,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             await expect(*expected)
 
     async def test_defense_only(self):
-        self.assertEqual(set(await self.rooms()), {0, 1})
+        self.assertEqual(set(await self.rooms()), self.system_rooms)
         ws = await self.connect()
         for command, reply in (
             (["join", "测试", 1, 2], ["error", "bad_room"]),
@@ -248,7 +250,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         await first.send_json(["ping", 42])
         await self.read_until(first, "pong")
         self.hub._expire_defense_rooms_locked(time.monotonic() + app.ROOM_IDLE_DESTROY_S + 1)
-        self.assertEqual(set(await self.rooms()), {0, 1, b})
+        self.assertEqual(set(await self.rooms()), self.system_rooms | {b})
 
     async def test_join_during_countdown_and_skip(self):
         host, guest = await self.connect(), await self.connect()

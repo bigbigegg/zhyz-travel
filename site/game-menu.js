@@ -111,7 +111,8 @@
     for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
     movement.clear();
     menu.querySelector("header small").textContent = battle ? (window.__defense.escape ? "生化大逃亡" : "校园防线 2126") :
-      (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId === 1 ? "僵尸模式 · 珠海一中" : "自由漫游 · 珠海一中");
+      (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId % 2 === 1 ? "僵尸模式 · " : "自由漫游 · ") +
+      (window.__DEPLOY_CONFIG__?.campuses?.[document.body.dataset.campus]?.name || "珠海一中");
     menu.querySelector("header > span").hidden = !battle;
     menu.querySelector("header strong").textContent = battle ? $("dfRoomName").textContent : "";
     menu.querySelector("header b").textContent = battle ? $("dfRoom").textContent : "";
