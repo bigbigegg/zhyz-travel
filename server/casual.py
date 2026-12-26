@@ -9,6 +9,7 @@ class CampusWalk:
         self.visible = arena.geometry.visible
         self.walkable = arena.geometry.walkable
         self.spawn = arena.geometry.SPAWN[0]
+        self.road_points = tuple(point for road in arena.geometry.ROADS for point in road)
 
     def height(self, x, z):
         y = self.surface(x, z)

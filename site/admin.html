@@ -124,29 +124,20 @@
       </div>
       <div id="tabFree" class="settingsGroup">
   <div class="section">
-    <h2>珠海一中 · 漫游 NPC</h2>
+    <h2>自由漫游 · 各校 NPC</h2>
+    <div id="npcCampuses" role="group" aria-label="选择要配置的校园"></div>
     <div class="row" style="margin-top:0">
+      <label id="npcLabel" for="npcCount">NPC 数量</label>
       <input id="npcCount" type="number" min="0" max="200" step="1" style="width:110px">
-      <button id="npcApply" type="button">应用</button>
+      <button id="npcApply" type="button">保存数量</button>
       <span id="npcMsg" class="msg"></span>
     </div>
-    <div class="hint" id="npcHint">NPC 会在校园里随机走动、停留、跳跃。数量范围 0~200</div>
-    <ul class="npcs" id="npcList"></ul>
+    <div class="hint" id="npcHint">各校园独立设置，填 0 关闭。无人时暂停模拟，NPC 不占玩家名额。</div>
+    <div class="npcs" id="npcList"></div>
   </div>
 
   <div class="section">
-    <h2>组队设置</h2>
-    <div class="row" style="margin-top:0">
-      <label for="teamMax" style="margin:0;color:inherit">队伍最多人数</label>
-      <input id="teamMax" type="number" min="2" max="40" step="1" style="width:110px">
-      <button id="teamMaxApply" type="button">应用</button>
-      <span id="teamMaxMsg" class="msg"></span>
-    </div>
-    <div class="hint">范围 2~40 人，立即生效。已超过新上限的队伍不会被解散，只是不能再加入新成员</div>
-  </div>
-
-  <div class="section">
-    <h2>珠海一中 · NPC 性格权重</h2>
+    <h2 id="npcWeightTitle">NPC 性格权重</h2>
     <div class="weights">
       <label for="w_sprinter">飞毛腿<input id="w_sprinter" type="number" min="0" max="1000" step="1"><span class="pct" id="p_sprinter"></span></label>
       <label for="w_stroller">散步党<input id="w_stroller" type="number" min="0" max="1000" step="1"><span class="pct" id="p_stroller"></span></label>
@@ -170,6 +161,17 @@
       <div style="margin-top:6px;color:var(--muted)">所有 NPC 存活满 3 分钟后会自动死亡，3 秒后在原地附近随机复活（满血重新计时）。</div>
     </div>
   </div>
+  <div class="section">
+    <h2>组队设置 · 全部校园</h2>
+    <div class="row" style="margin-top:0">
+      <label for="teamMax" style="margin:0;color:inherit">队伍最多人数</label>
+      <input id="teamMax" type="number" min="2" max="40" step="1" style="width:110px">
+      <button id="teamMaxApply" type="button">应用</button>
+      <span id="teamMaxMsg" class="msg"></span>
+    </div>
+    <div class="hint">范围 2~40 人，立即生效。已超过新上限的队伍不会被解散，只是不能再加入新成员</div>
+  </div>
+
   </div>
 
   <div id="tabDefense" class="settingsGroup">

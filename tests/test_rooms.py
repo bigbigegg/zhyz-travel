@@ -43,6 +43,8 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         server.router.add_get("/campus/ws", hub.handle_ws)
         server.router.add_get("/api/rooms", hub.api_rooms)
         server.router.add_get("/api/admin/players", hub.api_admin_players)
+        server.router.add_post("/api/admin/npc", hub.api_admin_npc)
+        server.router.add_post("/api/admin/npc-weights", hub.api_admin_npc_weights)
         server.router.add_get("/api/admin/chat", hub.api_admin_chat)
         server.router.add_post("/api/admin/announce", hub.api_admin_announce)
         server.router.add_post("/api/admin/kick", hub.api_admin_kick)
@@ -516,6 +518,53 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             for query in ("?range=custom&start=0&end=1", "?range=bad", "?range=custom"):
                 async with self.client.get(url+query) as response:
                     self.assertEqual(response.status, 400)
+
+    async def test_campus_npc_configuration(self):
+        base = "/api/admin/npc"
+        self.assertEqual((await self.client.post(base, json={"count": 2})).status, 401)
+        hub = self.hub
+        hub.admin_config["npcCount"] = 2
+        hub._restore_campus_npcs()
+        self.assertEqual(len(hub.npcs), 2)
+        self.assertEqual(len(hub.rooms[102].npcs), 8)
+        self.assertTrue(all(not r.npcs for r in hub.rooms.values() if r.mode_id != "free"))
+        a, b = await self.connect(), await self.connect()
+        for ws, rid in ((a, 0), (b, 102)):
+            await ws.send_json(["join", "同学", 1, rid])
+            listing = (await self.read_until(ws, "list"))[-1][1]
+            self.assertEqual(len(listing), 1+len(hub.rooms[rid].npcs))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, "ADMIN_FILE", Path(tmp) / "admin.json"), \
+                patch.object(hub, "_admin_session", return_value={"username": "test"}):
+            for bad in ({"campus": "wrong", "count": 0}, {"campus": None, "count": 5},
+                        {"campus": "zhyz", "count": True}, {"count": 201}, {"count": -1}):
+                self.assertEqual((await self.client.post(base, json=bad)).status, 400)
+            weights = {k: int(k=="jumper") for k in app.NPC_DEFAULT_WEIGHTS}
+            result = await self.client.post(base+"-weights", json={"campus":"zh2z", "weights":weights})
+            self.assertEqual(result.status, 200)
+            result = await self.client.post(base, json={"campus":"zh2z", "count":10})
+            self.assertEqual(result.status, 200)
+            new_list = (await self.read_until(b, "list"))[-1][1]
+            self.assertEqual(len(new_list), 11)
+            self.assertEqual(hub.rooms[102].npcs[-1]["personality"], "jumper")
+            self.assertEqual((await self.rooms())[102]["online"], 1)
+            self.assertEqual(hub._online_counts(), (2,0,0))
+            # A legacy request with no campus still addresses the original school.
+            self.assertEqual((await self.client.post(base, json={"count": 3})).status, 200)
+            self.assertEqual(len((await self.read_until(a, "list"))[-1][1]), 4)
+            hub.admin_config = hub._load_admin_config()
+            for r in hub.rooms.values():
+                r.npcs.clear()
+            hub._restore_campus_npcs()
+            self.assertEqual(len(hub.npcs), 3)
+            self.assertEqual(len(hub.rooms[102].npcs), 10)
+            self.assertTrue(all(n["personality"]=="jumper" for n in hub.rooms[102].npcs))
+            self.assertEqual(len(hub.rooms[104].npcs), 8)
+            status = await (await self.client.get("/api/admin/status")).json()
+            self.assertEqual(set(status["campusNpcs"]), set(app.defense.CAMPUSES))
+            self.assertEqual(status["campusNpcs"]["zh2z"]["weights"], weights)
+            self.assertEqual((await self.client.post(base, json={"campus":"zh2z","count":0})).status, 200)
+            self.assertFalse(hub.rooms[102].npcs)
+            self.assertEqual(len(hub.npcs), 3)
 
     async def test_admin_chat_and_room_actions(self):
         base = "/api/admin/"

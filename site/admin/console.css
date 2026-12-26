@@ -178,3 +178,8 @@ time {margin-right:16px}
   #whoami {max-width:20vw}
   .card,dialog {padding:24px}
 }
+#npcCampuses {display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:9px;margin-bottom:22px}
+.npcSchool {text-align:left;background:#f6f8fb;color:var(--ink);border-color:var(--line);padding:11px 13px}
+.npcSchool[aria-pressed=true] {background:#edf4ff;color:var(--blue);border-color:var(--blue)}
+.npcSchool[aria-pressed=true] small {color:inherit}
+#npcList {color:var(--muted);font-size:13px;margin-top:6px}

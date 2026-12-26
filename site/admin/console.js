@@ -2,7 +2,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const views = { checking: $("viewChecking"), login: $("viewLogin"), change: $("viewChange"), panel: $("viewPanel") };
-  let npcMax = 200;
+  let npcMax = 200, npcSchool, npcConfigs;
   const PERSONALITY_KEYS = ["sprinter", "stroller", "explorer", "jumper", "loafer"];
   const ZOMBIE_WEIGHT_KEYS = ["normal", "hopper", "tank", "runner"];
   const ZOMBIE_CFG_DEFAULT = {
@@ -113,10 +113,15 @@
   function showPanel(status) {
     showView("panel");
     $("whoami").textContent = status.username || "管理员";
-    const input = $("npcCount");
-    input.max = String(npcMax);
-    if (document.activeElement !== input) input.value = String(status.npcCount ?? 0);
-    $("npcHint").textContent = "仅在珠海一中自由漫游出现。可设置 0–" + npcMax;
+    npcConfigs = status.campusNpcs || {zhyz:{name:"珠海一中",count:status.npcCount,weights:status.npcWeights}};
+    $("npcCount").max = String(npcMax);
+    $("npcCampuses").replaceChildren(...Object.entries(npcConfigs).map(([key,cfg])=>{
+      const b = button(cfg.name,()=>selectNpcCampus(key),"npcSchool");
+      b.dataset.school = key;
+      b.append(el("small",cfg.count+" 个 NPC"));
+      return b;
+    }));
+    selectNpcCampus("zhyz");
     const teamMaxInput = $("teamMax");
     if (document.activeElement !== teamMaxInput) teamMaxInput.value = String(status.teamMax ?? 4);
     $("defenseMaxRooms").value = String(status.defenseMaxRooms ?? 5);
@@ -130,7 +135,7 @@
       if (el && document.activeElement !== el) el.value = String(window.__zombieCfg[k]);
     }
     fillZombieWeights(window.__zombieCfg.weights);
-    fillWeights(status.npcWeights);
+
     startDashboard();
   }
 
@@ -203,7 +208,7 @@
       actions.append(button("成员",()=>openRoom(r,"players")), button("公告",()=>openRoom(r,"chat")));
       const state = r.system ? (r.count ? "进行中" : "待加入") : phases[r.phase] || r.phase;
       const wave = !r.system && r.wave > 0 ? "第 "+r.wave+" 波 · " : "";
-      const meta = r.mode === "free" ? "" : wave+r.enemies+" 个敌人";
+      const meta = r.mode === "free" ? (r.npcs ? r.npcAlive+" 个 NPC" : "") : wave+r.enemies+" 个敌人";
       return [
         detail(r.name,"#"+r.id+" · "+(r.system?"常驻":(r.visibility==="private"?"私有":"公开")+" · "+(r.owner||"等待房主"))),
         detail(names[r.campus],r.theme==="dusk"?"末日主题":""), badge(r), detail(r.count+" / "+r.max,r.loading ? r.loading+" 人加载中" : ""),
@@ -236,7 +241,7 @@
   function render() {
     if (!live) return;
     const used = rooms.filter(r=>!r.system).length;
-    $("npcList").textContent = "当前在线 NPC "+live.npcCount+" 个";
+    if (page==="settings") renderNpcCampuses();
     $("capacity").textContent = "全服合作房 "+used+" / "+live.defenseMaxRooms+" · 调整上限 →";
     if (page==="home") renderHome();
     if (page==="rooms") {
@@ -361,6 +366,7 @@
     $("filters").hidden = page==="settings";
     mode.hidden = page==="home";
     if (mode.hidden) mode.value="";
+    if (page==="settings" && campus.value && npcConfigs[campus.value]) selectNpcCampus(campus.value);
     room.hidden = !["players","chat"].includes(page);
     if (room.hidden) room.value="";
     search.hidden = !["players","rooms"].includes(page);
@@ -493,17 +499,49 @@
     setMsg($("loginMsg"), "已退出登录", true);
   });
 
-  $("npcApply").addEventListener("click", async () => {
-    const val = Number($("npcCount").value);
-    if (!Number.isFinite(val)) { setMsg($("npcMsg"), "请输入数字", false); return; }
-    const count = Math.max(0, Math.min(npcMax, Math.round(val)));
-    const { data } = await api("POST", "/api/admin/npc", { count });
+  function renderNpcCampuses() {
+    for (const b of $("npcCampuses").children) {
+      const key = b.dataset.school;
+      const selected = key === npcSchool;
+      b.setAttribute("aria-pressed",String(selected));
+      const r = rooms.find(r=>r.campus===key && r.mode==="free");
+      b.querySelector("small").textContent = (r?.npcs ?? npcConfigs[key].count)+" 个 NPC";
+      if (selected) {
+        $("npcList").textContent = !r ? "" : r.count ?
+          "当前 "+r.count+" 位玩家 · "+r.npcAlive+" 个 NPC 活动中" : "暂无玩家，NPC 已暂停";
+      }
+    }
+  }
+  function selectNpcCampus(key) {
+    npcSchool = key;
+    const config = npcConfigs[key];
+    $("npcLabel").textContent = config.name+" · NPC 数量";
+    $("npcWeightTitle").textContent = config.name+" · NPC 性格权重";
+    $("npcCount").value = config.count;
+    $("npcMsg").textContent = $("weightMsg").textContent = "";
+    fillWeights(config.weights);
+    renderNpcCampuses();
+  }
+  async function saveNpcs(path, body, buttonId, msgId) {
+    const key = npcSchool, configs = npcConfigs;
+    const b = $(buttonId);
+    if (b.disabled) return;
+    b.disabled = true;
+    const {data} = await api("POST","/api/admin/"+path,{...body,campus:key});
+    b.disabled = false;
+    if (configs!==npcConfigs) return;
     if (data.ok) {
-      setMsg($("npcMsg"), "已设置 NPC 数量：" + data.npcCount, true);
-      $("npcCount").value = String(data.npcCount);
+      Object.assign(configs[key],body);
+      if (key===npcSchool) setMsg($(msgId),configs[key].name+"已保存",true);
       refresh();
-    } else setMsg($("npcMsg"), "设置失败：" + (data.error || ""), false);
-  });
+    } else if (key===npcSchool) setMsg($(msgId),"未能保存，请刷新后重试");
+  }
+  $("npcApply").onclick = () => {
+    const count = $("npcCount").valueAsNumber;
+    if (!Number.isInteger(count) || count<0 || count>npcMax)
+      return setMsg($("npcMsg"),"请输入 0–"+npcMax+" 之间的整数");
+    saveNpcs("npc",{count},"npcApply","npcMsg");
+  };
 
   $("teamMaxApply").addEventListener("click", async () => {
     const val = Number($("teamMax").value);
@@ -585,17 +623,13 @@
   $("weightApply").addEventListener("click", async () => {
     const weights = {};
     for (const k of PERSONALITY_KEYS) {
-      const v = Number($("w_" + k).value);
-      if (!Number.isFinite(v) || v < 0) { setMsg($("weightMsg"), "权重必须是非负数字", false); return; }
-      weights[k] = Math.round(v);
+      const v = $("w_" + k).valueAsNumber;
+      if (!Number.isInteger(v) || v<0 || v>1000)
+        return setMsg($("weightMsg"),"权重应为 0–1000 之间的整数");
+      weights[k] = v;
     }
-    const total = PERSONALITY_KEYS.reduce((s, k) => s + weights[k], 0);
-    if (total <= 0) { setMsg($("weightMsg"), "权重总和必须大于 0", false); return; }
-    const { data } = await api("POST", "/api/admin/npc-weights", { weights });
-    if (data.ok) {
-      setMsg($("weightMsg"), "已保存（对新生成的 NPC 生效）", true);
-      fillWeights(data.npcWeights || weights);
-    } else setMsg($("weightMsg"), "保存失败：" + (data.error || ""), false);
+    if (!Object.values(weights).some(Boolean)) return setMsg($("weightMsg"),"权重总和必须大于 0");
+    await saveNpcs("npc-weights",{weights},"weightApply","weightMsg");
   });
 
 

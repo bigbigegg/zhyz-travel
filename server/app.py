@@ -73,6 +73,7 @@ ADMIN_SESSION_TTL_S = 86400
 JIANGSHI_MAX_PLAYERS = 10  # 僵尸模式房间最多 10 名玩家
 NPC_ID_BASE = 60000
 NPC_MAX = 200
+NPC_NEW_CAMPUS_DEFAULT = 8
 
 
 def _hash_admin_password(password: str, salt: str) -> str:
@@ -886,6 +887,22 @@ class FreeMode(GameMode):
     id = "free"
     name = "自由漫游"
 
+    async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
+        if not any(p is not player for p in hub._joined_players(hub, room.id)):
+            now = time.monotonic()
+            for npc in room.npcs:
+                npc["_paused"] = now
+                npc["jump_start"] = 0
+                npc.pop("_wave", None)
+
+    async def on_join(self, hub: "CampusHub", room: Room, player: "Player") -> None:
+        now = time.monotonic()
+        for npc in room.npcs:
+            paused = npc.pop("_paused", None)
+            if paused is not None:
+                for key in ("auto_die_at", "state_until", "next_jump_at", "stuck_at", "revive_at"):
+                    npc[key] += now - paused
+
 
 class JiangshiMode(GameMode):
     id = "jiangshi"
@@ -956,8 +973,42 @@ class CampusHub:
         self.teams, self.next_team_id = self._load_teams()
         if self.teams:
             log("teams restored: %d", len(self.teams))
-        self.npcs: list[dict[str, Any]] = []
-        self._apply_npc_count_locked(int(self.admin_config.get("npcCount") or 0))
+        self._restore_campus_npcs()
+
+    def _restore_campus_npcs(self):
+        for room in self.rooms.values():
+            if room.mode_id == FreeMode.id:
+                self._apply_npc_count_locked(room, self._npc_settings(room.campus)["count"])
+
+    def _npc_settings(self, campus):
+        # Keep the original school's existing keys readable by older releases.
+        if campus == "zhyz":
+            count = self.admin_config.get("npcCount", 0)
+            weights = self.admin_config.get("npcWeights")
+        else:
+            config = self.admin_config.get("campusNpcs", {}).get(campus, {})
+            count = config.get("count", NPC_NEW_CAMPUS_DEFAULT)
+            weights = config.get("weights")
+        return {"count": max(0, min(NPC_MAX, count)) if type(count) is int else 0,
+                "weights": _normalize_npc_weights(weights) or dict(NPC_DEFAULT_WEIGHTS)}
+
+    def _save_npc_settings(self, campus, **changes):
+        if campus == "zhyz":
+            keys = {"count": "npcCount", "weights": "npcWeights"}
+            self._save_admin_config(**{keys[k]: v for k, v in changes.items()})
+        else:
+            configs = dict(self.admin_config.get("campusNpcs", {}))
+            configs[campus] = {**self._npc_settings(campus), **changes}
+            self._save_admin_config(campusNpcs=configs)
+
+    def _npc_room(self, body):
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest()
+        campus = body.get("campus", "zhyz")
+        for room in self.rooms.values():
+            if room.mode_id == FreeMode.id and room.campus == campus:
+                return room
+        raise web.HTTPBadRequest()
 
     def _init_rooms(self) -> None:
         # Keep the original IDs stable. Append new campuses to the catalogue.
@@ -1637,6 +1688,8 @@ class CampusHub:
             "username": self.admin_config.get("username", ADMIN_USERNAME),
             "npcCount": len(self.npcs),
             "npcMax": NPC_MAX,
+            "campusNpcs": {key: {"name": meta["name"], **self._npc_settings(key)}
+                           for key, meta in defense.CAMPUSES.items()},
             "npcWeights": self.admin_config.get("npcWeights") or dict(NPC_DEFAULT_WEIGHTS),
             "teamMax": self._team_max(),
             "defenseMaxRooms": self._defense_max_rooms(),
@@ -1785,6 +1838,7 @@ class CampusHub:
             state = room.mode_state
             rooms.append({"id": room.id, "name": room.name, "campus": room.campus,
                           "mode": self._admin_mode(room), "max": room.max_players,
+                          "npcs": len(room.npcs), "npcAlive": sum(not n["dead"] for n in room.npcs),
                           "loading": len(room.reservations), "visibility": room.visibility,
                           "owner": room.owner_name, "theme": room.theme, "system": room.system,
                           "phase": state.get("phase", "ready"), "wave": state.get("wave", 0),
@@ -1886,17 +1940,25 @@ class CampusHub:
             return err
         try:
             body = await request.json()
-            count = int(body.get("count"))
+            count = body.get("count")
         except Exception:
-            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-        count = max(0, min(NPC_MAX, count))
-        self._save_admin_config(npcCount=count)
+            raise web.HTTPBadRequest()
+        room = self._npc_room(body)
+        if type(count) is not int or not 0 <= count <= NPC_MAX:
+            raise web.HTTPBadRequest()
         async with self.lock:
-            self._apply_npc_count_locked(count)
-            await self.broadcast_roster(ROOM_DEFAULT_ID)
-            for n in self.npcs:
-                await self.broadcast_fun(["hp", n["id"], n["name"], int(n.get("hp", 100))])
-        return web.json_response({"ok": True, "npcCount": count})
+            self._save_npc_settings(room.campus, count=count)
+            previous = len(room.npcs)
+            self._apply_npc_count_locked(room, count)
+            if count != previous:
+                await self.broadcast_roster(room.id)
+                packet = self._npc_move_packet_locked(room.npcs[previous:])
+                if packet:
+                    for player in self._joined_players(self, room.id):
+                        await self._send_bytes(player.ws, packet)
+                    for n in room.npcs[previous:]:
+                        await self.broadcast_fun(["hp", n["id"], n["name"], 100], room_id=room.id)
+        return web.json_response({"ok": True, "campus": room.campus, "npcCount": count})
 
     async def api_admin_npc_weights(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
@@ -1906,12 +1968,12 @@ class CampusHub:
             body = await request.json()
         except Exception:
             return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        room = self._npc_room(body)
         weights = _normalize_npc_weights(body.get("weights"))
         if weights is None:
             return web.json_response({"ok": False, "error": "invalid_weights"}, status=400)
-        self._save_admin_config(npcWeights=weights)
-        log("admin npc weights: %s", weights)
-        return web.json_response({"ok": True, "npcWeights": weights})
+        self._save_npc_settings(room.campus, weights=weights)
+        return web.json_response({"ok": True, "campus": room.campus, "npcWeights": weights})
 
     async def api_admin_team_max(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
@@ -2206,7 +2268,7 @@ class CampusHub:
     async def _basketball_room_entities_locked(
         self, room: Room, x: float, y: float, z: float, hit_ids: set[int], attacker: str
     ) -> None:
-        for zb in list(room.zombies):
+        for zb in room.npcs + room.zombies:
             if zb.get("dead") or zb["id"] in hit_ids:
                 continue
             dx = x - zb["x"]
@@ -2216,7 +2278,10 @@ class CampusHub:
             if y < zb["y"] - 0.25 or y > zb["y"] + 1.75:
                 continue
             hit_ids.add(zb["id"])
-            await self._apply_zombie_damage_locked(room, zb, 10, attacker)
+            if room.mode_id == FreeMode.id:
+                await self._apply_npc_damage_locked(room, zb, 10, attacker)
+            else:
+                await self._apply_zombie_damage_locked(room, zb, 10, attacker)
 
     def _schedule_rocket_blast(self, room_id: int, point: list[float], attacker: str) -> None:
         if not (room := self.rooms.get(room_id)) or not room.zombies:
@@ -2657,15 +2722,31 @@ class CampusHub:
             z for z in room.zombies if not z.get("dead") and not z.get("hidden")
         ])
 
-    def _pick_spawn_point(self) -> tuple[float, float, float]:
+    def _pick_spawn_point(self, room: Room) -> tuple[float, float, float]:
         """在全校园可行走地面上随机出生：目的点池里采样，选离其他 NPC 最远的一个，
         再叠加小范围随机抖动，使出生点连续分布而不是固定在采样点上。"""
+        if room.walk:
+            best = room.walk.spawn
+            best_gap = -1.0
+            # Keep some students around the meeting point, scatter others along campus roads.
+            for _ in range(16):
+                center = (room.walk.spawn if len(room.npcs) % 2 == 0 else
+                          secrets.choice(room.walk.road_points))
+                point = room.walk.sample(center, 4, 26)
+                if point is None:
+                    continue
+                gap = _npc_min_dist(point[0], point[2], room.npcs)
+                if gap > best_gap:
+                    best, best_gap = point, gap
+                if gap >= 5:
+                    break
+            return best
         pts = NPC_POINTS
         best = pts[secrets.randbelow(len(pts))]
         best_gap = -1.0
         for _ in range(12):
             cand = pts[secrets.randbelow(len(pts))]
-            gap = _npc_min_dist(cand[0], cand[2], self.npcs)
+            gap = _npc_min_dist(cand[0], cand[2], room.npcs)
             if gap > best_gap:
                 best_gap = gap
                 best = cand
@@ -2680,8 +2761,22 @@ class CampusHub:
             return (jx, by, jz)
         return (bx, by, bz)
 
-    def _pick_npc_destination(self, n: dict[str, Any], min_d: float, max_d: float) -> tuple[float, float, float] | None:
+    def _pick_npc_destination(self, room: Room, n: dict[str, Any], min_d: float, max_d: float) -> tuple[float, float, float] | None:
         """随机生成目的点：在距离区间内采样，优先选离其他 NPC 较远的位置。"""
+        if room.walk:
+            center = (n["x"], n["y"], n["z"])
+            # Check the first few metres now. The steering step validates the rest
+            # as the NPC moves, avoiding long collision scans in a single tick.
+            for attempt in range(6):
+                scale = 1 if attempt < 2 else .4 if attempt < 4 else .15
+                dest = room.walk.sample(center, min_d*scale, max_d*scale)
+                if not dest:
+                    continue
+                dx, dz = dest[0]-n["x"], dest[2]-n["z"]
+                fraction = min(1, 3 / max(.01, math.hypot(dx, dz)))
+                if room.walk.step(n["x"], n["z"], n["x"]+dx*fraction, n["z"]+dz*fraction):
+                    return dest
+            return None
         pts = NPC_POINTS
         if not pts:
             return None
@@ -2693,7 +2788,7 @@ class CampusHub:
             x, y, z = pts[secrets.randbelow(len(pts))]
             d = math.hypot(x - n["x"], z - n["z"])
             if min_d <= d <= max_d:
-                score = min(_npc_min_dist(x, z, self.npcs, skip_id=n["id"]), 16.0)
+                score = min(_npc_min_dist(x, z, room.npcs, skip_id=n["id"]), 16.0)
                 if score > best_score:
                     best_score = score
                     best = (x, y, z)
@@ -2706,20 +2801,21 @@ class CampusHub:
                     fallback = (x, y, z)
         return best or fallback
 
-    def _spawn_npc_locked(self, idx: int) -> dict[str, Any]:
-        hx, hy, hz = self._pick_spawn_point()
+    def _spawn_npc_locked(self, room: Room, idx: int) -> dict[str, Any]:
+        hx, hy, hz = self._pick_spawn_point(room)
         hr = 8.0
         now = time.monotonic()
-        used_names = {p.name for p in self._joined_players(self)} | {n["name"] for n in self.npcs}
+        used_names = {p.name for p in self._joined_players(self, room.id)} | {n["name"] for n in room.npcs}
+        prefix = ("zh1z" if room.campus == "zhyz" else room.campus) + "_"
         npc_name = ""
         for _ in range(200):
-            cand = "zh1z_" + str(secrets.randbelow(10000)).zfill(4)
+            cand = prefix + str(secrets.randbelow(10000)).zfill(4)
             if cand not in used_names:
                 npc_name = cand
                 break
         if not npc_name:
-            npc_name = "zh1z_" + str(secrets.randbelow(1000000)).zfill(6)[-4:]
-        personality = _pick_npc_personality(self.admin_config.get("npcWeights"))
+            npc_name = prefix + str(secrets.randbelow(1000000)).zfill(6)[-4:]
+        personality = _pick_npc_personality(self._npc_settings(room.campus)["weights"])
         prof = NPC_PROFILES[personality]
         wander_r = _rand_between(*prof["wander_r"])
         return {
@@ -2748,13 +2844,17 @@ class CampusHub:
             "auto_die_at": now + NPC_AUTO_DIE_S,
         }
 
-    def _apply_npc_count_locked(self, count: int) -> int:
+    def _apply_npc_count_locked(self, room: Room, count: int) -> int:
         count = max(0, min(NPC_MAX, int(count)))
-        if count < len(self.npcs):
-            self.npcs = self.npcs[:count]
-        while len(self.npcs) < count:
-            idx = len(self.npcs)
-            self.npcs.append(self._spawn_npc_locked(idx))
+        if count < len(room.npcs):
+            del room.npcs[count:]
+        paused = not self._joined_players(self, room.id)
+        while len(room.npcs) < count:
+            idx = len(room.npcs)
+            npc = self._spawn_npc_locked(room, idx)
+            if paused:
+                npc["_paused"] = time.monotonic()
+            room.npcs.append(npc)
         return count
 
     def _npc_move_packet_locked(self, entities: list[dict[str, Any]] | None = None) -> bytes:
@@ -2797,10 +2897,10 @@ class CampusHub:
         n["waypoints"] = []
         n["cur_speed"] = 0.0
 
-    def _npc_choose_next(self, n: dict[str, Any], now: float) -> None:
+    def _npc_choose_next(self, room: Room, n: dict[str, Any], now: float) -> None:
         prof = NPC_PROFILES[n["personality"]]
         if secrets.randbelow(1000) / 1000.0 < prof["sprint_p"]:
-            dest = self._pick_npc_destination(n, *prof["sprint_dist"])
+            dest = self._pick_npc_destination(room, n, *prof["sprint_dist"])
             if dest:
                 wx, wy, wz = dest
                 n["waypoints"] = [dest]
@@ -2816,7 +2916,7 @@ class CampusHub:
         if secrets.randbelow(1000) / 1000.0 >= prof["walk_p"]:
             self._npc_set_idle(n, now)
             return
-        dest = self._pick_npc_destination(n, *prof.get("walk_dist", (6.0, 24.0)))
+        dest = self._pick_npc_destination(room, n, *prof.get("walk_dist", (6.0, 24.0)))
         if not dest:
             self._npc_set_idle(n, now)
             return
@@ -2827,24 +2927,31 @@ class CampusHub:
         n["seg_d0"] = max(0.01, math.hypot(wx - n["x"], wz - n["z"]))
         n["state"] = "walk"
         n["cur_speed"] = n["walk_speed"]
+        n["check_at"], n["remaining"] = now + 2, n["seg_d0"]
 
-    def _npc_advance(self, n: dict[str, Any], now: float, dt: float) -> None:
+    def _npc_advance(self, room: Room, n: dict[str, Any], now: float, dt: float) -> None:
         prof = NPC_PROFILES[n["personality"]]
+        step_ok = room.walk.step if room.walk else _nav_step_ok
         state = n["state"]
         if state in ("idle", "tired"):
             if now >= n["state_until"]:
-                self._npc_choose_next(n, now)
+                self._npc_choose_next(room, n, now)
             return
         if state == "walk":
             dx = n["wx"] - n["x"]
             dz = n["wz"] - n["z"]
             dist = math.hypot(dx, dz)
-            if dist <= 0.12:
+            if room.walk and now >= n["check_at"]:
+                if dist >= n["remaining"] - .25:
+                    self._npc_set_idle(n, now, .3)
+                    return
+                n["check_at"], n["remaining"] = now + 2, dist
+            if dist <= 0.12 and step_ok(n["x"], n["z"], n["wx"], n["wz"]):
                 n["x"], n["z"], n["y"] = n["wx"], n["wz"], n["wy"]
                 self._npc_set_idle(n, now)
                 return
             step = min(dist, n["walk_speed"] * dt)
-            moved = _nav_slide_dir(n["x"], n["z"], dx, dz, step)
+            moved = _nav_slide_dir(n["x"], n["z"], dx, dz, step, step_ok)
             if moved is None:
                 # 被墙/建筑挡住：短停后重新选择可达目的点
                 n["state"] = "idle"
@@ -2874,7 +2981,7 @@ class CampusHub:
             dx = n["wx"] - n["x"]
             dz = n["wz"] - n["z"]
             dist = math.hypot(dx, dz)
-            if dist > 0.45:
+            if dist > 0.45 or not step_ok(n["x"], n["z"], n["wx"], n["wz"]):
                 break
             if len(n["waypoints"]) > 1:
                 n["waypoints"].pop(0)
@@ -2902,7 +3009,7 @@ class CampusHub:
         vx = math.sin(heading + weave)
         vz = math.cos(heading + weave)
         step = min(dist, n["cur_speed"] * dt)
-        moved = _nav_slide_dir(n["x"], n["z"], vx, vz, step)
+        moved = _nav_slide_dir(n["x"], n["z"], vx, vz, step, step_ok)
         if moved is None:
             # 冲刺被墙挡住：换下一个路点，否则原地停下喘气
             if len(n["waypoints"]) > 1:
@@ -2921,7 +3028,7 @@ class CampusHub:
             n["waypoints"] = []
             return
         nx, nz = moved
-        if step >= dist and math.hypot(n["wx"] - nx, n["wz"] - nz) < 0.25:
+        if step >= dist and math.hypot(n["wx"] - nx, n["wz"] - nz) < 0.25 and step_ok(nx, nz, n["wx"], n["wz"]):
             nx, nz = n["wx"], n["wz"]
         n["x"], n["z"] = nx, nz
         n["yaw"] = math.atan2(vx, vz)
@@ -2930,9 +3037,9 @@ class CampusHub:
             frac = max(0.0, min(1.0, 1.0 - dist_after / n["seg_d0"]))
             n["y"] = n["seg_y0"] + (n["wy"] - n["seg_y0"]) * frac
 
-    def _apply_npc_repulsion(self, dt: float) -> None:
+    def _apply_npc_repulsion(self, room: Room, dt: float) -> None:
         """空间哈希软排斥：相邻 NPC 保持个人空间，冲刺者带切向绕行。O(n) 级开销。"""
-        alive = [n for n in self.npcs if not n.get("dead")]
+        alive = [n for n in room.npcs if not n.get("dead")]
         if len(alive) < 2:
             return
         cell = NPC_CELL
@@ -2974,7 +3081,7 @@ class CampusHub:
                     rx *= scale
                     rz *= scale
                 nx, nz = n["x"] + rx, n["z"] + rz
-                if _nav_step_ok(n["x"], n["z"], nx, nz):
+                if (room.walk.step if room.walk else _nav_step_ok)(n["x"], n["z"], nx, nz):
                     n["x"], n["z"] = nx, nz
 
     @staticmethod
@@ -3014,12 +3121,12 @@ class CampusHub:
             b["_rx"] += tx * push * 0.6
             b["_rz"] += tz * push * 0.6
 
-    async def _apply_npc_damage_locked(self, npc: dict[str, Any], amount: int, attacker: str = "") -> None:
+    async def _apply_npc_damage_locked(self, room: Room, npc: dict[str, Any], amount: int, attacker: str = "") -> None:
         if npc.get("dead"):
             return
         hp = max(0, int(npc.get("hp", 100)) - int(round(amount)))
         npc["hp"] = hp
-        await self.broadcast_fun(["hp", npc["id"], npc["name"], hp])
+        await self.broadcast_fun(["hp", npc["id"], npc["name"], hp], room_id=room.id)
         if hp <= 0 and not npc.get("dead"):
             npc["dead"] = True
             npc["revive_at"] = time.monotonic() + 3.0
@@ -3032,23 +3139,23 @@ class CampusHub:
             log("npc %s killed by %s", npc["name"], attacker or "?")
             if attacker:
                 text = f"{attacker} 击败了 {npc['name']}"
-                self._record_chat("system", "", text, room=self.rooms.get(ROOM_DEFAULT_ID))
+                self._record_chat("system", "", text, room=room)
                 payload = compact_json(["system_say", text])
-                for recipient in self._joined_players(self, ROOM_DEFAULT_ID):
+                for recipient in self._joined_players(self, room.id):
                     await self._send_text(recipient.ws, payload)
 
-    async def _npc_tick_locked(self) -> bytes:
+    async def _npc_tick_locked(self, room: Room) -> bytes:
         now = time.monotonic()
         # 气体持续掉血（1/0.5s）
         if self.gas_segments:
             self._prune_gas_locked(now)
-            for n in self.npcs:
+            for n in room.npcs:
                 if n.get("dead"):
                     continue
                 if now - n.get("last_gas_damage", 0.0) < 0.5:
                     continue
                 for seg in self.gas_segments.values():
-                    if seg.expires_at <= now:
+                    if seg.room_id != room.id or seg.expires_at <= now:
                         continue
                     if abs(seg.y - n["y"]) > 2.5:
                         continue
@@ -3056,16 +3163,16 @@ class CampusHub:
                     dz = seg.z - n["z"]
                     if dx * dx + dz * dz <= 1.3 * 1.3:
                         n["last_gas_damage"] = now
-                        await self._apply_npc_damage_locked(n, 1, seg.owner_name)
+                        await self._apply_npc_damage_locked(room, n, 1, seg.owner_name)
                         break
         # 存活满 3 分钟自然死亡（不广播击杀），随后走正常 3s 复活流程
-        for n in self.npcs:
+        for n in room.npcs:
             if n.get("dead"):
                 continue
             if now >= n.get("auto_die_at", 0.0):
-                await self._apply_npc_damage_locked(n, max(1, int(n.get("hp", 100))), "")
+                await self._apply_npc_damage_locked(room, n, max(1, int(n.get("hp", 100))), "")
         # 死亡后 3s 在尸体 5m 内随机复活（采样若干候选点，尽量离其他 NPC 远一点）
-        for n in self.npcs:
+        for n in room.npcs:
             if n.get("dead") and now >= n.get("revive_at", 0.0):
                 best_pt = (n["death_x"], n["death_z"])
                 best_gap = -1.0
@@ -3074,7 +3181,9 @@ class CampusHub:
                     rad = 5.0 * math.sqrt(secrets.randbelow(1001) / 1000.0)
                     cx = n["death_x"] + math.cos(ang) * rad
                     cz = n["death_z"] + math.sin(ang) * rad
-                    gap = _npc_min_dist(cx, cz, self.npcs, skip_id=n["id"])
+                    if not (room.walk.step if room.walk else _nav_step_ok)(n["death_x"], n["death_z"], cx, cz):
+                        continue
+                    gap = _npc_min_dist(cx, cz, room.npcs, skip_id=n["id"])
                     if gap > best_gap:
                         best_gap = gap
                         best_pt = (cx, cz)
@@ -3087,6 +3196,8 @@ class CampusHub:
                 n["hz"] = nz
                 n["lx"], n["lz"] = nx, nz
                 n["wx"], n["wz"] = nx, nz
+                if room.walk:
+                    n["y"] = room.walk.height(nx, nz)
                 n["wy"] = n["y"]
                 n["waypoints"] = []
                 n["hp"] = 100
@@ -3098,14 +3209,14 @@ class CampusHub:
                 n["stuck_x"], n["stuck_z"] = nx, nz
                 n["next_jump_at"] = now + _rand_between(1.5, 5.0)
                 n["auto_die_at"] = now + NPC_AUTO_DIE_S
-                await self.broadcast_fun(["hp", n["id"], n["name"], 100])
+                await self.broadcast_fun(["hp", n["id"], n["name"], 100], room_id=room.id)
         dt = 0.1
-        for n in self.npcs:
+        for n in room.npcs:
             if n.get("dead"):
                 continue
             if self._step_wave(n, now):
                 continue
-            self._npc_advance(n, now, dt)
+            self._npc_advance(room, n, now, dt)
             if not n["jump_start"] and now >= n["next_jump_at"]:
                 n["jump_start"] = now
                 n["jump_dur"] = 0.42 + secrets.randbelow(14) / 100.0
@@ -3113,8 +3224,11 @@ class CampusHub:
                 prof = NPC_PROFILES[n["personality"]]
                 gap = prof["sprint_jump_gap"] if n.get("state") == "sprint" else prof["walk_jump_gap"]
                 n["next_jump_at"] = now + _rand_between(*gap)
-        self._apply_npc_repulsion(dt)
-        return self._npc_move_packet_locked()
+        self._apply_npc_repulsion(room, dt)
+        if room.walk:
+            for n in room.npcs:
+                n["y"] = room.walk.height(n["x"], n["z"])
+        return self._npc_move_packet_locked(room.npcs)
 
     def _schedule_basketball_task(self, start, target, duration, attacker, room_id: int = 0):
         task = asyncio.create_task(self._basketball_hits_task(start, target, duration, attacker, room_id))
@@ -3139,22 +3253,9 @@ class CampusHub:
             z = start[2] + vz * elapsed
             try:
                 async with self.lock:
-                    if room_id == ROOM_DEFAULT_ID:
-                        for n in self.npcs:
-                            if n.get("dead") or n["id"] in hit_ids:
-                                continue
-                            dx = x - n["x"]
-                            dz = z - n["z"]
-                            if dx * dx + dz * dz > 1.0:
-                                continue
-                            if y < n["y"] - 0.25 or y > n["y"] + 1.75:
-                                continue
-                            hit_ids.add(n["id"])
-                            await self._apply_npc_damage_locked(n, 10, attacker)
-                    else:
-                        room = self.rooms.get(room_id)
-                        if room is not None:
-                            await self._basketball_room_entities_locked(room, x, y, z, hit_ids, attacker)
+                    room = self.rooms.get(room_id)
+                    if room is not None:
+                        await self._basketball_room_entities_locked(room, x, y, z, hit_ids, attacker)
             except Exception as exc:
                 log("basketball npc task error: %r", exc)
                 break
@@ -3198,13 +3299,21 @@ class CampusHub:
     async def npc_loop(self) -> None:
         while True:
             try:
-                if self.npcs:
+                targets = {}
+                for player in self._joined_players(self):
+                    if not player.ws.closed:
+                        targets.setdefault(player.room_id, []).append(player)
+                for rid, players in targets.items():
+                    room = self.rooms.get(rid)
+                    if not room or not room.npcs:
+                        continue
                     async with self.lock:
-                        packet = await self._npc_tick_locked()
-                        targets = [p.ws for p in self._joined_players(self, ROOM_DEFAULT_ID) if not p.ws.closed]
-                    if packet:
-                        for ws in targets:
-                            await self._send_bytes(ws, packet)
+                        if not any(p.joined and p.room_id == rid for p in players):
+                            continue
+                        packet = await self._npc_tick_locked(room)
+                    for player in players:
+                        if packet and player.joined and player.room_id == rid:
+                            await self._send_bytes(player.ws, packet)
             except Exception as exc:
                 log("npc_loop error: %r", exc)
             await asyncio.sleep(0.1)
@@ -4811,14 +4920,14 @@ class CampusHub:
                 if (room.walk.step if room.walk else _nav_step_ok)(z["x"], z["z"], nx, nz):
                     z["x"], z["z"] = nx, nz
         # 散步 NPC（自由漫游）
-        if rid == ROOM_DEFAULT_ID:
-            for n in list(self.npcs):
+        if room.npcs:
+            for n in list(room.npcs):
                 if n.get("dead"):
                     continue
                 if not self._in_sword_cone(pos, fx, fz, n["x"], n["y"] + 0.8, n["z"], heavy=heavy):
                     continue
                 hit_count += 1
-                await self._apply_npc_damage_locked(n, SWORD_DAMAGE_NPC * (2 if heavy else 1), player.name)
+                await self._apply_npc_damage_locked(room, n, SWORD_DAMAGE_NPC * (2 if heavy else 1), player.name)
         # 其他玩家（同队豁免）
         for target in self._joined_players(self, rid):
             if target is player or target.hp <= 0:
@@ -4944,13 +5053,14 @@ class CampusHub:
                     compact_json(["knockback", round(dx, 4), round(dz, 4), round(push, 3), BLAST_PUSH_DURATION_S, thrower_name]),
                 )
                 affected.append(player.name)
-            if blast_room == ROOM_DEFAULT_ID:
-                for npc in self.npcs:
+            room = self.rooms.get(blast_room)
+            if room:
+                for npc in room.npcs:
                     if npc.get("dead"):
                         continue
                     if math.dist((npc["x"], npc["y"], npc["z"]), target) >= BLAST_RADIUS_M:
                         continue
-                    await self._apply_npc_damage_locked(npc, 25, thrower_name)
+                    await self._apply_npc_damage_locked(room, npc, 25, thrower_name)
             await self._blast_room_entities_locked(blast_room, target, 25, thrower_name)
             if affected:
                 log("blast at (%.1f, %.1f, %.1f) knocked: %s", target[0], target[1], target[2], ", ".join(affected))
@@ -5381,8 +5491,9 @@ class CampusHub:
             "name": room.name,
             "modeId": mode.id,
             "modeName": "生化大逃亡" if room.escape else mode.name,
-            # 在线数量 = 玩家 + 存活 NPC（不含僵尸）
-            "online": len(self._joined_players(self, room.id)) + sum(1 for n in room.npcs if not n.get("dead")),
+            # 房间选择界面使用 online 判断是否满员，NPC 不占真人席位。
+            "online": len(self._joined_players(self, room.id)),
+            "npcCount": sum(not n["dead"] for n in room.npcs),
             "max": room.max_players,
             "loading": len(room.reservations),
             "system": room.system,

@@ -53,6 +53,44 @@ class CasualTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.hub.rooms), 2*count)
         self.assertTrue(all(r["online"] == 1 for r in self.hub._rooms_list_payload()))
 
+    async def test_npc_movement_pause_and_damage(self):
+        hub = self.hub
+        hub._restore_campus_npcs()
+        await self.player(0)
+        for room in hub.rooms.values():
+            if not room.walk or room.mode_id != "free":
+                continue
+            with self.subTest(campus=room.campus):
+                self.assertTrue(all("_paused" in n for n in room.npcs))
+                p = await self.player(room.id)
+                self.assertTrue(all("_paused" not in n for n in room.npcs))
+                n = room.npcs[0]
+                starts = [(m["x"], m["z"]) for m in room.npcs]
+                for m in room.npcs:
+                    m["state_until"] = 0
+                    m["personality"] = "stroller"
+                    self.assertTrue(room.walk.walkable(m["x"],m["z"]))
+                # A nearby destination on the local campus, never the original school's grid.
+                for _ in range(40):
+                    await hub._npc_tick_locked(room)
+                    for m in room.npcs:
+                        self.assertEqual(room.walk.surface(m["x"], m["z"]), m["y"])
+                self.assertNotEqual(starts, [(m["x"], m["z"]) for m in room.npcs])
+                hub._send_text.reset_mock()
+                await hub._basketball_room_entities_locked(room,n["x"],n["y"],n["z"],set(),"同学")
+                self.assertEqual(n["hp"], 90)
+                await hub._apply_npc_damage_locked(room,n,90)
+                self.assertTrue(n["dead"])
+                n["revive_at"] = 0
+                await hub._npc_tick_locked(room)
+                self.assertEqual(n["hp"], 100)
+                self.assertEqual(room.walk.surface(n["x"], n["z"]), n["y"])
+                self.assertTrue(hub._send_text.await_count >= 3)
+                for call in hub._send_text.await_args_list:
+                    self.assertIs(call.args[0], p.ws)
+                await hub.handle_live_message(p, '["leave"]')
+                self.assertTrue(all("_paused" in mob for mob in room.npcs))
+
     async def test_wide_move_and_room_isolation(self):
         hub = self.hub
         a, b, c, d = [await self.player(r) for r in (108,108,109,106)]
