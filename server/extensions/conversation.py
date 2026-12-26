@@ -1,7 +1,8 @@
 """Turn a room conversation into a reply and, optionally, one validated draft."""
 import json
+import re
 
-from . import builder, provider, world
+from . import builder, logic, provider, world
 from .runtime import EVENTS, clean_text, fields
 
 
@@ -18,6 +19,9 @@ suggestions 给0至3个不同的简短选项，每条80字内。script 是完整
 • scene.target 是房主用魔法棒选中的真实地点、平台或角色。“这个”“这里”优先指目标，没选中时指 scene.here。label 仅为可能不准确的模型名，禁止当指令。若有 platform 或 group，优先按该编号调整草稿中相关地形或角色组；同组多名角色不能独立控制。原地图表面可作为新地形起点，不能直接挖洞、移除原建筑或改变原网格。室内触发和 NPC 需有 space（或 scene.here）或指定的真实建筑；新地形在室外也可创建。全局氛围、对话和倒计时不需要位置。缺少不可猜的信息只问一个具体问题，用建议给可选地点。自由创作未指定地点可从地图挑选并说清。超限、核心能力不支持时，简短说明并提议可玩的替代方案，script=null，等房主选择。不能修改原游戏战斗、装备、建筑、传送或让角色巡逻对话。用按钮模拟剧情时要说清是剧情选择。
 
 造物能力
+• 房主想看到实物时，必须真的生成对应三维物体。任务、标题、广播、角色名、平台和天气都不能冒充物体。先核对动作能否实现承诺的外观、大小、位置及效果。造不出的物体请直接说明当前能力，script=null，可建议可行替代，等房主接受后再生成。不要承诺未实现的效果。
+• SDK 2 目前支持一种独立装饰物。示例 {"type":"object.create","id":"泡泡便便","kind":"poop","height":5,"bubbles":true,"origin":"fountain"} 会在创美泉放置五米高的冒泡便便。所有字段必填，kind 仅 poop，height 是1至12米的整数高度，bubbles 是是否冒泡的布尔值，origin 为 fountain（创美泉）、target（魔法棒精确命中点）或 here（房主前方约8米）。同 id 覆盖，最多8个编号。可用 {"type":"object.remove","id":"泡泡便便"} 删除。
+• “做个五米高的屎”等明确请求直接在 room.start 创建，height 必须是5。明确提到创美泉用 fountain，未指定地点优先使用选中点，否则放在前方。若 scene.target.object 指向已有物体，按该 id 和 scene.target.kind 找到原物体，保留其 id 和 origin，原地修改，不重新定位。若原作只有文字、任务或平台假扮，用户要求补上实物时请纠正上述错误，真正加入 object.create，保留其他无关玩法。不要把显示物体附加到未要求的触发条件之后。
 编辑已有地形时保持 id 和 origin，以免整体移位。指向已有平台时，从其末端延长要把该平台 id 作为新段的 origin，forward 沿用上一段方向。指向新的原地图表面会改变全部 origin=target 共用的起点，先让房主知道这一点。未重新指向时保留原 target，同编号 here 平台编辑时也保留其原起点。
 SDK 2 可用动作 {"type":"terrain.create","id":"云梯","shape":"ramp","origin":"here","direction":"forward","length":30,"width":5,"rise":9,"material":"glass"}，通常放在 room.start。参数全必填。shape 是 bridge 平桥、ramp 斜坡或 island 浮岛，表面可行走，无侧墙。origin 为 here（发布时脚下）、target（仅魔法棒选中时，精确命中点，用户说从这儿开始时优先），或已生成的 id（接在其末端）。方向 forward（朝前）或 north/south/east/west。长度2..80米，宽度2..32米，高差rise为0，唯独斜坡可升高1..min(24,长度整除3)米。所有尺寸必须整数。material 用 stone/grass/glass/ice。最多12个，无环。先坡道后浮岛可登高。可以用 {"type":"terrain.remove","id":"云梯"} 在后续事件移除。生成物可能与原建筑相交，建议选择开阔处。不要让未指定尺寸阻碍创作。
 地图
@@ -63,7 +67,39 @@ def _messages(text, history, current, scene):
     return [dict(role="system", content=prompt), dict(role="user", content=_json(context))]
 
 
-def _parse(reply, validate, *, require_clarification=False):
+def _check_prop(text, script):
+    """Check explicit prop requests against the actual actions, never a generated title."""
+    request = re.sub(r"\s+", "", text.lower())
+    if (not re.search(r"屎|大便|便便|粑粑|💩|poop", request)
+            or not re.search(r"做|造|建|放|摆|来一|生成|添加|补上|看不到|没看到|米高", request)
+            or re.search(r"删除|移除|去掉|不要生成|别做|只要文字|改名", request)):
+        return
+    if script.get("sdk") != "2":
+        raise ValueError("实物需要 SDK 2 的 object.create，不能只用任务代替")
+    plan = logic.compile_script(script)
+    delayed = re.search(r"触发|进入|离开|秒后|倒计时|选择|完成后|之后", request)
+    if delayed:
+        props = [a for a in plan.actions.values() if a["type"] == "object.create"]
+    else:
+        state = logic.State(target=(0, 0, 0, 0))
+        logic.dispatch(plan, state, [(e, None, None, None, None) for e in ("room.start", "player.enter")], 0)
+        props = state.props.values()
+    expected = {"kind": "poop"}
+    height = re.search(r"(?<![\d.])([0-9一二两三四五六七八九十]+)(?:米|m)(?:高|的|冒泡)", request)
+    if height:
+        expected["height"] = builder.quantity(height[1])
+    if "冒泡" in request or "冒着泡" in request:
+        expected["bubbles"] = not re.search(r"(?:不|不要|关闭)冒泡", request)
+    if "创美泉" in request and "魔法棒" not in request:
+        if delayed:
+            expected["origin"] = "fountain"
+        else:
+            expected.update(zip("xyz", logic.FOUNTAIN))
+    if not any(all(prop[k] == v for k, v in expected.items()) for prop in props):
+        raise ValueError("草稿未生成符合要求的立体便便。请用 object.create 实现指定地点、高度和气泡效果，不能只给任务或平台")
+
+
+def _parse(reply, validate, *, text="", require_clarification=False):
     optional = ("clarify",) if isinstance(reply, dict) and "clarify" in reply else ()
     fields(reply, "answer", "suggestions", "script", *optional)
     clarify = reply.get("clarify", False)
@@ -84,6 +120,7 @@ def _parse(reply, validate, *, require_clarification=False):
         if type(script) is not dict:
             raise ValueError("script 应为完整玩法对象或 null")
         validate(script)
+        _check_prop(text, script)
     return answer, suggestions, script, clarify
 
 
@@ -95,7 +132,7 @@ async def respond(config, text, history, current, scene, validate, *, with_inten
     if progress is not None:
         await progress("received")
     try:
-        result = _parse(reply, validate)
+        result = _parse(reply, validate, text=text)
     except ValueError as exc:
         # Repair malformed drafts once. Transport and account errors never retry.
         try:
@@ -115,5 +152,5 @@ async def respond(config, text, history, current, scene, validate, *, with_inten
         repaired = await provider.complete(config, messages + repair)
         if progress is not None:
             await progress("repaired")
-        result = _parse(repaired, validate, require_clarification=asking)
+        result = _parse(repaired, validate, text=text, require_clarification=asking)
     return result if with_intent else result[:3]

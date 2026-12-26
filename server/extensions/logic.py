@@ -21,10 +21,14 @@ ACTIONS = {
     "atmosphere": ("light", "weather"), "choices": ("options",),
     "terrain.create": ("id", "shape", "origin", "direction", "length", "width", "rise", "material"),
     "terrain.remove": ("id",),
+    "object.create": ("id", "kind", "height", "bubbles", "origin"),
+    "object.remove": ("id",),
 }
 OPTIONAL = {"npc.spawn": ("zone", "name"), "objective": ("building", "floor", "zone")}
 MAX_NPCS = 30
 MAX_PLATFORMS = 12
+MAX_PROPS = 8
+FOUNTAIN = (-94, .175, -182)  # 创美泉 · 圆形铺地 (world axes)
 DIRECTIONS = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0)}
 FIRST_ID = 61000
 TOKEN = re.compile(r"\{(\w{1,24})\}")
@@ -130,6 +134,23 @@ def _create_terrain(state, action):
                                        x=x, y=y, z=z, dx=dx, dz=dz, length=length, width=width, rise=rise)
 
 
+def _create_prop(state, action):
+    if action["origin"] == "target":
+        if state.target is None:
+            raise ValueError("请先用魔法棒选中放置点")
+        x, y, z, _ = state.target
+    elif action["origin"] == "fountain":
+        x, y, z = FOUNTAIN
+    else:
+        x, y, z, yaw = state.anchor
+        x += 8 * math.sin(yaw)
+        z += 8 * math.cos(yaw)
+    if not (abs(x) < 6400 and abs(z) < 6400 and -655 <= y <= y + action["height"] <= 655):
+        raise ValueError("物体超出了可移动范围")
+    state.props[action["id"]] = dict(id=action["id"], kind=action["kind"], height=action["height"],
+                                      bubbles=action["bubbles"], x=x, y=y, z=z)
+
+
 @dataclass(frozen=True)
 class Plan:
     script: dict
@@ -180,6 +201,7 @@ def compile_script(script):
 
     locations, handlers, actions, points, groups = {}, {}, {}, {}, {}
     timers = set()
+    props = set()
     capacity = {}
     for i, rule in enumerate(rules):
         if type(rule) is not dict or rule.get("when") not in EVENTS:
@@ -227,6 +249,16 @@ def compile_script(script):
                     _integer(action["seconds"], 1, 600)
             elif kind == "objective" and set(action) & {"building", "floor", "zone"}:
                 _spaces(action)
+            elif kind in ("object.create", "object.remove"):
+                props.add(_identifier(action["id"]))
+                if len(props) > MAX_PROPS:
+                    raise ValueError("每个梦境最多 8 个物体编号")
+                if kind == "object.create":
+                    if action["kind"] != "poop" or action["origin"] not in ("target", "here", "fountain"):
+                        raise ValueError("不支持的物体类型或放置点")
+                    _integer(action["height"], 1, 12)
+                    if type(action["bubbles"]) is not bool:
+                        raise ValueError("bubbles 只能是布尔值")
             elif kind == "atmosphere":
                 if (action["light"] not in ("normal", "night", "sunset", "dream") or
                         action["weather"] not in ("clear", "stars", "snow", "rain", "fireflies")):
@@ -287,11 +319,13 @@ class State:
     anchor: tuple = (0, 0, 0, 0)
     terrain: dict = field(default_factory=dict)
     target: tuple | None = None
+    props: dict = field(default_factory=dict)
 
     def copy(self):
         return State(self.vars.copy(), self.fired.copy(), self.timers.copy(), self.groups.copy(),
                      self.objective, self.finished, self.light, self.weather, [o.copy() for o in self.options],
-                     self.anchor, {k: v.copy() for k, v in self.terrain.items()}, self.target)
+                     self.anchor, {k: v.copy() for k, v in self.terrain.items()}, self.target,
+                     {k: v.copy() for k, v in self.props.items()})
 
 
 def dispatch(plan, state, events, now):
@@ -351,6 +385,10 @@ def dispatch(plan, state, events, now):
                     _create_terrain(state, action)
                 elif kind == "terrain.remove":
                     state.terrain.pop(action["id"], None)
+                elif kind == "object.create":
+                    _create_prop(state, action)
+                elif kind == "object.remove":
+                    state.props.pop(action["id"], None)
                 elif kind == "choices":
                     state.options = [dict(id=o["id"], text=_render(o["text"], state, 20)) for o in action["options"]]
                 elif kind in ("objective", "finish"):
@@ -390,6 +428,7 @@ def snapshot(plan, state, now):
                 timers={k: max(0, math.ceil(t - now)) for k, t in state.timers.items()},
                 spawned=sum(plan.actions[k]["count"] for k in state.groups.values()),
                 terrain=[platform.copy() for platform in state.terrain.values()],
+                props=[prop.copy() for prop in state.props.values()],
                 light=state.light, weather=state.weather, options=[o.copy() for o in state.options])
 
 

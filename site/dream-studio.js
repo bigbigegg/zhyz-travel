@@ -61,6 +61,12 @@
         <div class="extRow" id="extControls">
           <button id="extRollback"></button><button id="extDisable">停用玩法</button>
         </div>
+        <div id="extDebug">
+          <label><input type="checkbox" id="extCapture" checked> 保存场景变更前后对照图</label>
+          <div>仅游戏世界 · 三个视角 · 调试保存 7 天</div>
+          <div id="extViewStatus" role="status"></div>
+          <details id="extCompare" hidden><summary>查看场景对照</summary><div id="extViews"></div></details>
+        </div>
         <div id="extEmpty">
           <svg viewBox="0 0 240 120" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round">
             <path d="M27 84L117 51L213 84L122 115Z" fill="#77efd810" opacity=".3"/>
@@ -192,6 +198,14 @@
     #extCurrent{margin:8px 0 10px;color:#bfd0da;font-size:13px}
     #extEditor #extControls{justify-content:start;border-bottom:1px solid var(--rim);padding-bottom:14px}
     #extEditor #extDisable{color:#ffb497}
+    #extDebug{color:var(--sub);font-size:12px;margin:8px 0 10px;line-height:1.75}
+    #extDebug label{display:flex;align-items:center;gap:5px;color:#e3f2fc;cursor:pointer;font-size:13px}
+    #extCapture{accent-color:var(--mint);margin:0}
+    #extDebug summary{cursor:pointer}
+    #extCompare[open]{max-height:35dvh;overflow:auto}
+    #extViews{display:grid;grid-template-columns:1fr 1fr;gap:7px;text-align:center}
+    #extViews img{display:block;border-radius:4px;width:100%}
+    #extViewStatus{color:#ffda91}
     #extEmpty{margin:auto;text-align:center;max-width:18em;padding:20px 4px}
     #extEmpty svg{width:min(100%,215px);color:#7dddc7;margin-bottom:12px}
     #extDraft{padding:18px 5px 8px 0}
@@ -368,6 +382,7 @@
     floors(state.floor);
   }
   function render() {
+    window.__dreamDebug?.sync(available() ? state.instance : null);
     window.__roomDream?.sync(state, socket);
     window.__dreamHost?.sync(available() ? state.instance : null);
     $("dreamRooms").hidden = !state;
@@ -486,7 +501,7 @@
     }
   }
   function controls(busy) {
-    for (const el of panel.querySelectorAll("button:not(#extClose),select")) el.disabled = busy;
+    for (const el of panel.querySelectorAll("button:not(#extClose),select,#extCapture")) el.disabled = busy;
     text.readOnly = busy;
     prompts();
     displayStatus();
@@ -574,6 +589,11 @@
   }
   function describe(a) {
     switch (a.type) {
+      case "object.create": {
+        const place = {here:"房主前方约 8 米",target:"魔杖所指处",fountain:"创美泉中心"}[a.origin];
+        return "在" + place + "放置 " + a.height + " 米高的" + (a.bubbles ? "冒泡" : "") + "便便「" + a.id + "」";
+      }
+      case "object.remove": return "移除物体「" + a.id + "」";
       case "terrain.create": {
         const source = {here:"房主脚下",target:"魔杖所指处"}[a.origin] || "「" + a.origin + "」末端";
         const heading = {forward:"向前",north:"向北",south:"向南",east:"向东",west:"向西"}[a.direction];
@@ -688,6 +708,7 @@
     }
     if (cmd === "ext_state" && a.instance === state?.instance) {
       const changed = state.revision !== a.revision;
+      const after = changed && available() ? window.__dreamDebug?.begin(room, state, a, socket) : null;
       state = a;
       if (changed) {
         if (pending === "ext_publish" && a.version) {
@@ -706,6 +727,7 @@
         }
       }
       render();
+      after?.();
       if (b.length) {
         clearTimeout(toastTimer);
         toast.textContent = b.join("　");

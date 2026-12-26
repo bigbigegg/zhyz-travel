@@ -42,10 +42,10 @@ from typing import Any
 
 if __package__:
     from . import stairs, defense, online_history, horde, casual
-    from .extensions import bridge, runtime
+    from .extensions import bridge, captures, runtime
 else:
     import stairs, defense, online_history, horde, casual
-    from extensions import bridge, runtime
+    from extensions import bridge, captures, runtime
 
 from aiohttp import WSMsgType, web
 
@@ -973,6 +973,7 @@ DREAM_MAX_ROOMS = 10
 
 
 class CampusHub:
+    _defense_guest = staticmethod(_defense_guest)
     restart_at: float | None = None
 
     def __init__(self) -> None:
@@ -5858,6 +5859,10 @@ def make_app() -> web.Application:
     app.router.add_get("/admin", admin_page)
     app.router.add_get("/admin/", admin_page)
     app.router.add_get("/api/admin/status", hub.api_admin_status)
+    async def upload_capture(request):
+        return await captures.upload(hub, request)
+
+    app.router.add_post("/api/admin/dream-capture/{room}/{instance}/{revision}", upload_capture)
     app.router.add_post("/api/admin/login", hub.api_admin_login)
     app.router.add_post("/api/admin/change-password", hub.api_admin_change_password)
     app.router.add_post("/api/admin/logout", hub.api_admin_logout)
@@ -5877,7 +5882,13 @@ def make_app() -> web.Application:
     app.router.add_get("/local-assets/action-c93247f6d3a11eb3.wav", action_audio)
     app.router.add_get("/audio/jianyue-march-15s.m4a", school_bell_audio)
 
+    async def prune_captures():
+        while True:
+            await captures.cleanup()
+            await asyncio.sleep(3600)
+
     async def start_background_tasks(application: web.Application) -> None:
+        application["prune_captures"] = asyncio.create_task(prune_captures())
         application["spray_watchdog"] = asyncio.create_task(hub.spray_watchdog())
         application["coin_loop"] = asyncio.create_task(hub.coin_loop())
         application["gas_loop"] = asyncio.create_task(hub.gas_loop())
@@ -5888,7 +5899,7 @@ def make_app() -> web.Application:
         application["online_history"] = asyncio.create_task(hub.online_history_loop())
 
     async def stop_background_tasks(application: web.Application) -> None:
-        for key in ("spray_watchdog", "coin_loop", "gas_loop", "schedule_loop", "npc_loop", "team_loop", "mode_loop", "online_history"):
+        for key in ("spray_watchdog", "coin_loop", "gas_loop", "schedule_loop", "npc_loop", "team_loop", "mode_loop", "online_history", "prune_captures"):
             task = application.get(key)
             if task is not None:
                 task.cancel()

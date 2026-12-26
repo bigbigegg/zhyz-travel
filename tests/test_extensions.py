@@ -453,6 +453,113 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         await self.send("ext_chat", value)
         return await self.last(event)
 
+    @staticmethod
+    def prop_reply(origin="fountain", height=5):
+        action = dict(type="object.create", id="私有编号", kind="poop", origin=origin, height=height, bubbles=True)
+        script = dict(sdk="2", title="私有标题", vars={}, rules=[dict(when="room.start", actions=[action])])
+        return dict(answer="私有回复", suggestions=[], script=script)
+
+    @staticmethod
+    def debug_events(log):
+        return [json.loads(record.getMessage().removeprefix("dream_debug ")) for record in log.records
+                if record.getMessage().startswith("dream_debug ")]
+
+    async def test_dream_diagnostics_repair_preview_and_release_without_user_text(self):
+        # A named landmark needs no player pose. A later failed request must not
+        # associate the earlier draft with the wrong turn at publication.
+        with self.assertLogs("campus", level="INFO") as log, \
+                patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=[
+                    self.prop_reply(height=40), self.prop_reply(), RuntimeError("私有异常")]):
+            draft = await self.chat("私有请求")
+            await self.chat("再试一次", event="ext_error")
+            await self.send("ext_publish", draft[3])
+            await self.tick()
+            state = (await self.last("ext_state"))[2]
+            self.assertEqual(len(state["props"]), 1)
+            for command in ("ext_disable", "ext_rollback"):
+                self.rt.next_change = 0
+                await self.send(command)
+                await self.tick()
+                await self.last("ext_state")
+        events = self.debug_events(log)
+        self.assertEqual([e["stage"] for e in events], [
+            "start", "request", "received", "repair", "repaired", "preview",
+            "start", "request", "failed", "publish", "disable", "rollback"])
+        for event in events:
+            self.assertEqual((event["room"], event["instance"]), (self.rid, self.rt.instance))
+        preview = events[5]
+        self.assertEqual(preview["actions"], ["object.create"])
+        self.assertTrue(preview["repair"])
+        self.assertGreaterEqual(preview["elapsed_ms"], 0)
+        self.assertEqual(preview["expected"], dict(props=1, terrain=0, npcs=0, objects=[dict(height=5, bubbles=True)]))
+        self.assertEqual(events[8]["failure"], "internal")
+        self.assertEqual([(e["revision"], e["version"], e["turn"], e["actual"]["props"]) for e in events[-3:]],
+                         [(1, 1, 1, 1), (2, 0, 3, 0), (3, 1, 4, 1)])
+        decoded = json.dumps(events, ensure_ascii=False)
+        for secret in ("私有", "再试一次", draft[3], "-182", "0.175", "point", "origin"):
+            self.assertNotIn(secret, decoded)
+        self.assertNotIn("私有异常", str(log.output))
+
+    async def test_render_report_is_owner_only_silent_bounded_and_once_per_revision(self):
+        peer = await self.connect()
+        await self.join(peer, self.rid)
+        saved = dict(props=1, terrain=0, status="saved")
+        await self.publish(dict(script=self.prop_reply()["script"]))
+        with self.assertLogs("campus", level="INFO") as log:
+            await self.send("ext_render", saved, peer)
+            await peer.send_json(["ping", 1])
+            self.assertNotIn("ext_error", [e[0] for e in await self.read_until(peer, "pong")])
+            await self.host.send_json(["ext_render"])
+            for instance, revision in [("other", 1), (self.rt.instance, 0), (self.rt.instance, True)]:
+                await self.host.send_json(["ext_render", instance, revision, saved])
+            for change in [dict(props=True), dict(props=9), dict(props=-1), dict(terrain=1.0),
+                           dict(terrain=13), dict(terrain=-1), dict(status=[]), dict(status="私有"), dict(extra=1)]:
+                await self.send("ext_render", dict(saved, **change))
+            await self.send("ext_render", dict(props=0, terrain=0, status="render_failed"))
+            await self.send("ext_render", saved)
+            await self.host.send_json(["ping", 1])
+            self.assertNotIn("ext_error", [e[0] for e in await self.read_until(self.host, "pong")])
+            self.rt.next_change = 0
+            await self.send("ext_disable")
+            await self.tick()
+            await self.last("ext_state")
+            await self.send("ext_render", dict(props=0, terrain=0, status="off"))
+            await self.tick()
+        reports = [e for e in self.debug_events(log) if e["stage"] == "render"]
+        self.assertEqual([(r["revision"], r["status"], r["match"]) for r in reports],
+                         [(1, "render_failed", False), (2, "off", True)])
+        self.assertEqual(reports[0]["actual"], dict(props=1, terrain=0))
+        self.assertEqual(reports[0]["rendered"], dict(props=0, terrain=0))
+
+    async def test_wand_prop_selection_rejects_invalid_hits_and_preserves_original_target(self):
+        await self.move(self.host, [0, 0, 0])
+        target = dict(label="广场", point=[4, 1, 2], npc=None, terrain=None)
+        hit = dict(target, object="私有编号", point=[5, 4, 2])
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=[
+                    self.prop_reply("target"), self.prop_reply("target", 6)]) as model:
+            first = await self.chat("创建一个装饰物", target)
+            await self.send("ext_publish", first[3])
+            await self.tick()
+            await self.last("ext_state")
+            for invalid in (dict(object=None), dict(object="不存在"), dict(npc=1), dict(terrain="平台"),
+                            dict(point=[8, 1, 2]), dict(point=[4, .89, 2]), dict(point=[4, 6.11, 2])):
+                with self.subTest(invalid=invalid):
+                    await self.chat("调整高度", dict(hit, **invalid), "ext_error")
+            self.assertEqual(model.await_count, 1)
+            draft = await self.chat("改成六米", hit)
+            scene = json.loads(model.await_args.args[1][1]["content"])["scene"]
+            self.assertEqual((scene["target"]["object"], scene["target"]["kind"]), ("私有编号", "poop"))
+            self.assertNotIn("props", scene["live"])
+            self.assertNotIn("point", scene["target"])
+            self.rt.next_change = 0
+            await self.send("ext_publish", draft[3])
+            await self.tick()
+            item = (await self.last("ext_state"))[2]["props"][0]
+            self.assertEqual([item[k] for k in "xyz"], target["point"])
+            self.assertEqual(item["height"], 6)
+
     async def test_wand_chat_draft_followup_publish_and_clear(self):
         """Use the actual model HTTP adapter with local DeepSeek-compatible responses."""
         peer = await self.connect()

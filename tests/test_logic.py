@@ -35,9 +35,47 @@ START = event("room.start")
 OPTIONS = dict(type="choices", options=[dict(id="点亮", text="点亮星空"), dict(id="走", text="离开")])
 BRIDGE = dict(type="terrain.create", id="桥", shape="bridge", origin="here", direction="forward",
               length=12, width=4, rise=0, material="glass")
+PROP = dict(type="object.create", id="雕塑", kind="poop", height=5, bubbles=True, origin="here")
 
 
 class LogicTests(unittest.TestCase):
+    def test_prop_anchors_copy_overwrite_and_remove(self):
+        plan = logic.compile_script(script(
+            start(PROP, dict(PROP, id="泉", origin="fountain"), dict(PROP, id="指向", origin="target")),
+            rule("player.enter", dict(PROP, bubbles=False, height=6)),
+            rule("player.leave", dict(type="object.remove", id="雕塑"))))
+        self.assertTrue(plan.uses_target)
+        self.assertIn("雕塑", plan.here_ids)
+        state = logic.State(anchor=(10, 2, 20, math.pi / 2), target=(-12, 1.25, 45, .2))
+        logic.dispatch(plan, state, [START], 0)
+        saved = state.copy()
+        here, fountain, target = logic.snapshot(plan, state, 0)["props"]
+        self.assertEqual(here, dict(id="雕塑", kind="poop", height=5, bubbles=True, x=18, y=2, z=20))
+        self.assertEqual(tuple(fountain[k] for k in "xyz"), (-94, .175, -182))
+        self.assertEqual(tuple(target[k] for k in "xyz"), state.target[:3])
+        here["height"] = 7
+        saved.props["雕塑"]["height"] = 8
+        self.assertEqual(state.props["雕塑"]["height"], 5)
+        logic.dispatch(plan, state, [event("player.enter")], 1)
+        self.assertEqual(len(state.props), 3)
+        self.assertFalse(state.props["雕塑"]["bubbles"])
+        self.assertEqual(state.props["雕塑"]["height"], 6)
+        logic.dispatch(plan, state, [event("player.leave")], 2)
+        self.assertEqual(set(state.props), {"泉", "指向"})
+
+    def test_prop_limits_and_strict_schema(self):
+        for change in [dict(id=""), dict(kind="model"), dict(origin="elsewhere"), dict(height=0),
+                       dict(height=13), dict(height=5.1), dict(height=True), dict(bubbles=1),
+                       dict(x=10), dict(url="external"), dict(type="object.remove")]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                logic.compile_script(script(start(dict(PROP, **change))))
+        with self.assertRaises(ValueError):
+            logic.compile_script(script(*(start(dict(PROP, id=str(n))) for n in range(9))))
+        with self.assertRaises(ValueError):
+            logic.simulate(logic.compile_script(script(start(PROP))), anchor=(0, 0, 6394, 0))
+        with self.assertRaises(ValueError):
+            logic.simulate(logic.compile_script(script(start(dict(PROP, origin="target")))), target=None)
+
     def test_forward_continues_parent_direction_instead_of_player_yaw(self):
         ramp = dict(BRIDGE, id="云梯", origin="target", shape="ramp", rise=4)
         deck = dict(BRIDGE, origin="云梯")
@@ -240,6 +278,20 @@ class LogicRuntimeTests(unittest.TestCase):
         self.spaces = world.get_spaces("27", 1)
         self.player = SimpleNamespace(id=7, hp=100, position=lambda: self.spaces[0]["center"])
         self.players = [self.player]
+
+    def test_prop_rollback_restores_location_and_effect(self):
+        rt = self.rt
+        rt.activate(logic.compile_script(script(start(PROP))), [], anchor=(0, 0, 1, 0))
+        rt.tick()
+        original = rt.snapshot()["props"]
+        rt.activate(logic.compile_script(script(start(dict(PROP, bubbles=False, origin="fountain")))), [])
+        rt.tick()
+        self.assertFalse(rt.snapshot()["props"][0]["bubbles"])
+        rt.rollback([])
+        rt.tick()
+        self.assertEqual(rt.snapshot()["props"], original)
+        rt.disable()
+        self.assertFalse(rt.snapshot().get("props"))
 
     def test_same_script_new_target_rebuilds_and_rollback_restores_original(self):
         rt = self.rt

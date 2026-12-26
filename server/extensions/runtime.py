@@ -173,6 +173,9 @@ class RoomRuntime:
     def __init__(self):
         self.instance = secrets.token_hex(12)
         self.revision = 0
+        # Diagnostics use room-local counters, never draft tokens or player IDs.
+        self.turn = self.draft_turn = self.release_turn = 0
+        self.render_revision = 0
         self.active = None
         self.history = deque(maxlen=10)
         self.draft = None

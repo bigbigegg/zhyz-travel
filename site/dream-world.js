@@ -75,6 +75,7 @@
         }`
     });
     const mesh=new kit.Mesh(geo,material);
+    mesh.name="DreamWeather";
     mesh.frustumCulled=false;
     kit.scene.add(mesh);
     return mesh;
@@ -103,16 +104,25 @@
       particles.material.dispose();
       particles=null;
     }
-    if(kind!=="clear")frame=requestAnimationFrame(animate);
+    if(kind!=="clear")animate(performance.now());
+  }
+  let retry;
+  function objects() {
+    cancelAnimationFrame(retry);
+    const props = state?.props || [];
+    if (window.__dreamProps.sync(props) < props.length && !window.__campusMobKit)
+      retry = requestAnimationFrame(objects);
   }
   function update() {
     pin.hidden=true;
     const world=window.__campusWorld, p=world?.getPlayer()?.position;
     if(!state || document.hidden)return;
     const info=[];
-    if(state.entry && p && !state.finished) {
-      const [x,y,z]=state.entry, dx=x-p[0], dz=z-p[2];
-      const target=world.project(x,y+1.2,z), dist=Math.ceil(Math.hypot(dx,y-p[1],dz))+" m";
+    const prop=state.props?.[0];
+    const entry=state.entry || (prop && [prop.x,prop.y,prop.z]);
+    if(entry && p && (!state.finished || prop)) {
+      const [x,y,z]=entry, dx=x-p[0], dz=z-p[2];
+      const target=world.project(x,y+(!state.entry && prop ? prop.height+.45 : 1.2),z), dist=Math.ceil(Math.hypot(dx,y-p[1],dz))+" m";
       info.push((Math.abs(dx)>Math.abs(dz)?(dx>0?"东":"西"):(dz>0?"南":"北"))+" "+dist);
       if(target?.visible && target.x>42 && target.x<innerWidth-42 && target.y>72 && target.y<innerHeight-92) {
         pin.hidden=false;
@@ -145,12 +155,14 @@
     received=performance.now();
     clearInterval(interval);
     window.__dreamTerrain?.sync(state?.terrain || []);
+    objects();
     atmosphere(state);
     task.hidden=pin.hidden=choices.hidden=true;
     if(!state)return;
-    task.hidden=!state.objective && !Object.keys(state.timers).length;
+    task.hidden=!state.objective && !state.props?.length && !Object.keys(state.timers).length;
     task.querySelector("b").textContent=(state.finished?"已结束 · ":"")+state.title;
-    task.querySelector("span").textContent=state.objective;
+    const prop=state.props?.[0];
+    task.querySelector("span").textContent=state.objective || (prop ? prop.height+" 米高的"+(prop.bubbles?"冒泡":"")+"便便" : "");
     choices.hidden=!state.options.length;
     choices.querySelector("section").replaceChildren(...state.options.map((option,i)=>{
       const button=document.createElement("button"), key=document.createElement("kbd");
@@ -160,6 +172,6 @@
       return button;
     }));
     update();
-    if(!task.hidden && !state.finished)interval=setInterval(update,150);
+    if(!task.hidden && (!state.finished || prop))interval=setInterval(update,150);
   }};
 })();

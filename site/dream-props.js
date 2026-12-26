@@ -1,0 +1,207 @@
+// Room decorations use world metres. The opaque sculpture is the only pickable mesh.
+(() => {
+  "use strict";
+  const props=new Map(), tau=2*Math.PI;
+  let frame, lastDraw=0;
+
+  function smooth(a,b,x) {
+    const t=Math.min(1,Math.max(0,(x-a)/(b-a)));
+    return t*t*(3-2*t);
+  }
+
+  function sculpture(kit,height) {
+    // A continuous helical crease winds up a rounded cone and fades into a curled peak.
+    const sides=48, rings=72, positions=[], folds=[], indices=[];
+    for(let j=0;j<rings;j++) {
+      const y=j/rings, curl=.21*y**12-.065*smooth(.55,.85,y);
+      const foot=.71+.29*Math.sqrt(1-Math.max(0,1-y/.15)**2);
+      const radius=.55*foot*(1-y**1.7);
+      for(let i=0;i<sides;i++) {
+        const a=tau*i/sides;
+        const fold=smooth(.055,.24,y)*(1-smooth(.78,.96,y))*
+          (.5+.5*Math.cos(tau*3.3*y-a))**4;
+        const r=radius*(1-.27*fold);
+        positions.push(height*(curl+r*Math.sin(a)),height*y,height*r*Math.cos(a));
+        folds.push(fold);
+        const k=j*sides+i, next=j*sides+(i+1)%sides;
+        if(j)indices.push(k-sides,next-sides,k, k,next-sides,next);
+      }
+    }
+    const base=rings*sides, tip=base+1;
+    positions.push(0,0,0,.145*height,height,0);
+    folds.push(0,0);
+    for(let i=0;i<sides;i++) {
+      const next=(i+1)%sides, top=base-sides;
+      indices.push(base,next,i, top+i,top+next,tip);
+    }
+    const geo=new kit.BufferGeo();
+    geo.setAttribute("position",new kit.F32(positions,3));
+    geo.setAttribute("fold",new kit.F32(folds,1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const material=new kit.Shader({
+      uniforms:{height:{value:height}},
+      vertexShader:`
+        uniform float height;
+        attribute float fold;
+        varying vec3 p,n,eye;
+        varying vec2 front;
+        varying float crease;
+        void main(){
+          p=position/height;
+          n=normalMatrix*normal;
+          crease=fold;
+          vec2 toward=cameraPosition.xz-modelMatrix[3].xz;
+          front=toward/max(.001,length(toward));
+          vec4 pos=modelViewMatrix*vec4(position,1.);
+          eye=-pos.xyz;
+          gl_Position=projectionMatrix*pos;
+        }`,
+      fragmentShader:`
+        varying vec3 p,n,eye;
+        varying vec2 front;
+        varying float crease;
+        float oval(vec2 q,vec2 size){
+          float d=length(q/size), w=max(.018,fwidth(d)*.7);
+          return 1.-smoothstep(1.-w,1.+w,d);
+        }
+        void main(){
+          vec3 N=normalize(n), V=normalize(eye), L=normalize(vec3(-.46,.82,.46));
+          float sun=clamp(.37+.63*dot(N,L),0.,1.);
+          vec3 c=mix(vec3(.10,.024,.012),vec3(.54,.19,.056),sun);
+          float gloss=max(0.,dot(N,normalize(L+V)));
+          c+=vec3(.27,.15,.07)*(pow(gloss,42.)+.22*pow(gloss,8.));
+          c*=mix(.56,1.,smoothstep(0.,.11,p.y))*(1.-.39*crease);
+          c+=vec3(.18,.069,.022)*pow(1.-clamp(dot(N,V),0.,1.),3.);
+          // Paint a small smiling face on the side facing each viewer.
+          if(dot(p.xz,front)>0.){
+            vec2 q=vec2(.41*dot(p.xz,vec2(front.y,-front.x))/max(.01,length(p.xz)),p.y-.44);
+            vec2 cheek=vec2(abs(q.x),q.y);
+            c=mix(c,vec3(1.,.23,.13),.77*oval(cheek-vec2(.192,-.032),vec2(.044,.021)));
+            vec2 e=cheek-vec2(.113,.032);
+            c=mix(c,vec3(1.,.87,.65),oval(e,vec2(.059,.078)));
+            e.x+=.008;
+            c=mix(c,vec3(.027,.009,.014),oval(e,vec2(.043,.059)));
+            e.x*=sign(q.x);
+            c=mix(c,vec3(1.),oval(e-vec2(-.014,.025),vec2(.015))+.6*oval(e-vec2(.015,-.019),vec2(.007)));
+            vec2 m=q+vec2(0.,.038);
+            float mouth=oval(m,vec2(.064,.056))*(1.-smoothstep(.002,.012,m.y-3.*m.x*m.x));
+            c=mix(c,mix(vec3(.055,.006,.009),vec3(1.,.18,.17),
+                        oval(m+vec2(.006,.057),vec2(.05,.024))),mouth);
+          }
+          gl_FragColor=vec4(c,1.);
+          #include <colorspace_fragment>
+        }`
+    });
+    return new kit.Mesh(geo,material);
+  }
+
+  // A single batch of depth-tested billboards. No per-frame geometry allocations.
+  function foam(kit,height) {
+    const geo=new kit.BufferGeo(), positions=[], uvs=[], indices=[];
+    for(let i=0;i<16;i++) {
+      const a=2.4*i, k=i*4;
+      for(let j=0;j<4;j++)positions.push(Math.sin(a),i/16,Math.cos(a));
+      uvs.push(-1,-1,1,-1,1,1,-1,1);
+      indices.push(k,k+1,k+2,k,k+2,k+3);
+    }
+    geo.setAttribute("position",new kit.F32(positions,3));
+    geo.setAttribute("uv",new kit.F32(uvs,2));
+    geo.setIndex(indices);
+    const material=new kit.Shader({
+      transparent:true,depthWrite:false,uniforms:{time:{value:0},height:{value:height}},
+      vertexShader:`
+        varying vec2 v;
+        varying float fade;
+        uniform float time,height;
+        void main(){
+          float seed=position.y, life=fract(seed+time*(.24+.08*position.x));
+          float start=.15+.74*fract(seed*7.);
+          vec3 p=vec3(0.,start+life*.72,0.);
+          p.xz=position.xz*(.55*(1.-pow(start,1.7))+.05+.054*sin(life*8.+seed*24.));
+          vec4 eye=modelViewMatrix*vec4(height*p,1.);
+          float size=(.018+.033*fract(seed*5.))*(.72+.52*life);
+          eye.xy+=uv*height*size;
+          gl_Position=projectionMatrix*eye;
+          v=uv;
+          fade=smoothstep(0.,.12,life)*(1.-smoothstep(.85,1.,life));
+        }`,
+      fragmentShader:`
+        varying vec2 v;
+        varying float fade;
+        void main(){
+          float r=length(v), rim=smoothstep(.55,.93,r);
+          float shine=1.-smoothstep(.11,.19,length(v-vec2(-.35,.50)));
+          shine+=1.-smoothstep(.04,.10,length(v-vec2(-.58,.21)));
+          vec3 c=mix(vec3(.33,.86,.67),vec3(1.,.76,.25),.5-.5*v.y);
+          gl_FragColor=vec4(mix(c,vec3(1.),shine),fade*(.14+.64*rim+shine)*(1.-smoothstep(.9,1.,r)));
+          #include <colorspace_fragment>
+        }`
+    });
+    const mesh=new kit.Mesh(geo,material);
+    mesh.raycast=()=>{};
+    mesh.frustumCulled=false;
+    return mesh;
+  }
+
+  function animate(now) {
+    if(now-lastDraw>=33) {
+      lastDraw=now;
+      for(const {effect} of props.values())if(effect)effect.material.uniforms.time.value=now*.001;
+      window.__campusRequestRender?.();
+    }
+    frame=window.requestAnimationFrame(animate);
+  }
+  function release(mesh) {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
+  function sync(array=[]) {
+    const kit=window.__campusMobKit;
+    const incoming=new Map();
+    for(const item of array) {
+      if(kit && item.kind==="poop" && item.height>0 &&
+         [item.x,item.y,item.z,item.height].every(Number.isFinite))incoming.set(item.id,item);
+    }
+    let changed=false, animated=false;
+    for(const [id,{mesh,effect,height}] of props) {
+      if(height===incoming.get(id)?.height && mesh.parent===kit.scene)continue;
+      if(effect)release(effect);
+      release(mesh);
+      props.delete(id);
+      changed=true;
+    }
+    for(const [id,{height,x,y,z,bubbles}] of incoming) {
+      let item=props.get(id);
+      if(!item) {
+        const mesh=sculpture(kit,height);
+        mesh.name="DreamProp-"+id;
+        kit.scene.add(mesh);
+        item={mesh,height};
+        props.set(id,item);
+        changed=true;
+      }
+      const {mesh,effect}=item, p=mesh.position;
+      if(x!==p.x || y!==p.y || z!==p.z) {
+        p.set(x,y,z);
+        changed=true;
+      }
+      if(!!effect!==!!bubbles) {
+        if(effect)release(effect);
+        item.effect=bubbles ? foam(kit,height) : null;
+        if(item.effect)mesh.add(item.effect);
+        changed=true;
+      }
+      animated ||= !!bubbles;
+    }
+    if(animated && frame==null)frame=window.requestAnimationFrame(animate);
+    if(!animated && frame!=null) {
+      window.cancelAnimationFrame(frame);
+      frame=null;
+    }
+    if(changed)window.__campusRequestRender?.();
+    return props.size;
+  }
+  window.__dreamProps={sync};
+})();

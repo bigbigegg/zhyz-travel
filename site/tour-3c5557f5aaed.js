@@ -4173,13 +4173,19 @@ try{window.__campusWorld={syncMovement,get firstPerson(){return t()?.first},clea
   const start=p.clone(),dir=q.clone();start.y+=.9;dir.y+=.75;dir.sub(start);
   const dist=dir.length();return world.distance(start,dir.normalize(),dist)>=dist-.02;
 },project:(x,y,z)=>{let c=t()?.camera;if(!c)return null;let v=new C(x,y,z).project(c);return{x:(v.x*.5+.5)*innerWidth,y:(-v.y*.5+.5)*innerHeight,z:v.z,visible:v.z>=-1&&v.z<=1}},aimRay:(sx,sy)=>{let c=t()?.camera;if(!c)return null;let v=new C((sx/innerWidth)*2-1,-(sy/innerHeight)*2+1,.5).unproject(c),o=c.position.clone();c.getWorldPosition(o);let x=v.x-o.x,y=v.y-o.y,z=v.z-o.z,l=Math.hypot(x,y,z)||1;return{origin:[o.x,o.y,o.z],direction:[x/l,y/l,z/l]}},isWalking:()=>e(),getPlayer:()=>{let c=t()?.root;if(!c)return null;let p=c.position.clone();c.getWorldPosition(p);return{position:[p.x,p.y,p.z],yaw:c.rotation.y}}};
+window.__campusWorld.dreamCaptureSource=()=>{
+  if(!window.__campusDream||!Y0)return null;
+  const roots=[Y0,e3,at],privateRoots=[t()?.root];
+  for(const [id,actor] of h)(l.get(id)?.kind==="extension"?roots:privateRoots).push(actor.group);
+  return {renderer:c2,roots:roots.filter(Boolean),privateRoots:privateRoots.filter(Boolean)};
+};
 window.__campusWorld.pickDreamTarget=(sx,sy)=>{
   const camera=t()?.camera;
   if(!window.__campusDream||!camera||!Y0)return null;
   const ray=new L3(), bounds=c2.domElement.getBoundingClientRect();
   ray.setFromCamera({x:2*(sx-bounds.left)/bounds.width-1,y:1-2*(sy-bounds.top)/bounds.height},camera);
   ray.far=150;
-  const actors=new Map(), roots=[Y0,...M0.children.filter(obj=>obj.name.startsWith("DreamTerrain-"))];
+  const actors=new Map(), roots=[Y0,...M0.children.filter(obj=>obj.name.startsWith("DreamTerrain-")||obj.name.startsWith("DreamProp-"))];
   for(const [id,actor] of h)if(actor.group&&l.get(id)?.kind==="extension"){
     roots.push(actor.group);actors.set(actor.group,id);
   }
@@ -4193,9 +4199,11 @@ window.__campusWorld.pickDreamTarget=(sx,sy)=>{
     }
     if(!visible)continue;
     const point=hit.point.toArray().map(v=>Math.round(v*100)/100);
+    const prop=obj.name.startsWith("DreamProp-")?obj.name.slice(10):null;
     const terrain=obj.name.startsWith("DreamTerrain-")?obj.name.slice(13):null;
     const part=obj.geometry.userData.dreamRanges?.find(([limit])=>hit.faceIndex*3<limit)?.[1];
     const label=(npc?l.get(npc).name:terrain||part||obj.userData.name||obj.name||"校园表面");
+    if(prop)return {point,terrain:null,npc:null,object:prop,label:"便便 · "+prop};
     return {point,terrain,npc,label:String(label).replace(/\s+/g," ").slice(0,60)};
   }
   return null;

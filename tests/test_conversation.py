@@ -10,6 +10,13 @@ def reply(script=None, answer="先去看看萤火虫吧。", suggestions=None):
     return dict(answer=answer, suggestions=[] if suggestions is None else suggestions, script=script)
 
 
+def creation(*actions):
+    return dict(sdk="2", title="喷泉雕塑", vars={}, rules=[dict(when="room.start", actions=list(actions))])
+
+
+PROP = dict(type="object.create", id="雕塑", kind="poop", origin="fountain", height=5, bubbles=True)
+
+
 class ConversationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         mock = patch.object(provider, "complete")
@@ -36,6 +43,39 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.ask(validate), ("想在哪里下雪？", ["就在这里", "整座校园"], None))
         validate.assert_not_called()
         self.complete.assert_awaited_once()
+
+    async def test_real_object_required_instead_of_text_or_platform(self):
+        fake = creation(dict(type="objective", text="去创美泉看五米高的便便"))
+        platform = dict(type="terrain.create", id="冒牌", shape="island", origin="here",
+                        direction="north", length=5, width=5, rise=0, material="stone")
+        real = creation(PROP)
+        for wrong in [fake, creation(platform), creation(dict(PROP, height=3)), creation(dict(PROP, origin="here")),
+                      creation(dict(PROP, bubbles=False)), creation(PROP, dict(type="object.remove", id="雕塑"))]:
+            with self.subTest(wrong=wrong):
+                self.complete.reset_mock()
+                self.complete.side_effect = [reply(wrong), reply(real)]
+                result = await self.ask(builder.validate, text="在创美泉做一坨五米高的冒泡的屎", current=fake)
+                self.assertEqual(result[2], real)
+                self.assertEqual(self.complete.await_count, 2)
+                self.assertIn("object.create", self.complete.await_args.args[1][-1]["content"])
+
+    async def test_prop_followup_edit_and_explicit_removal(self):
+        self.scene["target"] = dict(object="雕塑", kind="poop")
+        edited = creation(dict(PROP, bubbles=False))
+        removed = creation(dict(type="object.remove", id="雕塑"))
+        self.complete.side_effect = [reply(edited), reply(removed)]
+        result = await self.ask(builder.validate, text="改成不冒泡", current=creation(PROP))
+        self.assertEqual(result[2], edited)
+        context = json.loads(self.complete.await_args.args[1][1]["content"])
+        self.assertEqual(context["scene"]["target"], self.scene["target"])
+        result = await self.ask(builder.validate, text="移除之前建的便便", current=edited)
+        self.assertEqual(result[2], removed)
+
+    async def test_cannot_publish_a_placeholder_after_repair(self):
+        self.complete.return_value = reply(creation(dict(type="ui.broadcast", text="这里有五米高的便便")))
+        with self.assertRaisesRegex(ValueError, "object.create"):
+            await self.ask(builder.validate, text="做个5米高的便便")
+        self.assertEqual(self.complete.await_count, 2)
 
     async def test_clarification_discards_script_and_keeps_legacy_return_shape(self):
         options = ["全部改成冰面", "只改脚下的桥"]
