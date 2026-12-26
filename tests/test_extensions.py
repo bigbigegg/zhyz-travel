@@ -132,6 +132,8 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info[6:], replies[events.index("room_members")][2:4])
         init = replies[events.index("ext_init")]
         self.assertEqual(init[1], rid)
+        self.assertEqual(len(init), 5, "service configuration must stay on the server")
+        self.assertIs(type(init[4]), bool)
         self.assertEqual(init[2]["instance"], self.hub.rooms[rid].runtime.instance)
         return init[2]
 

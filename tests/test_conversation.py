@@ -38,6 +38,14 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
     async def ask(self, validate, *, text="就按你刚才说的做", history=(), current=None, **options):
         return await conversation.respond(self.config, text, history, current, self.scene, validate, **options)
 
+    async def test_assistant_labels_do_not_expose_provider_or_version(self):
+        self.config = provider.Provider("https://example.org", "private-chat-123")
+        self.complete.return_value = reply(answer="我是 DeepSeek V4.1 Flash。配音使用百炼 Qwen。",
+                                           suggestions=["请 private-chat-123 继续", "试听 Qwen-audio-3.0-tts-plus"])
+        answer, options, _ = await self.ask(builder.validate, text="你是谁？")
+        self.assertIn("小愿", answer)
+        self.assertNotRegex(answer + str(options), r"(?i)deepseek|flash|4[.]1|百炼|qwen|private-chat|tts-plus")
+
     async def test_canteen_guard_must_spawn_immediately_and_really_greet_on_approach(self):
         request = "二饭堂门廊这里放一位保安，靠近他就说欢迎词"
         answer = "好，二饭堂门廊这里会站一位保安，靠近他时他会说欢迎词。他只会原地待机，不会巡逻。确认发布后就能看到。"

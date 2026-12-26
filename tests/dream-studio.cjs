@@ -75,15 +75,17 @@ function press(key, fields={}) {
 const send = input => { dom.extText.value = input; dom.extGenerate.onclick(); };
 const last = () => frames[frames.length-1];
 
-enter("deepseek-flash", 2);
+// Compatibility with an old server sending a model name. Never render it.
+enter("private-model-sentinel", 2);
 assert.equal(dom.extOpen.hidden,true);
 assert.equal(window.__dreamHost.id,null);
 send("不允许发送");
 assert.equal(frames.length,0);
-enter("deepseek-flash");
+enter("private-model-sentinel");
 assert.equal(dom.extHint.hidden,false);
 assert.equal(dom.extMode.value,"chat");
-assert.equal(dom.extModelName.textContent,"DeepSeek V4.1 Flash");
+assert.equal(dom.extModeLabel.textContent,"小愿 · AI 对话");
+assert.doesNotMatch(editor,/DeepSeek|Qwen|百炼/i);
 assert.match(dom.extSharing.textContent,/近期对话/);
 assert.doesNotMatch(dom.extSharing.textContent,/失败诊断|脱敏保存/);
 assert.equal(dom.extPlace.hidden,true);
@@ -112,7 +114,7 @@ assert.equal(dom.extActivity.hidden,false);
 assert.match(dom.extElapsed.textContent,/秒/);
 const questionTrace = dom.extHistory.children.at(-1);
 reply("ext_progress",0,"request",{players:2,history:2,source:"live",target:{label:"内院"}});
-assert.match(questionTrace.children[1].children.at(-1).textContent,/DeepSeek.*内院.*最近 2 条消息.*已发布玩法/);
+assert.match(questionTrace.children[1].children.at(-1).textContent,/发送给小愿.*内院.*最近 2 条消息.*已发布玩法/);
 press("Escape");
 assert.equal(dom.extEditor.open,false);
 assert.match(dom.extHintText.textContent,/等待模型/);
@@ -122,7 +124,8 @@ reply("ext_reply",0,"要倒计时吗？",["要，十秒。","不用。"],true);
 expectCues("wish","clarify");
 assert.match(dom.extHintText.textContent,/未完成.*确认/);
 assert.equal(dom.extHintTime.textContent,"");
-assert.match(questionTrace.children[0].textContent,/AI 模型.*DeepSeek V4.1 Flash.*概要.*等待确认/);
+assert.match(questionTrace.children[0].textContent,/AI 对话.*概要.*等待确认/);
+assert.doesNotMatch(JSON.stringify(questionTrace), /private-model-sentinel/);
 dom.extOpen.onclick();
 assert.match(dom.extStage.textContent,/等你确认/);
 assert.equal(dom.extDraft.hidden,true);
@@ -147,7 +150,7 @@ assert.match(dom.extStats.textContent,/1 句台词/);
 assert.equal(played.length,0);
 assert.equal(dom.extDraft.hidden,false);
 assert.match(dom.extHintText.textContent,/未发布/);
-assert.match(draftTrace.children[0].textContent,/AI 模型.*未发布/);
+assert.match(draftTrace.children[0].textContent,/AI 对话.*未发布/);
 assert.match(dom.extDraftLabel.textContent,/AI 对话/);
 assert.match(dom.extSummary.children[0].textContent,/星雨/);
 assert.match(dom.extSummary.children[2].textContent,/天亮.*星光/);
@@ -829,7 +832,7 @@ cleanEditor();
 const priorFrames=frames.length;
 const initWithDiagnostics=(flag,model=true)=>reply("ext_init",
   {instance:"diagnostic",revision:0,dreamDiagnostics:flag,voiceEnabled:true},
-  {27:{name:"厚德楼①",floors:{1:5}}},model,model?"deepseek-flash":"");
+  {27:{name:"厚德楼①",floors:{1:5}}},model);
 const noDiagnostics=()=>{
   assert(!dom.extSharing.classList.contains("diagnostics"));
   assert.doesNotMatch(dom.extSharing.textContent,/失败诊断|脱敏保存|测试服/);
@@ -846,7 +849,7 @@ assert(dom.extEditor.classList.contains("pointed"));
 assert(editor.indexOf('id="extSharing"') < editor.indexOf('id="extGenerate"'));
 assert.match(editor,/id="extGenerate" aria-describedby="extSharing"/);
 warned();
-assert.match(dom.extSharing.textContent,/百炼 Qwen/);
+assert.match(dom.extSharing.textContent,/台词将发送至外部语音合成服务/);
 dom.extCapture.checked=false;
 dom.extExpand.onclick();
 reply("ext_state",{instance:"diagnostic",revision:1},[]);

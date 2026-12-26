@@ -199,7 +199,7 @@ function checkRequest(req,action,preview=false) {
     voice.play([line,second]);
     assert.equal(requests.length,1);
     checkRequest(requests[0],line);
-    assert.match(app.caption.content,/小云 · 青年.*Qwen.*<清晨>/);
+    assert.match(app.caption.content,/小云 · 青年.*正在生成语音.*<清晨>/);
     voice.sync(123456,{...state});
     assert(!requests[0].init.signal.aborted);
     requests[0].respond();
@@ -224,7 +224,8 @@ function checkRequest(req,action,preview=false) {
     const old=host.button("试听");
     old.onclick();
     checkRequest(requests[0],line,true);
-    assert.match(host.content,/Qwen/);
+    assert.match(host.content,/正在生成语音/);
+    assert.doesNotMatch(source,/Qwen|百炼/i);
     errors.push("NotAllowedError");
     requests[0].respond();
     await tick();

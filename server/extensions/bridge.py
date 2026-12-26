@@ -140,7 +140,7 @@ async def joined(hub, room, player):
     initial = dict(rt.snapshot(), voiceEnabled=speech.configured(player.local_client))
     if config and getattr(hub, "dream_diagnostics", False):
         initial["dreamDiagnostics"] = True
-    await reply(hub, player, "ext_init", initial, world.catalog(), bool(config), config.model if config else "")
+    await reply(hub, player, "ext_init", initial, world.catalog(), bool(config))
 
 
 def wand_target(value, player, rt):

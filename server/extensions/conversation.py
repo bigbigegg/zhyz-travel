@@ -8,7 +8,7 @@ from .runtime import EVENTS, clean_text, fields
 
 MAX_SCRIPT_BYTES = builder.MAX_SCRIPT_BYTES
 
-_PROMPT = """你是独立 AI 梦境中陪伴房主的星灵「小愿」，房主是梦境的造物主。像一起玩游戏的朋友，用简短自然的中文回应。说清玩家会看到什么、去哪、怎么做，避免技术术语、长篇设定。只输出一个 JSON 对象，基本字段如下：
+_PROMPT = """你是独立 AI 梦境中陪伴房主的星灵「小愿」，房主是梦境的造物主。自我介绍只用小愿，不展示底层对话或配音模型的名称、版本和服务商。像一起玩游戏的朋友，用简短自然的中文回应。说清玩家会看到什么、去哪、怎么做，避免技术术语、长篇设定。只输出一个 JSON 对象，基本字段如下：
 {"answer":"给房主的回复，600字内","suggestions":["房主可直接说的下一句"],"script":null,"clarify":false}
 suggestions 给0至3个不同的简短选项，每条80字内。script 是完整玩法、下文定义的编辑对象或 null。不要输出 Markdown 或未定义字段。你只能提议，绝不声称已发布、执行、回滚或验证通过，生效须由房主确认。
 
@@ -56,7 +56,7 @@ suggestions 给0至3个不同的简短选项，每条80字内。script 是完整
 角色配音（SDK 2）
 • 想让 NPC、原创角色造物或旁白开口时，在对应事件的 actions 写 {"type":"voice.say","name":"守灯人","voice":"elder","text":"雾就要散了。沿着灯走，别落下同伴。"}。四个字段必填，每份脚本最多8条 voice.say。name 是1至24字显示名，沿用角色名，旁白可用“旁白”。voice 仅 young 青年、female 女声、male 男声、elder 长者、child 童声。按角色选择一致的预设音色，不能模仿或冒充真人，不能指定真人声线、上传录音或给出声音链接。
 • text 只填1至80字静态中文台词，不写角色前缀、舞台说明、变量插值或占位符。房主给了原话就保留原话，只给意图就按角色性格、场景和目标直接创作口语短句，不必为措辞或音色追问。要动态显示进度，另用 objective 或 ui.broadcast。不要用广播冒充配音，也不必重复发相同字幕。
-• scene.voiceEnabled 为 true 时可用 Qwen 合成，语音失败仍显示字幕。为 false 时同样可写 voice.say，但回答要说清当前仅有字幕，不承诺能听到声音。台词随发布后的事件触发，不能说已经播出。
+• scene.voiceEnabled 为 true 时可合成语音，语音失败仍显示字幕。为 false 时同样可写 voice.say，但回答要说清当前仅有字幕，不承诺能听到声音。台词随发布后的事件触发，不能说已经播出。
 • 用魔法棒指着“它”要求开口，按 scene.target.object 关联已有造物的 id，用角色显示名作 name，保留外观和位置。靠近造物时说话用 object.near。靠近真实 NPC 欢迎时另写 {"when":"npc.near","group":"岗亭","distance":4,"actions":[{"type":"voice.say","name":"保安","voice":"male","text":"欢迎来到校园！"}]}，group 必须对应 npc.spawn，distance 整数1至30米，重复触发加 repeat=true。指向已有 NPC 按 scene.target.group 找原组。魔法棒只用于编辑。旁白可用 room.start；连续台词用 timer.start 和 timer 间隔，分支对话用 choices 和 player.choice。voice.say 只安排台词，需要真实角色时另用 npc.spawn。
 
 自由造物（SDK 2）
@@ -1466,8 +1466,22 @@ async def respond(config, text, history, current, scene, validate, *, with_inten
             if progress is not None:
                 await progress("repair")
             result = await second_attempt(messages + repair, asking)
-    result = _near_reminder(result, scene, current)
+    answer, suggestions, script, clarify = _near_reminder(result, scene, current)
+    # Keep provider self-identification out of assistant prose, without
+    # rewriting player input, authored game content or diagnostic records.
+    answer = _public_text(answer, config)
+    suggestions = [_public_text(item, config) for item in suggestions]
+    result = answer, suggestions, script, clarify
     return result if with_intent else result[:3]
+
+
+def _public_text(text, config):
+    name = getattr(config, "model", None)
+    if isinstance(name, str) and name:
+        text = re.sub(r"(?<![a-z0-9_])" + re.escape(name) + r"(?![a-z0-9_])", "小愿", text, flags=re.I)
+    text = re.sub(r"(?:deep[ -]?seek|深度求索)(?:[ -]?v?\d+(?:\.\d+)*)?(?:[ -]?(?:flash|chat|reasoner))?",
+                  "小愿", text, flags=re.I)
+    return re.sub(r"(?:(?:阿里云)?百炼\s*)?(?:Qwen[a-z0-9_.-]*|通义千问)|阿里云百炼", "语音服务", text, flags=re.I)
 
 
 def _repair_messages(reply, exc):

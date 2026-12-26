@@ -27,7 +27,7 @@
     </div>
     <div class="extColumns">
       <section id="extChat">
-        <div class="extRow" style="flex-wrap:wrap"><strong id="extModelName"></strong>
+        <div class="extRow" style="flex-wrap:wrap"><strong id="extModeLabel"></strong>
           <button id="extClear">清空对话</button>
         </div>
         <div id="extScroll">
@@ -207,8 +207,8 @@
     #extEditor :is(#extChat,aside){padding:20px var(--pad);min-width:0;min-height:0;display:flex;flex-direction:column}
     #extChat{background:radial-gradient(ellipse at 0% 0%,#16505161,transparent 55%),#0d1f2d}
     #extEditor aside{border-left:1px solid var(--rim);background:#0b1926;overflow:auto}
-    #extModelName,#extVersion,#extEditor summary{color:var(--mint)}
-    #extModelName:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;
+    #extModeLabel,#extVersion,#extEditor summary{color:var(--mint)}
+    #extModeLabel:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;
       box-shadow:0 0 12px #8ff6e4aa;border-radius:50%;margin:0 9px 2px 0}
     #extEditor #extClear{font-size:12px;background:transparent;padding:5px 10px}
     #extScroll,#extDraft{min-height:90px;overflow:auto;flex:1 1 auto;scrollbar-color:#51718666 transparent;overscroll-behavior:contain}
@@ -483,7 +483,7 @@
     flightControls();
   };
   let socket, room, state, catalog, owner, draft, timer, pending, toastTimer;
-  let modelName = "", dreamDiagnostics = false, ideas = [];
+  let onlineChat = false, dreamDiagnostics = false, ideas = [];
   let selfId;
   const available = () => !!state && owner != null && owner === selfId;
   $("extHint").onclick = show;
@@ -502,11 +502,11 @@
     window.__gameMenu.prepareStudio();
     if (!pending) { unread = ""; displayStatus(); }
     // The exploration form has no wand target. Use local chat for a fresh building hit.
-    if (pointed === true && pointedWing() && !modelName && mode.value === "local" && !text.value && !pending)
+    if (pointed === true && pointedWing() && !onlineChat && mode.value === "local" && !text.value && !pending)
       mode.value = "chat";
     const quick = pointed === true && mode.value === "chat" && !pending && !clarifying && !failed && !direct();
     panel.classList.toggle("pointed", quick);
-    if (quick && modelName) $("extManual").open = false;
+    if (quick && onlineChat) $("extManual").open = false;
     if (quick) window.__dreamGuide?.show();
     updateInput();
     prompts();
@@ -560,7 +560,7 @@
     const chat = mode.value === "chat";
     $("extWelcome").hidden = !chat || !!timeline.childElementCount;
     if (pending) return;
-    const choices = chat ? (modelName || ideas.length ? ideas : localPrompts) :
+    const choices = chat ? (onlineChat || ideas.length ? ideas : localPrompts) :
       mode.value === "local" ? ["首次进入时生成 5 名幸存者，全队探索 3 个房间。"] : [];
     for (const label of choices) {
       const option = document.createElement("button");
@@ -584,26 +584,26 @@
       (draft ? "未生成新草稿，发布仍会使用上一稿。" : "本轮未完成，房间没有变化。") +
       (unchanged ? "可重试或修改后再发送。" : "可恢复原文后再发送。") : "";
     $("extPlace").hidden = script || chat;
-    $("extModelName").textContent = chat ? modelName || "小愿 · 本地对话" : script ? "手动输入脚本" : "本地探索模板";
+    $("extModeLabel").textContent = chat ? (onlineChat ? "小愿 · AI 对话" : "小愿 · 本地对话") : script ? "手动输入脚本" : "本地探索模板";
     $("extGenerate").textContent = pending === "ext_chat" || pending === "ext_preview" ? "进行中…" :
       unchanged ? "重试 ↑" : chat ? (clarifying ? "回答小愿 ↑" : "发送 ↑") : "生成预览";
     $("extKeys").textContent = mode.value === "script" ? "Ctrl / ⌘ + Enter 预览" : "Enter 发送 · Shift + Enter 换行";
     text.placeholder = chat && clarifying ? "输入你的回答…" :
       chat && window.__dreamHost?.target ? "想让我对这里做什么？" : chat ? (draft ? "接着修改这份草稿，或先问问我的想法…" : "从一个想法开始，不必先选地点…") :
       script ? "粘贴世界、补丁或 SDK 1 / 2 的 JSON，生成预览后再确认发布…" : "描述幸存者人数与探索目标…";
-    const sharing = $("extSharing"), diagnostics = chat && !!modelName && dreamDiagnostics;
+    const sharing = $("extSharing"), diagnostics = chat && onlineChat && dreamDiagnostics;
     sharing.classList.toggle("diagnostics", diagnostics);
-    if (chat && modelName) {
+    if (chat && onlineChat) {
       sharing.textContent = "模型会收到本轮原话、近期对话、脚本、地图目录、魔杖指向、场景和对局状态。" +
         (diagnostics ? "造梦师测试服已开启失败诊断。仅模型请求失败时，将上述内容和模型输出脱敏保存，最长 7 天。" : "") +
         "请勿输入密码或个人隐私。";
     } else if (chat) {
       sharing.textContent = "未接入模型。本地对话支持独立建筑起飞与召回、小猪散步、丧尸探索和修改刷新间隔。";
     } else {
-      sharing.textContent = (modelName ? "" : mode.value==="local" ? "切换到「小愿 · 本地对话」可以创建丧尸探索。" : "此连接未启用模型。") +
+      sharing.textContent = (onlineChat ? "" : mode.value==="local" ? "切换到「小愿 · 本地对话」可以创建丧尸探索。" : "此连接未启用模型。") +
         "本次预览仅由游戏服务器处理。";
     }
-    if (state?.voiceEnabled) sharing.textContent += "试听或触发角色语音时，台词将发送至百炼 Qwen。";
+    if (state?.voiceEnabled) sharing.textContent += "试听或触发角色语音时，台词将发送至外部语音合成服务。";
   }
   $("extRestore").onclick = () => {
     if (!available() || pending || !originalWish) return;
@@ -639,7 +639,7 @@
     window.__dreamHost?.clear();
     resetDraft();
     timeline.replaceChildren();
-    $("extManual").open = !modelName;
+    $("extManual").open = !onlineChat;
     text.value = "";
     ideas = [];
     displayStatus();
@@ -761,7 +761,7 @@
     const details = document.createElement("details");
     const title = document.createElement("summary"), steps = document.createElement("ol");
     details.append(title, steps);
-    trace = {title, steps, source:manual ? "本地操作" : modelName ? "AI 对话" : "本地对话"};
+    trace = {title, steps, source:manual ? "本地操作" : onlineChat ? "AI 对话" : "本地对话"};
     appendHistory(details);
     recordStep("进行中", manual ? "游戏服务器正在校验手动预览，未调用对话模型。" : "已提交愿望，正在整理场景信息。");
   }
@@ -777,7 +777,6 @@
     if (!["request","received","repair","regenerate","repaired"].includes(next)) return;
     const previous = stage;
     stage = next;
-    if (trace) trace.source = "AI 模型 · " + (modelName || "外部模型");
     displayStatus();
     if (next === "request") {
       const parts = ["校园地图", context.players + " 人的对局状态"];
@@ -785,7 +784,7 @@
       if (context.target) parts.push("魔杖所指「" + context.target.label + "」");
       if (context.history) parts.push("最近 " + context.history + " 条消息");
       if (context.source !== "new") parts.push(context.source === "draft" ? "未发布草稿" : "已发布玩法");
-      recordStep("正在请求模型", "请求 " + modelName + "，随愿望带入" + parts.join("、") + "。");
+      recordStep("正在请求模型", "已将愿望发送给小愿，附带" + parts.join("、") + "。");
     } else if (next === "regenerate") {
       recordStep("正在重新生成", "模型返回格式异常，服务器正在自动重新生成一次，无需重复发送。");
     } else if (next === "repair") {
@@ -835,7 +834,7 @@
   }
   function reset() {
     state = owner = room = null;
-    modelName = "";
+    onlineChat = false;
     dreamDiagnostics = false;
     resetEditor();
     render();
@@ -1022,7 +1021,7 @@
     return trigger+(conditions.length ? "，且 "+conditions.join("、") : "");
   }
   const inventory=window.__dreamInventory.mount(panel,{
-    describe:a=>describe(a),describeRule,locationOf,flightNotice,flightLook,colorLabel,chat:()=>!!modelName,busy:()=>!!pending,
+    describe:a=>describe(a),describeRule,locationOf,flightNotice,flightLook,colorLabel,chat:()=>onlineChat,busy:()=>!!pending,
     request:()=>available() && socket?.send(JSON.stringify(["ext_inventory",state.instance,state.revision,null])),
     fill(value) {
       if(!available() || pending)return;
@@ -1066,7 +1065,7 @@
     $("extReplay").hidden = true;
     $("extEmpty").hidden = true;
     $("extDraft").hidden = $("extApply").hidden = false;
-    $("extDraftLabel").textContent = "草稿预览 · " + (pending==="ext_preview" ? "本地操作" : modelName ? "AI 对话" : "本地对话");
+    $("extDraftLabel").textContent = "草稿预览 · " + (pending==="ext_preview" ? "本地操作" : onlineChat ? "AI 对话" : "本地对话");
     $("extClear").textContent = "放弃草稿并清空对话";
     const actions = script.rules.flatMap(r=>r.actions);
     const objects=actions.filter(a=>a.type==="object.create");
@@ -1172,11 +1171,11 @@
       catalog = b;
       building.replaceChildren(...Object.entries(b).map(([key, item]) => new Option(item.name,key)));
       selectPlace();
-      modelName = c ? (detail === "deepseek-flash" ? "DeepSeek V4.1 Flash" : detail || "外部模型") : "";
+      onlineChat = c === true;
       // Room updates replace the snapshot but do not resend connection settings.
       dreamDiagnostics = a.dreamDiagnostics === true;
-      $("extAI").textContent = modelName ? "AI 对话" : "小愿 · 本地对话";
-      mode.value = modelName ? "chat" : "local";
+      $("extAI").textContent = onlineChat ? "AI 对话" : "小愿 · 本地对话";
+      mode.value = onlineChat ? "chat" : "local";
       resetEditor();
       render();
     }

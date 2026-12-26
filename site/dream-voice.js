@@ -206,7 +206,7 @@
   async function generate(job) {
     const {voice,name,text}=job.line;
     const controller=job.controller=new AbortController();
-    status(job,"Qwen 正在生成语音…");
+    status(job,"正在生成语音…");
     schedule(job,j=>caption(j,"语音生成超时",true),65000);
     try {
       const response=await fetch(session.path,{

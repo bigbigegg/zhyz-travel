@@ -86,9 +86,9 @@ def _read_key(path):
         with path.open("r", encoding="utf-8-sig") as stream:
             key = stream.read(513).strip()
     except (OSError, UnicodeError):
-        raise ModelError("无法读取 DeepSeek 密钥文件，请检查服务端配置", code="config") from None
+        raise ModelError("无法读取对话服务密钥文件，请检查服务端配置", code="config") from None
     if not re.fullmatch(r"sk-[a-zA-Z0-9_-]{8,500}", key):
-        raise ModelError("DeepSeek 密钥文件格式错误，请检查服务端配置", code="config")
+        raise ModelError("对话服务密钥文件格式错误，请检查服务端配置", code="config")
     return key
 
 
@@ -154,7 +154,7 @@ async def complete(config, messages):
     payload = dict(model=config.model, max_tokens=4200, messages=messages)
     if config.key_file is not None:
         if config.url != DEEPSEEK_URL:
-            raise ModelError("DeepSeek 接口配置不匹配", code="config")
+            raise ModelError("对话服务接口配置不匹配", code="config")
         key = await asyncio.to_thread(_read_key, config.key_file)
     else:
         key = os.getenv("WORLD_AGENT_KEY")
