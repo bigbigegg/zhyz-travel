@@ -147,6 +147,7 @@
   }
   function selectCampus() {
     const id = chosenCampus(), map = campuses[id];
+    updateAIOptions();
     $("missionRoutes").textContent = !map ? "" : selected === 3 ? "出生点　" + map.home + "　·　买枪 / 补弹" :
       "进攻方向　" + map.gates.join(" / ");
     const review = $("campusReview");
@@ -205,8 +206,21 @@
   const restricted = "请在电脑上横屏进入合作模式。";
   const access=$("roomPublic");
   access.checked=true;
+  const ai = $("roomAI");
+  ai.checked = false;
+  let canCreateAI = false;
+  const offersAI = () => canCreateAI && selected === 2 && chosenCampus() === "zhyz";
+  function updateAIOptions() {
+    const available = offersAI();
+    $("roomAIOptions").hidden = !available;
+    ai.disabled = !available || name.disabled;
+    if (!available) ai.checked = false;
+    $("roomPublicLabel").textContent = ai.checked ? "允许其他管理员加入" : "允许他人加入";
+    submit.textContent = ai.checked ? "创建 AI 玩法房" : "创建并进入";
+  }
   let limit=5;
   const errors = {
+    admin_required:"AI 玩法房仅限管理员进入。请先在 /admin 登录，再刷新本页。",
     private:"这是私有房间，房主公开后才可加入。",kicked:"房主已将你移出房间，请选择其他房间。",
     full:"房间已满，请换一个房间。", bad_room:"原房间已关闭，请重新选择。",
     not_found:"房间已关闭，请重新选择。", invalid_name:"名称限 14 个汉字、字母、数字或下划线。",
@@ -246,6 +260,7 @@
     $("roomBack").disabled = !!pending;
     search.disabled = !!pending;
     name.disabled = access.disabled = $("roomTheme").disabled = !!pending || !allowed || rooms.length >= limit;
+    updateAIOptions();
     submit.disabled = name.disabled || !chosenCampus();
     for (const {label,radio} of cards) radio.disabled = name.disabled || label.hidden;
     $("roomRefresh").disabled = !!pending;
@@ -264,11 +279,17 @@
       const row = document.createElement("div"), detail = document.createElement("div");
       row.className = "roomRow" + (r.id === invite ? " invite" : "");
       const title = document.createElement("b"), meta = document.createElement("small");
+      if (r.aiRoom) {
+        const badge = document.createElement("span");
+        badge.className = "aiBadge";
+        badge.textContent = "AI 玩法房 · 仅管理员" + (r.extension ? " · 玩法已启用" : "");
+        detail.append(badge);
+      }
       title.textContent = r.name;
       const me = current?.[1] === r.id, full = r.online + r.loading >= r.max && !me;
       const locked = r.visibility === "private" && !r.isOwner && !me;
       const phase = r.escape && r.info.phase === "break" ? "补给中" : phases[r.info.phase] || "准备中";
-      meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
+      meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":r.aiRoom?"管理员可加入":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
         (r.loading ? " · " + r.loading + " 人加载中" : "") +
         (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (" · "+(campuses[r.campus]||campuses.zhyz).name) + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
       const join = document.createElement("button");
@@ -293,9 +314,11 @@
       const data = await res.json();
       if (ticket !== sequence || modal.hidden) return;
       limit = data.defenseMaxRooms || 5;
+      canCreateAI = data.canCreateAI === true;
+      if (!canCreateAI && ai.checked) say(errors.admin_required, true);
       publicRooms = new Map(data.rooms.filter(r => r.modeId !== "defense").map(r => [r.id,r]));
       drawTrip();
-      rooms = data.rooms.filter(r => r.modeId === "defense").sort((a,b) =>
+      rooms = data.rooms.filter(r => r.modeId === "defense" && (!r.aiRoom || canCreateAI)).sort((a,b) =>
         Number(b.id === invite) - Number(a.id === invite) || b.online - a.online);
       for (const el of modes.querySelectorAll("[data-online]")) {
         const id = +el.dataset.online;
@@ -338,6 +361,8 @@
   }
   function close() {
     modal.hidden = true;
+    ai.checked = false;
+    canCreateAI = false;
     window.__campusModeOpen = false;
     clearInterval(reload);
   }
@@ -508,7 +533,7 @@
       // Tear down live, roster and deferred reconnects before re-entering the lobby.
       const next = new URL(location.href);
       next.searchParams.set("room",String(activeMode()));
-      try { sessionStorage.setItem("dfRemoved","1"); } catch {}
+      try { sessionStorage.setItem("dfRemoved",data[2] === "admin_required" ? "admin_required" : "1"); } catch {}
       location.replace(next.href);
       return;
     }
@@ -518,7 +543,7 @@
       connection?.close();connection = null;
       roomControls(data);
       paint();
-    } else if (kind === "error" && window.__campusRoomId >= 100000 && ["bad_room","full","private","kicked"].includes(value)) {
+    } else if (kind === "error" && window.__campusRoomId >= 100000 && ["bad_room","full","private","kicked","admin_required"].includes(value)) {
       current = null;
       window.__dfBrief.ready();
       selected = activeMode();
@@ -530,7 +555,7 @@
         window.__campusDesktop?.release();
       }
       open(true, restart && value === "bad_room" ? "服务器已重启，本局已结束。请重新创建或加入房间。" : errors[value]);
-    } else if (pending && kind === "room_error") {
+    } else if (pending && (kind === "room_error" || (kind === "error" && value === "admin_required"))) {
       done();say(errors[value] || "暂时无法进入，请重试。", true);refresh();
     } else if (pending && (kind === "room_created" || kind === "room_hint")) {
       const index = kind==="room_created" ? 3 : 2;
@@ -591,8 +616,13 @@
   };
   let firstVisit = true;
   window.__campusModeShow = () => {
-    let kicked=false;
-    try { kicked=sessionStorage.getItem("dfRemoved")==="1";sessionStorage.removeItem("dfRemoved"); } catch {}
+    let kicked = "";
+    try {
+      const reason = sessionStorage.getItem("dfRemoved");
+      if (reason === "1") kicked = errors.kicked;
+      if (reason === "admin_required") kicked = "管理员登录已过期，已退出 AI 玩法房。请在 /admin 重新登录，再刷新本页。";
+      sessionStorage.removeItem("dfRemoved");
+    } catch {}
     const promote = firstVisit && !kicked && !invite &&
       (roomParam === null || location.hash === "#poster" || (selected >= 2 && !supported()));
     firstVisit = false;
@@ -614,7 +644,7 @@
     }
     if (promote) return showPromo();
     if (roomParam === null && !supported()) selected = 0;
-    open((kicked || roomParam !== null && selected >= 2) && supported(), kicked ? errors.kicked : "");
+    open((kicked || roomParam !== null && selected >= 2) && supported(), kicked);
   };
   window.__campusModeRefresh = refresh;
   modes.querySelectorAll(".mode-opt").forEach(button => {
@@ -640,6 +670,7 @@
     if (submit.disabled || !campus || selected < 2) return;
     const data = ["room_create", name.value.trim(), "defense", access.checked, $("roomTheme").value, campus];
     if (selected === 3) data.push("escape");
+    else if (offersAI() && ai.checked) data.push("ai");
     request(data);
   };
   function blockGame(e) {

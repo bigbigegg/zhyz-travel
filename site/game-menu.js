@@ -156,6 +156,7 @@
     const esc = e.code === "Escape" || e.key === "Escape";
     if (menu.open) {
       e.stopImmediatePropagation();
+      if (e.target?.matches("input,textarea,select") && !esc) return;
       if(e.code==="KeyC"&&!$("dfPerspective").hidden&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)$("dfPerspective").click();
       if (e.repeat && (e.code === "Space" || e.code === "Enter")) e.preventDefault();
       if (esc) {

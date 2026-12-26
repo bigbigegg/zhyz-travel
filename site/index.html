@@ -995,10 +995,14 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         <p id="campusEmpty" role="status" hidden>找不到匹配的地图，请换个校名或城市试试。</p>
         <div id="campusReview" aria-live="polite"></div>
         <div class="mapFacts"><span id="missionRoutes" aria-live="polite"></span><p data-pack-info hidden></p></div>
+        <div id="roomAIOptions" hidden>
+          <label class="access"><input id="roomAI" type="checkbox" autocomplete="off" aria-describedby="roomAIHelp">AI 玩法房 · 仅管理员</label>
+          <span id="roomAIHelp">进房后，房主连按两次 Esc 即可打开「房主创作台」。</span>
+        </div>
         <div class="roomSetup">
           <input id="roomName" type="text" maxlength="14" autocomplete="off" aria-label="房间名称" placeholder="房间名称（可选）">
           <label class="roomTheme"><select id="roomTheme" aria-label="场景主题" autocomplete="off"><option value="classic">原版校园</option><option value="dusk">末日主题 · +3.2 MB</option></select></label>
-          <label class="access"><input id="roomPublic" type="checkbox" autocomplete="off" checked>允许他人加入</label>
+          <label class="access"><input id="roomPublic" type="checkbox" autocomplete="off" checked><span id="roomPublicLabel">允许他人加入</span></label>
           <button type="submit">创建并进入</button>
         </div>
       </form>
@@ -1244,6 +1248,11 @@ body.mode-defense #campusLive #look .bottom{display:none}
 #roomCreate .roomSetup .roomTheme{flex-basis:auto}
 #roomCreate .access{font-size:14px;gap:6px}
 #roomCreate .access input{accent-color:#4bdac4;width:18px;height:18px}
+#roomAIOptions{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;border:1px solid var(--rim);
+  padding:9px 12px;border-radius:9px;background:#84f7e108;color:var(--teal)}
+#roomAIOptions:has(:checked){border-color:var(--teal);background:#84f7e112}
+#roomAIHelp{color:var(--sub);font:500 13px/1.5 system-ui}
+#defenseLobby .roomRow .aiBadge{display:block;color:var(--teal);font:700 13px/1.6 system-ui;margin-bottom:3px}
 #defenseLobby #roomCreate button[type=submit],#defenseLobby .roomRow button:enabled{color:#15252c;background:linear-gradient(110deg,#ffdd95,#ffae51);font-weight:850}
 #defenseLobby #roomCreate button[type=submit]{font-size:18px;padding:13px clamp(16px,2.4vw,42px)}
 #defenseLobby button:enabled:hover{filter:brightness(1.13)}

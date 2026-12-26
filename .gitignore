@@ -25,3 +25,5 @@ server/online.sqlite3*
 maps/node_modules/
 site/maps/*-*.bin
 /maps/node_modules
+
+server/extensions.sqlite3*

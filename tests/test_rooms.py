@@ -33,6 +33,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         hub.rooms = {}
         hub.admin_config = {"sessions": {}, "username": "test", "salt": "test", "passwordHash": "test"}
         hub.admin_cookie = "admin_test"
+        hub.admin_fail = {}
         hub.next_id = 1
         hub.lock = asyncio.Lock()
         hub.modes = {m.id: m for m in (app.FreeMode(), app.JiangshiMode(), app.DefenseMode())}
@@ -49,6 +50,8 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         server.router.add_post("/api/admin/announce", hub.api_admin_announce)
         server.router.add_post("/api/admin/kick", hub.api_admin_kick)
         server.router.add_get("/api/admin/status", hub.api_admin_status)
+        server.router.add_post("/api/admin/login", hub.api_admin_login)
+        server.router.add_post("/api/admin/logout", hub.api_admin_logout)
         server.router.add_get("/api/admin/online-history", hub.api_admin_online_history)
         server.router.add_post("/api/admin/defense-max-rooms", hub.api_admin_defense_max_rooms)
         self.client = TestClient(TestServer(server))

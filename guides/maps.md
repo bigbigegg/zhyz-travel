@@ -83,6 +83,8 @@ PY
 
 更新导航前在根目录运行 `npm --prefix maps install`，再运行 `node tools/sync-zh1z.cjs ../zh1z-campus` 同步室内导航和地面数据。核对室外 NPC 网格后，运行 `node tools/bake-defense-geometry.cjs` 重建防线碰撞，运行 `node tools/bake-stairs.cjs` 同步楼梯数据。
 
+最后运行 `.venv/bin/python tools/bake-world.py`，同步[房主创作台](extensions.md)的室内空间和 NPC 出生点。将 `maps/zh1z/world.json` 与本次导航和碰撞数据一起更新。
+
 ## 新增校园及构建检查
 
 1. 在 [maps/catalog.json](../maps/catalog.json) 注册校园 ID，填写城市、校名、来源、守点、三处入口、六条路线、封面、编辑评分 score（8–10 分）与简评 review。注明是否使用 OSM 数据。地图按需加载的单独广播和模型大小也在此维护。

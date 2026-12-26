@@ -42,8 +42,10 @@ from typing import Any
 
 if __package__:
     from . import stairs, defense, online_history, horde, casual
+    from .extensions import bridge, runtime
 else:
     import stairs, defense, online_history, horde, casual
+    from extensions import bridge, runtime
 
 from aiohttp import WSMsgType, web
 
@@ -771,6 +773,8 @@ class Player:
     last_room_create: float = -5.0
     guest: str = field(default_factory=lambda: secrets.token_hex(24), repr=False)
     uniform: str = ""
+    local_client: bool = False
+    admin_session_key: str = field(default="", repr=False)
 
     def position(self) -> list[float] | None:
         if self.x is None or self.y is None or self.z is None:
@@ -852,6 +856,8 @@ class Room:
         self.gas_segments: dict[int, Any] = {}
         self.next_gas_id = 1
         self.mode_state: dict[str, Any] = {}
+        self.runtime: runtime.RoomRuntime | None = None
+        self.extension_npcs = []  # idle actors, separate from roaming AI and wave enemies
 
 
 class GameMode:
@@ -931,6 +937,8 @@ class DefenseMode(defense.Defense, GameMode):
     walkable = staticmethod(_nav_walkable)
 
     async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
+        if room.runtime:
+            room.runtime.enqueue("player.leave", player.id)
         await defense.dismount(hub, room, player)
         defense.store_kit(room, player)
         if room.owner_id == player.id:
@@ -1668,6 +1676,18 @@ class CampusHub:
         if expiry <= time.time():
             return None
         return {"expires": expiry, "username": self.admin_config["username"]}
+
+    def _ai_access(self, key: str) -> bool:
+        return bool(key and not self.admin_config.get("mustChangePassword")
+                    and self.admin_config.get("sessions", {}).get(key, 0) > time.time())
+
+    async def _check_ai_member_locked(self, player: Player) -> bool:
+        if not player.joined or not self._room_of(player).runtime or self._ai_access(player.admin_session_key):
+            return True
+        rid = player.room_id
+        await self._leave_live_locked(player)
+        await self._send_text(player.ws, compact_json(["room_kicked", rid, "admin_required"]))
+        return False
 
     def _admin_guard(self, request: web.Request, allow_must_change: bool = False):
         sess = self._admin_session(request)
@@ -3285,6 +3305,15 @@ class CampusHub:
                             continue
                         # Survival rounds count wall time. AI caps its movement step separately.
                         step = elapsed if room.mode_state.get("escape") else dt
+                        if room.runtime:
+                            for member in self._room_players(room.id):
+                                await self._check_ai_member_locked(member)
+                            if room.empty_since is not None:
+                                continue
+                            try:
+                                await bridge.tick(self, room)
+                            except Exception:
+                                LOG.exception("Extension sync failed for %s", room.id)
                         packet = await mode.tick(self, room, now, step)
                         if packet:
                             targets = [p.ws for p in self._joined_players(self, room.id) if not p.ws.closed]
@@ -3647,6 +3676,7 @@ class CampusHub:
                 entries.append([player.id, player.name, player.color, 1 if player.car_mode else 0, team["name"] if team else "",
                                 "player", player.weapon, player.uniform])
             entries.extend([n["id"], n["name"], n["color"], 0, ""] for n in room.npcs)
+            entries.extend([n["id"], n["name"], n["color"], 0, "", "extension"] for n in room.extension_npcs)
             # 僵尸等模式实体：第 6 字段 kind="zombie"，客户端在线名单中跳过、渲染为专属模型
             entries.extend(
                 [z["id"], z["name"], z.get("color", 0), 0, "", "zombie", z.get("type", "normal"),
@@ -3668,7 +3698,7 @@ class CampusHub:
             if player is target or player.x is None:
                 continue
             await self._send_bytes(target.ws, player.movement_bytes())
-        entities = list(room.npcs) + [
+        entities = room.extension_npcs + room.npcs + [
             z for z in room.zombies if not z.get("dead") and not z.get("hidden")
         ]
         if entities:
@@ -3903,7 +3933,10 @@ class CampusHub:
                 return ws
             if unified:
                 self.fun_listeners.add(ws)
-            player = Player(ws=ws, id=self._new_id(), guest=guest)
+            player = Player(ws=ws, id=self._new_id(), guest=guest, local_client=bridge.local_client(request))
+            origin = request.headers.get("Origin")
+            if not origin or origin.lower() in ("http://" + request.host.lower(), "https://" + request.host.lower()):
+                player.admin_session_key = self._admin_session_key(request)
             self.clients[ws] = player
             await self._send_text(ws, compact_json(["self", player.id]))
         log("live connected (pending) id=%s from=%s", player.id, request.remote)
@@ -3950,11 +3983,15 @@ class CampusHub:
     async def handle_live_message(self, player: Player, raw: str) -> None:
         try:
             data = json.loads(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return
         if not isinstance(data, list) or not data or not isinstance(data[0], str):
             return
         command = data[0]
+        if player.joined and self._room_of(player).runtime and not self._ai_access(player.admin_session_key):
+            async with self.lock:
+                await self._check_ai_member_locked(player)
+            return
 
         # 僵尸模式只保留 鞭炮(throw) / 未名气体(gas) / 挥剑(sword)：水枪/篮球/火箭/冰盾/激光直接拒绝
         if command in ("spray", "basketball", "rocket", "shield", "laser"):
@@ -3987,9 +4024,14 @@ class CampusHub:
             await self._send_text(player.ws, compact_json(["pong", token]))
             return
 
+        if command.startswith("ext_"):
+            await bridge.command(self, player, data)
+            return
+
         if command == "room_list":
             async with self.lock:
-                await self._send_text(player.ws, compact_json(["room_list", self._rooms_list_payload(player.guest)]))
+                rooms = self._rooms_list_payload(player.guest, self._ai_access(player.admin_session_key))
+                await self._send_text(player.ws, compact_json(["room_list", rooms]))
             return
 
         if command in ("room_visibility", "room_kick"):
@@ -4073,6 +4115,8 @@ class CampusHub:
                     await mode.on_join(self, room, player)
                 await self.broadcast_roster(room_id)
                 await self.send_snapshots(player)
+                if room.runtime:
+                    await bridge.joined(self, room, player)
                 await self._send_text(
                     player.ws, compact_json(self._gas_state_event_locked(time.monotonic(), room_id))
                 )
@@ -4417,6 +4461,8 @@ class CampusHub:
                     return  # Timed survival has server-authoritative damage and respawns.
                 if player.hp > 0 and not hpval and self._room_of(player).mode_id == DefenseMode.id:
                     player.mode_stats["deaths"] = player.mode_stats.get("deaths", 0) + 1
+                    if room_ctx.runtime:
+                        room_ctx.runtime.enqueue("player.death", player.id)
                 player.hp = hpval
                 if not hpval:
                     player.charge_start = None
@@ -4462,6 +4508,8 @@ class CampusHub:
                 player.yaw = yaw
                 player.air = air
                 if changed:
+                    if room_ctx.runtime and player.hp > 0:
+                        room_ctx.runtime.enqueue("player.move", player.id, player.position())
                     await self.broadcast_movement(player)
                 if player.gas_active:
                     pos = player.position()
@@ -5390,6 +5438,8 @@ class CampusHub:
         await self._send_text(target.ws, compact_json(["room_kicked", room.id]))
 
     def _join_error(self, room: Room, player: Player) -> str | None:
+        if room.runtime and not self._ai_access(player.admin_session_key):
+            return "admin_required"
         if player.joined and player.room_id == room.id:
             return None
         # Admission and direct join must agree, even if privacy changed while
@@ -5419,8 +5469,13 @@ class CampusHub:
                                    (data[5] != "zhyz" and data[4] != "classic")):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_campus"]))
                 return True
-            if len(data) > 7 or (len(data) == 7 and data[6] != "escape"):
+            variant = data[6] if len(data) == 7 else None
+            if len(data) > 7 or (len(data) == 7 and variant not in ("escape", "ai")) or (
+                    variant == "ai" and data[5] != "zhyz"):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_mode"]))
+                return True
+            if variant == "ai" and not self._ai_access(player.admin_session_key):
+                await self._send_text(player.ws, compact_json(["room_error", "admin_required"]))
                 return True
             if len(data) >= 4 and type(data[3]) is not bool:
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_visibility"]))
@@ -5438,18 +5493,20 @@ class CampusHub:
             rid = 100000 + secrets.randbelow(900000)
             while rid in self.rooms:
                 rid = 100000 + secrets.randbelow(900000)
-            title = "生化大逃亡" if len(data) == 7 else "校园防线 2126"
+            title = {"escape": "生化大逃亡", "ai": "AI 玩法"}.get(variant, "校园防线 2126")
             room = Room(rid, name or f"{title} {rid}", DefenseMode.id, system=False,
                         owner_id=player.id, owner_name=player.name)
             room.owner_guest = player.guest
             room.owner_deadline = now + DEFENSE_SEAT_S
-            room.escape = len(data) == 7
+            room.escape = variant == "escape"
             if len(data) >= 6:
                 room.campus = data[5]
             if len(data) >= 5:
                 room.theme = data[4]
             if len(data) >= 4 and not data[3]:
                 room.visibility = "private"
+            if variant == "ai":
+                room.runtime = runtime.RoomRuntime()
             room.max_players = DEFENSE_CAPACITY
             room.empty_since = now
             self.rooms[rid] = room
@@ -5493,7 +5550,9 @@ class CampusHub:
             "modeName": "生化大逃亡" if room.escape else mode.name,
             # 房间选择界面使用 online 判断是否满员，NPC 不占真人席位。
             "online": len(self._joined_players(self, room.id)),
-            "npcCount": sum(not n["dead"] for n in room.npcs),
+            "npcCount": sum(not n["dead"] for n in room.npcs) + len(room.extension_npcs),
+            "extension": bool(room.runtime and room.runtime.active),
+            "aiRoom": room.runtime is not None,
             "max": room.max_players,
             "loading": len(room.reservations),
             "system": room.system,
@@ -5505,17 +5564,20 @@ class CampusHub:
             "info": mode.info(self, room),
         }
 
-    def _rooms_list_payload(self, guest: str = "") -> list[dict[str, Any]]:
-        return [self._room_info_payload(room, guest) for room in self.rooms.values()]
+    def _rooms_list_payload(self, guest: str = "", allow_ai: bool = False) -> list[dict[str, Any]]:
+        return [self._room_info_payload(room, guest) for room in self.rooms.values()
+                if not room.runtime or allow_ai]
 
     async def api_rooms(self, request: web.Request) -> web.Response:
         async with self.lock:
+            allow_ai = self._ai_access(self._admin_session_key(request))
             return web.json_response({
                 "ok": True,
                 "roomsEnabled": USER_ROOMS_ENABLED,
                 "defenseRoomsEnabled": True,
                 "defenseMaxRooms": self._defense_max_rooms(),
-                "rooms": self._rooms_list_payload(_defense_guest(request)),
+                "canCreateAI": allow_ai,
+                "rooms": self._rooms_list_payload(_defense_guest(request), allow_ai),
             }, headers={"Cache-Control": "private, no-store"})
 
     async def _handle_room_command(self, player: Player, data: list[Any]) -> None:
@@ -5565,11 +5627,12 @@ class CampusHub:
                             "room": player.room_id,
                             "position": player.position(),
                         }
-                        for player in self._joined_players(self)
+                        for player in self._joined_players(self) if not self._room_of(player).runtime
                     ],
                     "rooms": self._rooms_list_payload(),
                     "sprays": [
-                        player.name for player in self._joined_players(self) if player.spray_start is not None
+                        player.name for player in self._joined_players(self)
+                        if player.spray_start is not None and not self._room_of(player).runtime
                     ],
                     "fun_listeners": len(self.fun_listeners),
                     "gas_segments": len(self.gas_segments),
@@ -5606,7 +5669,7 @@ def _server_env() -> str:
 DEFENSE_MODULES = (
     "audio", "dial", "cast", "brief", "creatures", "view", "arch", "art", "map", "rifts",
     "intel", "recoil", "ui", "store", "platforms", "interact", "decals", "guard", "tutorial",
-    "defense", "menu", "restart",
+    "defense", "menu", "extensions", "restart",
 )
 
 
@@ -5802,6 +5865,9 @@ def make_app() -> web.Application:
                     await task
                 except asyncio.CancelledError:
                     pass
+
+        if getattr(hub, "extension_tasks", None):
+            await asyncio.gather(*hub.extension_tasks, return_exceptions=True)
 
     app.on_startup.append(start_background_tasks)
     app.on_cleanup.append(stop_background_tasks)
