@@ -4,91 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>管理后台 · 觉醒吧，我的重炮</title>
-<style>
-  :root{color:#eaf4f2;background:#0b1d25;font:14px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
-  *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;
-    background:radial-gradient(ellipse at 70% 10%,#173a44 0%,transparent 60%),linear-gradient(160deg,#07161d,#0d2831)}
-  .card{width:min(92vw,440px);background:#102b34f2;border:1px solid #2b4e59;border-radius:16px;padding:24px;box-shadow:0 16px 50px #0009}
-  .card.wide{width:min(94vw,680px)}
-  h1{margin:0 0 4px;font-size:19px;letter-spacing:1px}
-  .sub{color:#8fb3b8;font-size:12px;margin-bottom:18px}
-  label{display:block;font-size:12px;color:#9fc3c8;margin:12px 0 5px}
-  input[type=text],input[type=password],input[type=number],textarea{
-    width:100%;padding:10px 12px;border-radius:9px;border:1px solid #335b66;background:#0b2029;color:#eaf4f2;font:inherit;outline:none}
-  input:focus,textarea:focus{border-color:#49b6a8}
-  textarea{resize:vertical;min-height:70px}
-  button{border:0;border-radius:9px;padding:10px 16px;font:600 14px/1.2 inherit;color:#fff;background:#0f7f72;cursor:pointer}
-  button:hover{background:#14998a}
-  button.ghost{background:#1d3d48}
-  button.ghost:hover{background:#28525f}
-  button.danger{background:#a13a30;padding:6px 12px;font-size:12px}
-  button.danger:hover{background:#c24a3e}
-  button:disabled{opacity:.5;cursor:default}
-  .row{display:flex;gap:10px;align-items:center;margin-top:16px}
-  .row.end{justify-content:flex-end}
-  .hidden{display:none!important}
-  .msg{margin-top:12px;font-size:13px;min-height:20px}
-  .msg.ok{color:#7ee6c4}.msg.err{color:#ff8a7a}
-  .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
-  .section{margin-top:20px;padding-top:16px;border-top:1px solid #23434d}
-  .section h2{margin:0 0 10px;font-size:15px;color:#bfe6e0}
-  .player{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0c242d;border-radius:9px;margin-bottom:6px}
-  .player small{color:#7fa5aa;margin-left:8px}
-  .hint{font-size:12px;color:#7fa5aa;margin-top:6px}
-  ul.npcs{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px}
-  ul.npcs li{font-size:12px;padding:3px 9px;border-radius:14px;background:#0c242d;border:1px solid #23434d}
-  .weights{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
-  .weights label{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:#cfe8e5}
-  .weights label input{width:72px;padding:6px 8px}
-  .weights .pct{color:#7fa5aa;font-size:12px;min-width:40px}
-  .weight-help{margin-top:10px;padding:10px 12px;background:#0c242d;border:1px solid #23434d;border-radius:9px;font-size:12px;line-height:1.8;color:#bfe6e0}
-  .weight-help b{color:#eaf4f2}
-  .chatlog{max-height:320px;overflow:auto;background:#0c242d;border:1px solid #23434d;border-radius:9px;padding:8px 10px;font-size:13px;line-height:1.7}
-  .chat-row{padding:2px 0;border-bottom:1px dashed #17323c;word-break:break-all}
-  .chat-row:last-child{border-bottom:0}
-  .chat-meta{color:#7fa5aa}
-  .modeTabs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0;border-bottom:1px solid #23434d}
-  .modeTab{padding:8px 18px;border-radius:10px 10px 0 0;background:#0c242d;color:#9fc3c8;border:1px solid #23434d;border-bottom:none;cursor:pointer;font-weight:600}
-  .modeTab.active{background:#12343f;color:#eaf4f2;border-color:#2c5560}
-  .tab-pane.hidden{display:none!important}
-  #defenseLimitForm .row{flex-wrap:wrap;margin:0}
-  #defenseLimitForm label{margin:0}
-  #defenseMaxRooms{width:96px}
-  @media(max-width:500px){.modeTabs{gap:4px}.modeTab{flex:1;padding:8px 4px;font-size:12px;white-space:nowrap}}
-  #onlineHistory{padding:14px;background:#0b222b;border:1px solid #264752;border-radius:12px;margin-bottom:20px;font-variant-numeric:tabular-nums}
-  #onlineHistory h2{font-size:16px;margin:0 auto 0 0}
-  #historyStamp{color:#a5c7cc;font-size:12px}
-  #onlineHistory header,#historyDates:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-  #historyDates{margin:12px 0}
-  #historyRange,#historyDates input{color-scheme:dark;padding:6px 8px;background:#143640;color:#d3f4f1;border:1px solid #34555e;border-radius:7px;font:inherit}
-  #historyDates label{margin:0;display:flex;align-items:center;gap:6px}
-  #historyDates input{min-width:0}
-  #historyLegend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0 4px}
-  #historyLegend button{font-size:12px;display:flex;align-items:center;gap:5px;padding:7px 8px;background:#112e38;color:#cde1e3;white-space:nowrap}
-  #historyLegend b{margin-left:auto;color:var(--tone);font-size:16px}
-  #historyLegend i{width:8px;height:8px;background:var(--tone);border-radius:50%}
-  #historyLegend button[aria-pressed="false"]{opacity:.42}
-  #historyLegend button:hover{background:#224550}
-  #historyChart{display:block;width:100%;height:202px;touch-action:pan-y;cursor:crosshair;fill:#95b6bf;font:11px system-ui}
-  #historyNote{font-size:11px;color:#98b5bc;margin:2px 0 0}
-  @media(max-width:620px){
-    body{padding:8px}.card.wide{padding:14px}
-    #historyStamp{order:3;width:100%}
-    #historyLegend{grid-template-columns:1fr 1fr}
-    #onlineHistory{padding:10px}
-    #historyDates label{width:100%}
-    #historyDates input{flex:1}
-  }
-</style>
+<link rel="stylesheet" href="/admin/console.css">
 </head>
 <body>
-
 <!-- 登录 -->
 <div id="viewChecking" class="card" role="status">正在确认登录状态…</div>
 <div id="viewLogin" class="card hidden">
-  <h1>管理后台</h1>
-  <div class="sub">觉醒吧，我的重炮</div>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="12" fill="#53dfbf"/><path fill="none" stroke="#12293a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M8 15l12-6 12 6-12 6zM12 18v8q8 7 16 0v-8M32 16v8"/></svg><div>觉醒吧，我的重炮<small>校园管理中心</small></div></div><h1>管理员登录</h1>
   <form id="loginForm">
     <label for="loginUser">用户名</label>
     <input id="loginUser" type="text" autocomplete="username" placeholder="请输入用户名" required>
@@ -108,18 +30,39 @@
     <input id="newPass" type="password" autocomplete="new-password" minlength="6" required>
     <label for="newPass2">确认新密码</label>
     <input id="newPass2" type="password" autocomplete="new-password" minlength="6" required>
-    <div class="row"><button type="submit">保存并进入后台</button></div>
+    <div class="row"><button type="submit">保存并重新登录</button></div>
     <div id="changeMsg" class="msg"></div>
   </form>
 </div>
 
-<!-- 面板 -->
-<div id="viewPanel" class="card wide hidden">
-  <div class="top">
-    <div><h1>管理后台</h1><div class="sub" id="whoami">—</div></div>
-    <button class="ghost" id="logoutBtn" type="button">退出登录</button>
-  </div>
 
+<div id="viewPanel" class="hidden">
+  <aside><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="12" fill="#53dfbf"/><path fill="none" stroke="#12293a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M8 15l12-6 12 6-12 6zM12 18v8q8 7 16 0v-8M32 16v8"/></svg><div>觉醒吧，我的重炮<small>校园管理中心</small></div></div>
+    <nav aria-label="管理功能">
+      <button data-page="home"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>总览</button>
+      <button data-page="rooms"><svg viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>房间</button>
+      <button data-page="players"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a6 5 0 0 1 14 0v2m0-17a4 4 0 0 1 0 8m2 3q4 1 4 6"/></svg>玩家</button>
+      <button data-page="chat"><svg viewBox="0 0 24 24"><path d="M3 4h18v14H9l-6 4zM7 9h10M7 13h6"/></svg>聊天公告</button>
+      <button data-page="settings"><svg viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h10m6 0h2"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>玩法设置</button>
+    </nav>
+    <div class="account"><span id="whoami"></span><button id="logoutBtn">退出登录</button></div>
+  </aside>
+  <main>
+    <header class="top"><h1 id="pageTitle">全服总览</h1><span id="env"></span>
+      <div class="sync"><span id="syncStatus" role="status">正在连接</span><button class="ghost" id="refresh">刷新</button></div>
+    </header>
+    <div id="filters">
+      <select id="campus" aria-label="校园"><option value="">全部校园</option></select>
+      <select id="mode" aria-label="玩法"><option value="">全部模式</option></select>
+      <select id="room" aria-label="房间"><option value="">全部房间</option></select>
+      <select id="occupancy" aria-label="房间状态"><option value="">全部状态</option><option value="active">有人在线</option><option value="playing">战斗中</option><option value="empty">空房</option><option value="private">私有房间</option></select>
+      <select id="kind" aria-label="消息类型"><option value="">全部类型</option><option value="say">玩家聊天</option><option value="announce">管理员公告</option><option value="system">系统消息</option></select>
+      <input type="search" id="search" aria-label="搜索">
+      <button class="link" id="resetFilters">重置筛选</button>
+    </div>
+    <section id="home">
+      <div id="summary"></div>
+      <div class="analytics">
   <section id="onlineHistory" aria-label="在线人数趋势">
     <header>
       <h2>在线人数趋势</h2><span id="historyStamp"></span>
@@ -138,53 +81,72 @@
     <svg id="historyChart" tabindex="0" role="img" aria-label="在线人数折线图，移动指针或使用左右方向键查看各时刻人数"></svg>
     <p id="historyNote" role="status">正在加载在线趋势…</p>
   </section>
-  <div class="modeTabs" role="tablist">
-    <button class="modeTab active" type="button" data-tab="free" role="tab">常规模式</button>
-    <button class="modeTab" type="button" data-tab="jiangshi" role="tab">僵尸模式</button>
-    <button class="modeTab" type="button" data-tab="defense" role="tab">合作房间</button>
-  </div>
 
-  <div id="tabFree" class="tab-pane">
+        <section class="box distribution">
+          <header><h2>校园分布</h2><span>全服在线人数</span></header>
+          <div id="rank"></div>
+        </section>
+      </div>
+      <section class="box">
+        <header><h2>活跃房间</h2><button class="link" id="allRooms">全部房间 →</button></header>
+        <div id="activeList"></div>
+      </section>
+    </section>
+    <section id="rooms" hidden>
+      <section class="box">
+        <header><h2 id="roomCount">房间列表</h2><button class="link" id="capacity">调整合作房上限 →</button></header>
+        <div id="roomList"></div>
+      </section>
+    </section>
+    <section id="players" hidden>
+      <section class="box">
+        <header><h2 id="playerCount">在线玩家</h2><button class="link" id="roomChat">查看对应聊天 →</button></header>
+        <div id="playerList"></div>
+      </section>
+    </section>
+    <section id="chat" hidden>
+      <section class="box">
+        <header><h2>发送公告</h2><span id="audience"></span></header>
+        <textarea id="announceText" maxlength="160" placeholder="按上方校园、模式和房间筛选发送范围，最多 160 字"></textarea>
+        <div class="row"><button id="announceBtn">预览并发送</button><span id="announceMsg" role="status" class="msg"></span></div>
+      </section>
+      <section class="box">
+        <header><h2>消息记录</h2><span id="chatCount"></span></header>
+        <div id="chatLog" class="chatlog"></div>
+        <button id="older" class="link" hidden>显示更早记录</button>
+      </section>
+    </section>
+    <section id="settings" hidden>
+      <div class="modeTabs">
+        <button data-tab="Defense">合作房间</button>
+        <button data-tab="Free">漫游与组队</button>
+        <button data-tab="Jiangshi">僵尸模式</button>
+      </div>
+      <div id="tabFree" class="settingsGroup">
   <div class="section">
-    <h2>在线玩家 <span id="playerCount" style="font-weight:400;color:#7fa5aa"></span></h2>
-    <div id="playerList"><div class="hint">加载中…</div></div>
-  </div>
-
-  <div class="section">
-    <h2>聊天记录 <span id="chatCount" style="font-weight:400;color:#7fa5aa"></span></h2>
-    <div id="chatLog" class="chatlog"><div class="hint">加载中…</div></div>
-  </div>
-
-  <div class="section">
-    <h2>群公告</h2>
-    <textarea id="announceText" maxlength="160" placeholder="输入公告内容（最多 160 字），将以「系统公告」形式广播到全服聊天窗"></textarea>
-    <div class="row"><button id="announceBtn" type="button">发送公告</button><span id="announceMsg" class="msg"></span></div>
-  </div>
-
-  <div class="section">
-    <h2>NPC 数量</h2>
+    <h2>珠海一中 · 漫游 NPC</h2>
     <div class="row" style="margin-top:0">
       <input id="npcCount" type="number" min="0" max="200" step="1" style="width:110px">
       <button id="npcApply" type="button">应用</button>
       <span id="npcMsg" class="msg"></span>
     </div>
-    <div class="hint" id="npcHint">NPC 会在校园里随机走动、停留、跳跃；数量范围 0~200</div>
+    <div class="hint" id="npcHint">NPC 会在校园里随机走动、停留、跳跃。数量范围 0~200</div>
     <ul class="npcs" id="npcList"></ul>
   </div>
 
   <div class="section">
     <h2>组队设置</h2>
     <div class="row" style="margin-top:0">
-      <label for="teamMax" style="margin:0;color:#9fc3c8">队伍最多人数</label>
+      <label for="teamMax" style="margin:0;color:inherit">队伍最多人数</label>
       <input id="teamMax" type="number" min="2" max="40" step="1" style="width:110px">
       <button id="teamMaxApply" type="button">应用</button>
       <span id="teamMaxMsg" class="msg"></span>
     </div>
-    <div class="hint">范围 2~40 人，立即生效；已超过新上限的队伍不会被解散，只是不能再加入新成员</div>
+    <div class="hint">范围 2~40 人，立即生效。已超过新上限的队伍不会被解散，只是不能再加入新成员</div>
   </div>
 
   <div class="section">
-    <h2>NPC 性格权重</h2>
+    <h2>珠海一中 · NPC 性格权重</h2>
     <div class="weights">
       <label for="w_sprinter">飞毛腿<input id="w_sprinter" type="number" min="0" max="1000" step="1"><span class="pct" id="p_sprinter"></span></label>
       <label for="w_stroller">散步党<input id="w_stroller" type="number" min="0" max="1000" step="1"><span class="pct" id="p_stroller"></span></label>
@@ -200,17 +162,17 @@
     <div class="hint">权重按比例随机抽取性格，对之后新生成的 NPC 生效（已有 NPC 不变）</div>
     <div id="weightHelp" class="weight-help hidden">
       <div>所有 NPC 到达目的点后会立刻随机选下一个目的点（校园道路/广场/球场等可步行区域），持续在全校流动。</div>
-      <div><b>飞毛腿</b>：随机选 50~100 m 外的目的点，以 6~8 m/s 冲刺过去，到点喘气 2~5 秒再选下一个；冲刺中跳跃多、带轻微蛇形</div>
+      <div><b>飞毛腿</b>：随机选 50~100 m 外的目的点，以 6~8 m/s 冲刺过去，到点喘气 2~5 秒再选下一个。冲刺中跳跃多、带轻微蛇形</div>
       <div><b>散步党</b>：随机选 8~24 m 内的目的点，以 1.0~1.8 m/s 慢慢走过去，偶尔停下来发呆</div>
       <div><b>好奇宝宝</b>：随机选 35~80 m 外的目的点，以 4.5~6 m/s 跑过去，喜欢探索校园各处</div>
       <div><b>跳跳糖</b>：随机选 6~20 m 内的目的点慢走（1.2~2.0 m/s），每隔 1~3 秒跳一次，站着时也爱原地蹦跶</div>
       <div><b>佛系</b>：大部分时间站着发呆（每次 3~9 秒），偶尔选 4~14 m 内的目的点以 0.9~1.4 m/s 挪过去</div>
-      <div style="margin-top:6px;color:#7fa5aa">所有 NPC 存活满 3 分钟后会自动死亡，3 秒后在原地附近随机复活（满血重新计时）。</div>
+      <div style="margin-top:6px;color:var(--muted)">所有 NPC 存活满 3 分钟后会自动死亡，3 秒后在原地附近随机复活（满血重新计时）。</div>
     </div>
   </div>
   </div>
 
-  <div id="tabDefense" class="tab-pane hidden">
+  <div id="tabDefense" class="settingsGroup">
     <form id="defenseLimitForm" class="section" novalidate>
       <h2>校园防线 2126 / 生化大逃亡 · 房间设置</h2>
       <div class="row">
@@ -219,37 +181,37 @@
                inputmode="numeric" aria-describedby="defenseLimitHint">
         <button id="defenseMaxRoomsApply" type="submit">应用</button>
       </div>
-      <div class="hint" id="defenseLimitHint">可设置 1 到 64 间，默认 5 间。两种模式共享上限，公开和私有房间均计入。调低上限不会关闭已有房间。</div>
+      <div class="hint" id="defenseLimitHint">可设置 1 到 64 间，两种模式共享上限，公开和私有房间均计入。调低上限不会关闭已有房间。</div>
       <div id="defenseMaxRoomsMsg" class="msg" role="status"></div>
     </form>
   </div>
 
-  <div id="tabJiangshi" class="tab-pane hidden">
+  <div id="tabJiangshi" class="settingsGroup">
     <div class="section">
-      <h2>僵尸数量与节奏</h2>
+      <h2>僵尸模式 · 全部校园</h2>
       <div class="row" style="margin-top:0;flex-wrap:wrap">
-        <label style="margin:0;color:#9fc3c8">最少数量 <input id="zp_minAlive" type="number" min="0" max="100" step="1" style="width:64px"></label>
-        <label style="margin:0;color:#9fc3c8">最多同时 <input id="zp_maxAlive" type="number" min="1" max="100" step="1" style="width:64px"></label>
-        <label style="margin:0;color:#9fc3c8">每玩家 <input id="zp_perPlayer" type="number" min="1" max="20" step="1" style="width:56px"></label>
-        <label style="margin:0;color:#9fc3c8">重生秒数 <input id="zp_respawnS" type="number" min="1" max="60" step="0.5" style="width:64px"></label>
-        <label style="margin:0;color:#9fc3c8">刷新距离(m) <input id="zp_spawnMinDist" type="number" min="6" max="80" step="1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">最少数量 <input id="zp_minAlive" type="number" min="0" max="100" step="1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">最多同时 <input id="zp_maxAlive" type="number" min="1" max="100" step="1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">每玩家 <input id="zp_perPlayer" type="number" min="1" max="20" step="1" style="width:56px"></label>
+        <label style="margin:0;color:inherit">重生秒数 <input id="zp_respawnS" type="number" min="1" max="60" step="0.5" style="width:64px"></label>
+        <label style="margin:0;color:inherit">刷新距离(m) <input id="zp_spawnMinDist" type="number" min="6" max="80" step="1" style="width:64px"></label>
       </div>
-      <div class="hint">数量 = clamp(在线人数 × 每玩家, 最少数量, 最多同时)；刷新距离为刷新点与玩家的最小距离</div>
+      <div class="hint">各房间按在线玩家数与每人配额刷新，受最少和最多数量限制。刷新距离为刷新点与玩家的最小距离</div>
     </div>
 
     <div class="section">
       <h2>僵尸属性</h2>
       <div class="row" style="margin-top:0;flex-wrap:wrap">
-        <label style="margin:0;color:#9fc3c8">血量 <input id="zp_hp" type="number" min="10" max="2000" step="1" style="width:74px"></label>
-        <label style="margin:0;color:#9fc3c8">巡逻速度 <input id="zp_walkSpeed" type="number" min="0.5" max="6" step="0.1" style="width:64px"></label>
-        <label style="margin:0;color:#9fc3c8">追击速度 <input id="zp_chaseSpeed" type="number" min="0.5" max="8" step="0.1" style="width:64px"></label>
-        <label style="margin:0;color:#9fc3c8">攻击伤害 <input id="zp_attackDamage" type="number" min="1" max="50" step="1" style="width:60px"></label>
-        <label style="margin:0;color:#9fc3c8">攻击间隔(s) <input id="zp_attackInterval" type="number" min="0.3" max="5" step="0.1" style="width:64px"></label>
-        <label style="margin:0;color:#9fc3c8">击杀奖励 <input id="zp_reward" type="number" min="0" max="100" step="1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">血量 <input id="zp_hp" type="number" min="10" max="2000" step="1" style="width:74px"></label>
+        <label style="margin:0;color:inherit">巡逻速度 <input id="zp_walkSpeed" type="number" min="0.5" max="6" step="0.1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">追击速度 <input id="zp_chaseSpeed" type="number" min="0.5" max="8" step="0.1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">攻击伤害 <input id="zp_attackDamage" type="number" min="1" max="50" step="1" style="width:60px"></label>
+        <label style="margin:0;color:inherit">攻击间隔(s) <input id="zp_attackInterval" type="number" min="0.3" max="5" step="0.1" style="width:64px"></label>
+        <label style="margin:0;color:inherit">击杀奖励 <input id="zp_reward" type="number" min="0" max="100" step="1" style="width:64px"></label>
         <button id="zombieApply" type="button">保存参数</button>
         <span id="zombieMsg" class="msg"></span>
       </div>
-      <div class="hint">基础数值，实际按僵尸类型倍率结算（如胖姜诗血量 2.2 倍、疾风姜诗速度 1.7 倍）；击杀奖励为金币积分（队伍积分自动汇总）</div>
+      <div class="hint">基础数值，实际按僵尸类型倍率结算（如胖姜诗血量为基础值的 2.2 倍）。击杀奖励为金币积分（队伍积分自动汇总）</div>
     </div>
 
     <div class="section">
@@ -267,410 +229,24 @@
       </div>
       <div class="hint">权重按比例随机抽取类型，对之后新刷新/重生的僵尸生效</div>
       <div id="zombieWeightHelp" class="weight-help hidden">
-        <div><b>小姜诗</b>：均衡型，只会普通追击与扑击；经典藏青官服 + 红顶珠官帽 + 小辫子，补子「姜」</div>
-        <div><b>跳跳姜诗</b>：<b>蓄力大跳</b>——追击时短暂下蹲蓄力，随后高高跃起扑向玩家（约 6.5 米跳距，3.5 秒冷却）；血量 0.7 倍、速度 1.15 倍；矮小体型、歪戴小帽 + 两条红色飘带，补子「跳」</div>
-        <div><b>胖姜诗</b>：<b>震地重击</b>——每 1.6 秒举锤砸地，波及身边约 3 米内所有玩家；血量 2.2 倍、伤害 1.5 倍、速度 0.7 倍、击败奖励 2 倍；大肚子 + 粗黑眉 + 大官帽绿顶珠 + 手持木槌，补子「胖」</div>
-        <div><b>疾风姜诗</b>：<b>疾风冲刺</b>——定时沿直线高速冲刺（约 2.2 倍冲刺速度，4.5 秒冷却）；血量 0.55 倍、基础速度 1.25 倍、伤害 0.8 倍、击败奖励 1.5 倍；瘦高体型 + 青色官服 + 长青色飘带 + 腰间小葫芦 + 细长眼，补子「风」</div>
-        <div style="margin-top:6px;color:#7fa5aa">不同僵尸的名字会带上类型前缀（如「胖姜诗·003」），每种类型有独立的模型外观、特殊能力与体型。</div>
+        <div><b>小姜诗</b>：均衡型，只会普通追击与扑击。经典藏青官服 + 红顶珠官帽 + 小辫子，补子「姜」</div>
+        <div><b>跳跳姜诗</b>：<b>蓄力大跳</b>——追击时短暂下蹲蓄力，随后高高跃起扑向玩家（约 6.5 米跳距，3.5 秒冷却）。血量 0.7 倍、速度 1.15 倍。矮小体型、歪戴小帽 + 两条红色飘带，补子「跳」</div>
+        <div><b>胖姜诗</b>：<b>震地重击</b>——每 1.6 秒举锤砸地，波及身边约 3 米内所有玩家。血量 2.2 倍、伤害 1.5 倍、速度 0.7 倍、击败奖励 2 倍。大肚子 + 粗黑眉 + 大官帽绿顶珠 + 手持木槌，补子「胖」</div>
+        <div><b>疾风姜诗</b>：<b>疾风冲刺</b>——定时沿直线高速冲刺（约 2.2 倍冲刺速度，4.5 秒冷却）。血量 0.55 倍、基础速度 1.25 倍、伤害 0.8 倍、击败奖励 1.5 倍。瘦高体型 + 青色官服 + 长青色飘带 + 腰间小葫芦 + 细长眼，补子「风」</div>
+        <div style="margin-top:6px;color:var(--muted)">不同僵尸的名字会带上类型前缀（如「胖姜诗·003」），每种类型有独立的模型外观、特殊能力与体型。</div>
       </div>
     </div>
   </div>
+    </section>
+  </main>
 </div>
-
+<dialog id="confirmAction">
+  <form method="dialog">
+    <h2 id="confirmTitle"></h2><p id="confirmPreview"></p>
+    <div class="row"><button class="ghost" value="cancel" autofocus>取消</button><button id="confirmOK" value="ok">确认</button></div>
+  </form>
+</dialog>
 <script src="/admin/online.js"></script>
-<script>
-(function () {
-  "use strict";
-  const $ = (id) => document.getElementById(id);
-  const views = { checking: $("viewChecking"), login: $("viewLogin"), change: $("viewChange"), panel: $("viewPanel") };
-  let npcMax = 200;
-  const PERSONALITY_KEYS = ["sprinter", "stroller", "explorer", "jumper", "loafer"];
-  const ZOMBIE_WEIGHT_KEYS = ["normal", "hopper", "tank", "runner"];
-  const ZOMBIE_CFG_DEFAULT = {
-    minAlive: 4, maxAlive: 32, perPlayer: 4, respawnS: 6, spawnMinDist: 25,
-    hp: 80, walkSpeed: 1.8, chaseSpeed: 3.4, attackDamage: 6, attackInterval: 1, reward: 5,
-    weights: { normal: 50, hopper: 20, tank: 15, runner: 15 },
-  };
-  const ZOMBIE_NUM_KEYS = ["minAlive", "maxAlive", "perPlayer", "respawnS", "spawnMinDist",
-    "hp", "walkSpeed", "chaseSpeed", "attackDamage", "attackInterval", "reward"];
-
-  function updateZombieWeightPercents() {
-    let total = 0;
-    const vals = {};
-    for (const k of ZOMBIE_WEIGHT_KEYS) {
-      const v = Math.max(0, Number($("zw_" + k).value) || 0);
-      vals[k] = v;
-      total += v;
-    }
-    for (const k of ZOMBIE_WEIGHT_KEYS) {
-      $("zwp_" + k).textContent = total > 0 ? Math.round(vals[k] / total * 100) + "%" : "—";
-    }
-  }
-  function fillZombieWeights(weights) {
-    for (const k of ZOMBIE_WEIGHT_KEYS) {
-      const v = weights && weights[k] != null ? weights[k] : ZOMBIE_CFG_DEFAULT.weights[k];
-      $("zw_" + k).value = String(v);
-      $("zwp_" + k).textContent = "";
-    }
-    updateZombieWeightPercents();
-  }
-  for (const k of ZOMBIE_WEIGHT_KEYS) {
-    $("zw_" + k).addEventListener("input", updateZombieWeightPercents);
-  }
-
-  function updateWeightPercents() {
-    let total = 0;
-    const vals = {};
-    for (const k of PERSONALITY_KEYS) {
-      const v = Math.max(0, Number($("w_" + k).value) || 0);
-      vals[k] = v;
-      total += v;
-    }
-    for (const k of PERSONALITY_KEYS) {
-      $("p_" + k).textContent = total > 0 ? Math.round(vals[k] / total * 100) + "%" : "—";
-    }
-  }
-
-  function fillWeights(weights) {
-    for (const k of PERSONALITY_KEYS) {
-      const v = weights && weights[k] != null ? weights[k] : 0;
-      $("w_" + k).value = String(v);
-      $("p_" + k).textContent = "";
-    }
-    updateWeightPercents();
-  }
-  for (const k of PERSONALITY_KEYS) {
-    $("w_" + k).addEventListener("input", updateWeightPercents);
-  }
-
-  const historyChart = window.createOnlineChart?.(api, showView);
-  function showView(name) {
-    if (name !== "panel") historyChart?.stop();
-    for (const k of Object.keys(views)) views[k].classList.toggle("hidden", k !== name);
-  }
-  function setMsg(el, text, ok) {
-    el.textContent = text || "";
-    el.className = "msg " + (ok ? "ok" : "err");
-  }
-
-  async function api(method, path, body) {
-    const opts = { method, credentials: "same-origin", cache: "no-store", headers: {} };
-    if (body !== undefined) {
-      opts.headers["Content-Type"] = "application/json";
-      opts.body = JSON.stringify(body);
-    }
-    const res = await fetch(path, opts);
-    let data = null;
-    try { data = await res.json(); } catch (e) {}
-    return { status: res.status, data: data || {} };
-  }
-
-  async function loadStatus() {
-    const response = await api("GET", "/api/admin/status").catch(() => null);
-    if (!response || response.status >= 500) {
-      showView("checking");
-      $("viewChecking").textContent = "正在重新连接服务器…";
-      window.setTimeout(loadStatus, 2000);
-      return;
-    }
-    const { data } = response;
-    npcMax = Number(data.npcMax) || 200;
-    if (!data.loggedIn) { showView("login"); return; }
-    if (data.mustChangePassword) { showView("change"); return; }
-    showPanel(data);
-  }
-
-  function showPanel(status) {
-    showView("panel");
-    if (historyChart) historyChart.load();
-    else $("historyNote").textContent = "趋势组件加载失败，请刷新页面。";
-    $("whoami").textContent = "已登录：" + (status.username || "zhongpao");
-    const input = $("npcCount");
-    input.max = String(npcMax);
-    if (document.activeElement !== input) input.value = String(status.npcCount ?? 0);
-    $("npcHint").textContent = "NPC 会在校园里随机走动、停留、跳跃；数量范围 0~" + npcMax;
-    const teamMaxInput = $("teamMax");
-    if (document.activeElement !== teamMaxInput) teamMaxInput.value = String(status.teamMax ?? 4);
-    $("defenseMaxRooms").value = String(status.defenseMaxRooms ?? 5);
-    $("defenseMaxRoomsMsg").textContent = "";
-    const zc = status.zombieConfig || {};
-    window.__zombieCfg = Object.assign({}, ZOMBIE_CFG_DEFAULT, zc, {
-      weights: Object.assign({}, ZOMBIE_CFG_DEFAULT.weights, zc.weights || {}),
-    });
-    for (const k of ZOMBIE_NUM_KEYS) {
-      const el = $("zp_" + k);
-      if (el && document.activeElement !== el) el.value = String(window.__zombieCfg[k]);
-    }
-    fillZombieWeights(window.__zombieCfg.weights);
-    fillWeights(status.npcWeights);
-    loadPlayers();
-    loadChat();
-  }
-
-  let chatBusy = false;
-  async function loadChat() {
-    if (chatBusy) return;
-    chatBusy = true;
-    try { await loadChatTask(); } finally { chatBusy = false; }
-  }
-
-  async function loadChatTask() {
-    const box = $("chatLog");
-    const nearBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
-    const { status, data } = await api("GET", "/api/admin/chat");
-    if (status === 401) { showView("login"); return; }
-    if (status === 403 && data.error === "must_change_password") { showView("change"); return; }
-    if (!data.ok) { box.innerHTML = '<div class="hint">加载失败</div>'; return; }
-    const msgs = data.messages || [];
-    $("chatCount").textContent = `(共 ${data.total ?? msgs.length} 条)`;
-    if (!msgs.length) { box.innerHTML = '<div class="hint">暂无聊天记录</div>'; return; }
-    const pad = (x) => String(x).padStart(2, "0");
-    const frag = document.createDocumentFragment();
-    for (const m of msgs) {
-      const row = document.createElement("div");
-      row.className = "chat-row";
-      const meta = document.createElement("span");
-      meta.className = "chat-meta";
-      const d = new Date((Number(m.ts) || 0) * 1000);
-      const timeStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-      const kindLabel = m.kind === "announce" ? "公告" : m.kind === "system" ? "系统" : (m.scope === "near" ? "附近" : "全服");
-      const who = m.kind === "say" ? (m.name || "?") : (m.kind === "announce" ? (m.name || "管理员") : "系统");
-      meta.textContent = `[${timeStr}] [${kindLabel}] ${who}: `;
-      const text = document.createElement("span");
-      text.textContent = m.text || "";
-      row.append(meta, text);
-      frag.appendChild(row);
-    }
-    box.innerHTML = "";
-    box.appendChild(frag);
-    if (nearBottom) box.scrollTop = box.scrollHeight;
-  }
-
-  let playersBusy = false;
-  async function loadPlayers() {
-    if (playersBusy) return;
-    playersBusy = true;
-    try { await loadPlayersTask(); } finally { playersBusy = false; }
-  }
-
-  async function loadPlayersTask() {
-    const { status, data } = await api("GET", "/api/admin/players");
-    if (status === 401) { showView("login"); return; }
-    if (status === 403 && data.error === "must_change_password") { showView("change"); return; }
-    const list = $("playerList");
-    if (!data.ok) { list.innerHTML = '<div class="hint">加载失败</div>'; return; }
-    const players = data.players || [];
-    $("playerCount").textContent = `(${players.length} 人)`;
-    if (!players.length) { list.innerHTML = '<div class="hint">暂无在线玩家</div>'; }
-    else {
-      list.innerHTML = "";
-      for (const p of players) {
-        const row = document.createElement("div");
-        row.className = "player";
-        const left = document.createElement("span");
-        left.textContent = p.name;
-        const idTag = document.createElement("small");
-        idTag.textContent = "#" + p.id;
-        left.appendChild(idTag);
-        const areaTag = document.createElement("small");
-        areaTag.textContent = "所在区域：" + (p.area || "未知区域") + (p.room && p.room !== "自由漫游" ? " · 房间：" + p.room : "");
-        left.appendChild(areaTag);
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "danger";
-        btn.textContent = "踢出";
-        btn.addEventListener("click", async () => {
-          if (!confirm("确定踢出 " + p.name + " 吗？")) return;
-          btn.disabled = true;
-          const r = await api("POST", "/api/admin/kick", { id: p.id });
-          if (r.data.ok) loadPlayers(); else { btn.disabled = false; alert("操作失败：" + (r.data.error || r.status)); }
-        });
-        row.append(left, btn);
-        list.appendChild(row);
-      }
-    }
-    const ul = $("npcList");
-    ul.innerHTML = "";
-    const n = Number(data.npcCount) || 0;
-    if (n > 0) {
-      const li = document.createElement("li");
-      li.textContent = "当前在线 NPC：" + n + "（伪装为普通用户）";
-      ul.appendChild(li);
-    }
-  }
-
-  $("loginForm").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const username = $("loginUser").value.trim();
-    const password = $("loginPass").value;
-    setMsg($("loginMsg"), "登录中…", true);
-    const { status, data } = await api("POST", "/api/admin/login", { username, password });
-    if (data.ok) {
-      setMsg($("loginMsg"), "", true);
-      $("loginPass").value = "";
-      if (data.mustChangePassword) showView("change");
-      else loadStatus();
-    } else {
-      setMsg($("loginMsg"), status === 429 ? "尝试次数过多，请稍后再试" : "用户名或密码错误", false);
-    }
-  });
-
-  $("changeForm").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const p1 = $("newPass").value, p2 = $("newPass2").value;
-    if (p1.length < 6) { setMsg($("changeMsg"), "密码至少 6 位", false); return; }
-    if (p1 !== p2) { setMsg($("changeMsg"), "两次输入的密码不一致", false); return; }
-    const { data } = await api("POST", "/api/admin/change-password", { newPassword: p1 });
-    if (data.ok) {
-      setMsg($("changeMsg"), "密码已修改", true);
-      $("newPass").value = ""; $("newPass2").value = "";
-      showView("login");
-      setMsg($("loginMsg"), "密码已修改，请用新密码登录", true);
-    } else {
-      setMsg($("changeMsg"), "修改失败：" + (data.error || ""), false);
-    }
-  });
-
-  $("logoutBtn").addEventListener("click", async () => {
-    const result = await api("POST", "/api/admin/logout", {}).catch(() => null);
-    if (!result?.data.ok) {
-      window.alert("退出失败，请稍后重试");
-      return;
-    }
-    showView("login");
-    setMsg($("loginMsg"), "已退出登录", true);
-  });
-
-  window.setInterval(() => {
-    if (views.panel.classList.contains("hidden")) return;
-    loadPlayers();
-    loadChat();
-  }, 1000);
-
-  $("announceBtn").addEventListener("click", async () => {
-    const text = $("announceText").value.trim();
-    if (!text) { setMsg($("announceMsg"), "请输入公告内容", false); return; }
-    const { data } = await api("POST", "/api/admin/announce", { text });
-    if (data.ok) { setMsg($("announceMsg"), "已广播", true); $("announceText").value = ""; loadChat(); }
-    else setMsg($("announceMsg"), "发送失败：" + (data.error || ""), false);
-  });
-
-  $("npcApply").addEventListener("click", async () => {
-    const val = Number($("npcCount").value);
-    if (!Number.isFinite(val)) { setMsg($("npcMsg"), "请输入数字", false); return; }
-    const count = Math.max(0, Math.min(npcMax, Math.round(val)));
-    const { data } = await api("POST", "/api/admin/npc", { count });
-    if (data.ok) {
-      setMsg($("npcMsg"), "已设置 NPC 数量：" + data.npcCount, true);
-      $("npcCount").value = String(data.npcCount);
-      loadPlayers();
-    } else setMsg($("npcMsg"), "设置失败：" + (data.error || ""), false);
-  });
-
-  $("teamMaxApply").addEventListener("click", async () => {
-    const val = Number($("teamMax").value);
-    if (!Number.isFinite(val) || val < 2 || val > 40 || Math.round(val) !== val) {
-      setMsg($("teamMaxMsg"), "请输入 2~40 的整数", false);
-      return;
-    }
-    const { data } = await api("POST", "/api/admin/team-max", { teamMax: val });
-    if (data.ok) {
-      setMsg($("teamMaxMsg"), "已设置队伍上限：" + data.teamMax + " 人", true);
-      $("teamMax").value = String(data.teamMax);
-    } else setMsg($("teamMaxMsg"), "设置失败：" + (data.error || ""), false);
-  });
-
-  $("defenseLimitForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const field = $("defenseMaxRooms"), apply = $("defenseMaxRoomsApply"), feedback = $("defenseMaxRoomsMsg");
-    if (apply.disabled) return;
-    const value = field.valueAsNumber;
-    if (!Number.isInteger(value) || value < 1 || value > 64) {
-      setMsg(feedback, "请输入 1 到 64 之间的整数。", false);
-      field.focus();
-      return;
-    }
-    field.disabled = apply.disabled = true;
-    setMsg(feedback, "正在保存…", true);
-    try {
-      const {status, data} = await api("POST", "/api/admin/defense-max-rooms", {defenseMaxRooms: value});
-      if (status === 401) return showView("login");
-      if (status === 403 && data.error === "must_change_password") return showView("change");
-      if (!data.ok) return setMsg(feedback, "保存失败，请检查房间上限后重试。", false);
-      field.value = String(data.defenseMaxRooms);
-      setMsg(feedback, "房间上限已设为 " + data.defenseMaxRooms + " 间。", true);
-    } catch {
-      setMsg(feedback, "连接服务器失败，请稍后重试。", false);
-    } finally {
-      field.disabled = apply.disabled = false;
-    }
-  });
-
-  $("zombieApply").addEventListener("click", async () => {
-    const cfg = Object.assign({}, window.__zombieCfg || ZOMBIE_CFG_DEFAULT);
-    for (const k of ZOMBIE_NUM_KEYS) cfg[k] = Number($("zp_" + k).value);
-    const { data } = await api("POST", "/api/admin/zombie-config", { config: cfg });
-    if (data.ok) {
-      window.__zombieCfg = data.zombieConfig;
-      setMsg($("zombieMsg"), "已保存僵尸模式参数", true);
-      for (const k of ZOMBIE_NUM_KEYS) {
-        const el = $("zp_" + k);
-        if (el) el.value = String(window.__zombieCfg[k]);
-      }
-      fillZombieWeights(window.__zombieCfg.weights);
-    } else setMsg($("zombieMsg"), "保存失败：" + (data.error || ""), false);
-  });
-
-  $("zombieWeightApply").addEventListener("click", async () => {
-    const cfg = Object.assign({}, window.__zombieCfg || ZOMBIE_CFG_DEFAULT, { weights: {} });
-    for (const k of ZOMBIE_WEIGHT_KEYS) cfg.weights[k] = Number($("zw_" + k).value);
-    const { data } = await api("POST", "/api/admin/zombie-config", { config: cfg });
-    if (data.ok) {
-      window.__zombieCfg = data.zombieConfig;
-      setMsg($("zombieWeightMsg"), "已保存僵尸类型分布", true);
-    } else setMsg($("zombieWeightMsg"), "保存失败：" + (data.error || ""), false);
-  });
-
-  $("zombieWeightHelpBtn").addEventListener("click", () => {
-    const help = $("zombieWeightHelp");
-    const show = help.classList.toggle("hidden") === false;
-    $("zombieWeightHelpBtn").textContent = show ? "收起说明" : "类型说明";
-  });
-
-  document.querySelectorAll(".modeTab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tab = btn.getAttribute("data-tab");
-      document.querySelectorAll(".modeTab").forEach((b) => b.classList.toggle("active", b === btn));
-      $("tabFree").classList.toggle("hidden", tab !== "free");
-      $("tabJiangshi").classList.toggle("hidden", tab !== "jiangshi");
-      $("tabDefense").classList.toggle("hidden", tab !== "defense");
-    });
-  });
-
-  $("weightHelpBtn").addEventListener("click", () => {
-    const help = $("weightHelp");
-    const show = help.classList.toggle("hidden") === false;
-    $("weightHelpBtn").textContent = show ? "收起说明" : "性格说明";
-  });
-
-  $("weightApply").addEventListener("click", async () => {
-    const weights = {};
-    for (const k of PERSONALITY_KEYS) {
-      const v = Number($("w_" + k).value);
-      if (!Number.isFinite(v) || v < 0) { setMsg($("weightMsg"), "权重必须是非负数字", false); return; }
-      weights[k] = Math.round(v);
-    }
-    const total = PERSONALITY_KEYS.reduce((s, k) => s + weights[k], 0);
-    if (total <= 0) { setMsg($("weightMsg"), "权重总和必须大于 0", false); return; }
-    const { data } = await api("POST", "/api/admin/npc-weights", { weights });
-    if (data.ok) {
-      setMsg($("weightMsg"), "已保存（对新生成的 NPC 生效）", true);
-      fillWeights(data.npcWeights || weights);
-    } else setMsg($("weightMsg"), "保存失败：" + (data.error || ""), false);
-  });
-
-  loadStatus();
-})();
-</script>
+<script src="/admin/console.js"></script>
 </body>
 </html>

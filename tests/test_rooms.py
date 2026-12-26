@@ -27,6 +27,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         hub = self.hub = object.__new__(app.CampusHub)
         hub.clients = {}
+        hub.chat_history = []
         hub.fun_listeners = set()
         hub.teams = {}
         hub.rooms = {}
@@ -41,6 +42,10 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         server.router.add_get("/", app.index)
         server.router.add_get("/campus/ws", hub.handle_ws)
         server.router.add_get("/api/rooms", hub.api_rooms)
+        server.router.add_get("/api/admin/players", hub.api_admin_players)
+        server.router.add_get("/api/admin/chat", hub.api_admin_chat)
+        server.router.add_post("/api/admin/announce", hub.api_admin_announce)
+        server.router.add_post("/api/admin/kick", hub.api_admin_kick)
         server.router.add_get("/api/admin/status", hub.api_admin_status)
         server.router.add_get("/api/admin/online-history", hub.api_admin_online_history)
         server.router.add_post("/api/admin/defense-max-rooms", hub.api_admin_defense_max_rooms)
@@ -511,6 +516,79 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             for query in ("?range=custom&start=0&end=1", "?range=bad", "?range=custom"):
                 async with self.client.get(url+query) as response:
                     self.assertEqual(response.status, 400)
+
+    async def test_admin_chat_and_room_actions(self):
+        base = "/api/admin/"
+        for name in ("players", "chat"):
+            self.assertEqual((await self.client.get(base + name)).status, 401)
+        for name in ("kick", "announce"):
+            self.assertEqual((await self.client.post(base + name, json={})).status, 401)
+        a, b = await self.connect(), await self.connect()
+        for ws, rid in ((a, 0), (b, 102)):
+            await ws.send_json(["join", "班级" + str(rid), 1, rid])
+            await self.read_until(ws, "room_info")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, "CHAT_HISTORY_FILE", Path(tmp) / "chat.jsonl"), \
+                patch.object(self.hub, "_admin_session", return_value={"username": "test"}):
+            self.hub.admin_config["mustChangePassword"] = True
+            self.assertEqual((await self.client.get(base+"players")).status, 403)
+            self.hub.admin_config["mustChangePassword"] = False
+            data = await (await self.client.get(base+"players")).json()
+            self.assertEqual({r["id"] for r in data["rooms"]}, self.system_rooms)
+            players = {p["roomId"]: p for p in data["players"]}
+            self.assertEqual(set(players), {0, 102})
+            self.assertEqual(players[102]["campus"], "zh2z")
+            self.assertEqual(players[0]["mode"], "free")
+            for audience, status in (({}, 400), ({"campus": ""}, 400), ({"all": True, "roomId": 0}, 400),
+                                     ({"roomId": 999999}, 409), ({"campus": "zh2z", "roomId": 0}, 409),
+                                     ({"roomId": 1}, 409), ({"roomId": False}, 400)):
+                result = await self.client.post(base+"announce", json={"text": "取消", "audience": audience})
+                self.assertEqual(result.status, status)
+            for audience, ws, title in [({"roomId": 0}, a, "一中"), ({"campus": "zh2z", "mode": "free"}, b, "二中")]:
+                result = await self.client.post(base+"announce", json={"text": title, "audience": audience})
+                self.assertEqual((await result.json())["delivered"], 1)
+                self.assertEqual((await self.read_until(ws, "system_say"))[-1], ["system_say", title])
+            self.hub._record_chat("say", "同学", "你好", room=self.hub.rooms[102])
+            self.assertEqual(len(self.hub._load_chat_history()), 3)
+            for query, expected in (("roomId=0", ["一中"]), ("campus=zh2z&kind=announce", ["二中"]),
+                                    ("mode=free&limit=1", ["你好"]), ("campus=zhyz&roomId=102", [])):
+                response = await self.client.get(base+"chat?"+query)
+                self.assertEqual([m["text"] for m in (await response.json())["messages"]], expected)
+            target = {key: players[102][key] for key in ("id", "name", "roomId")}
+            for change in ({"roomId": 0}, {"name": "其他人"}):
+                result = await self.client.post(base+"kick", json={**target, **change})
+                self.assertEqual(result.status, 409)
+            self.assertTrue((await (await self.client.post(base+"kick", json=target)).json())["ok"])
+
+    async def test_admin_campus_history_and_legacy_coop(self):
+        for rid in (0, 103):
+            ws = await self.connect()
+            await ws.send_json(["join", "测试", 1, rid])
+            await self.read_until(ws, "room_info")
+        for escape in (True, False):
+            ws = await self.connect()
+            rid = await self.create(ws)
+            await self.join(ws, rid)
+            self.hub.rooms[rid].escape = escape
+        counts = self.hub._online_by_campus()
+        self.assertEqual(counts[""], [1, 1, 1, 1])
+        self.assertEqual(counts["zh2z"], [0, 1, 0, 0])
+        history = app.online_history
+        url = "/api/admin/online-history?range=1h&campus="
+        with tempfile.TemporaryDirectory() as tmp, patch.object(history, "FILE", Path(tmp) / "stats.sqlite3"), \
+                patch.object(self.hub, "_admin_session", return_value={"username": "test"}):
+            now = int(time.time())
+            history.record(now - 120, (3, 2, 6))
+            history.record(now - 60, (1, 1, 2), counts)
+            points = (await (await self.client.get(url)).json())["points"]
+            self.assertEqual(points[0][1:], [3, 2, None, None, 6])
+            self.assertEqual(points[1][1:], [1, 1, 1, 1, 0])
+            self.assertEqual(points[-1][1:], points[1][1:])
+            points = (await (await self.client.get(url+"zh2z")).json())["points"]
+            self.assertEqual(len(points), 2)
+            self.assertEqual(points[0][1:], [0, 1, 0, 0, 0])
+            self.assertEqual((await self.client.get(url+"invalid")).status, 400)
+            response = await self.client.get("/api/admin/players")
+            self.assertEqual({p["mode"] for p in (await response.json())["players"]}, set(history.MODES))
 
     async def test_admin_room_cap_persists_without_evicting(self):
         endpoint = "/api/admin/defense-max-rooms"

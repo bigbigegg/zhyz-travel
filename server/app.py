@@ -1526,7 +1526,7 @@ class CampusHub:
                 out.append(rec)
         return out
 
-    def _record_chat(self, kind: str, name: str, text: str, scope: str = "") -> None:
+    def _record_chat(self, kind: str, name: str, text: str, scope: str = "", *, room=None, audience=None) -> None:
         """记录聊天/系统消息：内存保留最近 CHAT_HISTORY_MAX 条，并追加写入 jsonl 文件。"""
         rec = {
             "ts": int(time.time()),
@@ -1535,6 +1535,13 @@ class CampusHub:
             "scope": scope,
             "text": str(text)[:CHAT_HISTORY_TEXT_MAX],
         }
+        if room is not None:
+            rec.update(roomId=room.id, room=room.name, campus=room.campus, mode=self._admin_mode(room))
+        if audience is not None:
+            rec["audience"] = audience
+            for key in ("campus", "mode"):
+                if key in audience:
+                    rec[key] = audience[key]
         self.chat_history.append(rec)
         if len(self.chat_history) > CHAT_HISTORY_MAX:
             del self.chat_history[: len(self.chat_history) - CHAT_HISTORY_MAX]
@@ -1621,8 +1628,11 @@ class CampusHub:
 
     async def api_admin_status(self, request: web.Request) -> web.Response:
         sess = self._admin_session(request)
+        if not sess:
+            return web.json_response({"loggedIn": False, "defenseMaxRooms": self._defense_max_rooms()},
+                                     headers={"Cache-Control": "no-store"})
         return web.json_response({
-            "loggedIn": bool(sess),
+            "loggedIn": True,
             "mustChangePassword": bool(self.admin_config.get("mustChangePassword")),
             "username": self.admin_config.get("username", ADMIN_USERNAME),
             "npcCount": len(self.npcs),
@@ -1631,7 +1641,7 @@ class CampusHub:
             "teamMax": self._team_max(),
             "defenseMaxRooms": self._defense_max_rooms(),
             "zombieConfig": self._zombie_config(),
-        })
+        }, headers={"Cache-Control": "no-store"})
 
     async def api_admin_login(self, request: web.Request) -> web.Response:
         try:
@@ -1670,7 +1680,7 @@ class CampusHub:
 
     async def api_admin_change_password(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request, allow_must_change=True)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -1696,18 +1706,31 @@ class CampusHub:
         resp.del_cookie(self.admin_cookie, path="/")
         return resp
 
-    def _online_counts(self):
-        counts = {"free": 0, "jiangshi": 0, "defense": 0}
+    @staticmethod
+    def _admin_mode(room):
+        return "escape" if room.escape else room.mode_id
+
+    def _online_by_campus(self):
+        counts = {key: [0] * len(online_history.MODES) for key in ("", *defense.CAMPUSES)}
         for player in self._joined_players(self):
             room = self.rooms.get(player.room_id)
             if room and not player.ws.closed:
-                counts[room.mode_id] += 1
-        return counts["free"], counts["jiangshi"], counts["defense"]
+                i = online_history.MODES.index(self._admin_mode(room))
+                counts[""][i] += 1
+                counts[room.campus][i] += 1
+        return counts
+
+    def _online_counts(self):
+        free, zombie, defense_count, escape_count = self._online_by_campus()[""]
+        return free, zombie, defense_count + escape_count
 
     async def online_history_loop(self):
         while True:
             try:
-                await asyncio.to_thread(online_history.record, int(time.time()), self._online_counts())
+                samples = self._online_by_campus()
+                free, zombie, defense_count, escape_count = samples[""]
+                await asyncio.to_thread(online_history.record, int(time.time()),
+                                        (free, zombie, defense_count + escape_count), samples)
             except Exception as exc:
                 log("online history sample failed: %r", exc)
             await asyncio.sleep(online_history.PERIOD)
@@ -1730,9 +1753,13 @@ class CampusHub:
             start, end = now - online_history.RANGES[option], now
         else:
             raise web.HTTPBadRequest()
-        data = await asyncio.to_thread(online_history.query, start, end)
+        campus = request.query.get("campus")
+        if campus and campus not in defense.CAMPUSES:
+            raise web.HTTPBadRequest()
+        data = await asyncio.to_thread(online_history.query, start, end, campus)
         if option != "custom":
-            point = (now, *self._online_counts())
+            point = ((now, *self._online_counts()) if campus is None
+                     else (now, *self._online_by_campus()[campus], 0))
             if data["points"] and data["points"][-1][0] == now:
                 data["points"][-1] = point
             else:
@@ -1741,21 +1768,36 @@ class CampusHub:
 
     async def api_admin_players(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
-        players = []
+        players, rooms = [], []
         for p in self._joined_players(self):
-            pos = p.position()
-            area = _area_name_for_position(pos[0], pos[2]) if pos else "未知区域"
             room = self.rooms.get(p.room_id)
-            if room and room.campus != "zhyz":
-                area = defense.CAMPUSES[room.campus]["full"]
-            players.append({"id": p.id, "name": p.name, "area": area, "room": room.name if room else ""})
-        return web.json_response({"ok": True, "players": players, "npcCount": len(self.npcs)})
+            if not room or p.ws.closed:
+                continue
+            pos = p.position()
+            area = (defense.CAMPUSES[room.campus]["full"] if room.campus != "zhyz" else
+                    _area_name_for_position(pos[0], pos[2]) if pos else "未知区域")
+            players.append({"id": p.id, "name": p.name, "area": area, "room": room.name,
+                            "roomId": room.id, "campus": room.campus, "mode": self._admin_mode(room),
+                            "hp": p.hp, "owner": p.id == room.owner_id})
+        for room in self.rooms.values():
+            state = room.mode_state
+            rooms.append({"id": room.id, "name": room.name, "campus": room.campus,
+                          "mode": self._admin_mode(room), "max": room.max_players,
+                          "loading": len(room.reservations), "visibility": room.visibility,
+                          "owner": room.owner_name, "theme": room.theme, "system": room.system,
+                          "phase": state.get("phase", "ready"), "wave": state.get("wave", 0),
+                          "enemies": sum(not z.get("dead") and not z.get("hidden") for z in room.zombies)})
+        return web.json_response({
+            "ok": True, "players": players, "rooms": rooms, "npcCount": len(self.npcs),
+            "defenseMaxRooms": self._defense_max_rooms(), "env": _server_env(),
+            "campuses": {k: v["name"] for k, v in defense.CAMPUSES.items()},
+        }, headers={"Cache-Control": "no-store"})
 
     async def api_admin_kick(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -1765,6 +1807,8 @@ class CampusHub:
         target = next((p for p in self.clients.values() if p.id == target_id), None)
         if target is None:
             return web.json_response({"ok": False, "error": "not_found"}, status=404)
+        if body.get("roomId", target.room_id) != target.room_id or body.get("name", target.name) != target.name:
+            return web.json_response({"ok": False, "error": "moved"}, status=409)
         name = target.name
         try:
             await target.ws.close(code=4008, message=b"kicked")
@@ -1775,37 +1819,70 @@ class CampusHub:
 
     async def api_admin_chat(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             limit = int(request.query.get("limit", str(CHAT_HISTORY_MAX)))
         except ValueError:
             limit = CHAT_HISTORY_MAX
         limit = max(1, min(CHAT_HISTORY_MAX, limit))
-        messages = self.chat_history[-limit:]
-        return web.json_response({"ok": True, "total": len(self.chat_history), "messages": messages})
+        history = self.chat_history
+        for field in ("campus", "mode", "roomId", "kind"):
+            value = request.query.get(field, "")
+            if value:
+                history = [m for m in history if str(m.get(field, "")) == value]
+        return web.json_response({"ok": True, "total": len(history), "messages": history[-limit:]},
+                                 headers={"Cache-Control": "no-store"})
 
     async def api_admin_announce(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
         except Exception:
             return web.json_response({"ok": False, "error": "bad_request"}, status=400)
-        text = str(body.get("text") or "").strip()[:160]
-        if not text:
-            return web.json_response({"ok": False, "error": "empty"}, status=400)
+        if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+            raise web.HTTPBadRequest()
+        text = body["text"].strip()
+        if not text or len(text) > 160:
+            return web.json_response({"ok": False, "error": "length"}, status=400)
+        # Missing scope is the previous all-server API. An explicit invalid or
+        # expired target must never turn into an all-server announcement.
+        audience = body.get("audience", {"all": True})
+        if not isinstance(audience, dict) or not audience:
+            raise web.HTTPBadRequest()
+        campus, mode, rid = (audience.get(k) for k in ("campus", "mode", "roomId"))
+        if "all" in audience:
+            if len(audience) != 1 or audience["all"] is not True:
+                raise web.HTTPBadRequest()
+        elif (set(audience) - {"campus", "mode", "roomId"}
+              or "campus" in audience and (not isinstance(campus, str) or campus not in defense.CAMPUSES)
+              or "mode" in audience and mode not in online_history.MODES
+              or "roomId" in audience and type(rid) is not int):
+            raise web.HTTPBadRequest()
+        def matches(room):
+            return ((campus is None or campus == room.campus) and
+                    (mode is None or mode == self._admin_mode(room)) and
+                    (rid is None or rid == room.id))
+        targets = {r.id for r in self.rooms.values() if matches(r)}
+        if rid is not None and rid not in targets:
+            return web.json_response({"ok": False, "error": "stale_room"}, status=409)
+        recipients = [p for p in self._joined_players(self) if p.room_id in targets and not p.ws.closed]
+        if not recipients:
+            return web.json_response({"ok": False, "error": "no_players"}, status=409)
         payload = compact_json(["system_say", text])
-        self._record_chat("announce", "管理员", text)
-        for player in self._joined_players(self):
-            await self._send_text(player.ws, payload)
-        log("admin announce: %s", text)
-        return web.json_response({"ok": True})
+        self._record_chat("announce", "管理员", text, room=self.rooms.get(rid), audience=audience)
+        delivered = 0
+        for player in recipients:
+            if player.joined and player.room_id in targets and await self._send_text(player.ws, payload):
+                delivered += 1
+        log("admin announcement recipients=%s", delivered)
+        return web.json_response({"ok": True, "delivered": delivered})
 
     async def api_admin_npc(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -1823,7 +1900,7 @@ class CampusHub:
 
     async def api_admin_npc_weights(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -1838,7 +1915,7 @@ class CampusHub:
 
     async def api_admin_team_max(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -1856,7 +1933,7 @@ class CampusHub:
 
     async def api_admin_defense_max_rooms(self, request: web.Request) -> web.Response:
         _, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -1904,7 +1981,7 @@ class CampusHub:
 
     async def api_admin_zombie_config(self, request: web.Request) -> web.Response:
         sess, err = self._admin_guard(request)
-        if err:
+        if err is not None:
             return err
         try:
             body = await request.json()
@@ -2069,7 +2146,7 @@ class CampusHub:
         if scored:
             self._award_points_locked(killer, reward)
         text = f"{killer.name} 击败了 {z['name']}" + (f"，+{reward} 分" if scored else "")
-        self._record_chat("system", "", text)
+        self._record_chat("system", "", text, room=room)
         payload = compact_json(["system_say", text])
         for p in self._joined_players(self, room.id):
             await self._send_text(p.ws, payload)
@@ -2955,7 +3032,7 @@ class CampusHub:
             log("npc %s killed by %s", npc["name"], attacker or "?")
             if attacker:
                 text = f"{attacker} 击败了 {npc['name']}"
-                self._record_chat("system", "", text)
+                self._record_chat("system", "", text, room=self.rooms.get(ROOM_DEFAULT_ID))
                 payload = compact_json(["system_say", text])
                 for recipient in self._joined_players(self, ROOM_DEFAULT_ID):
                     await self._send_text(recipient.ws, payload)
@@ -4251,7 +4328,7 @@ class CampusHub:
                     return
                 player.last_kill_report = now
                 text = f"{killer} 击败了 {player.name}"
-                self._record_chat("system", "", text)
+                self._record_chat("system", "", text, room=self.rooms.get(player.room_id))
                 payload = compact_json(["system_say", text])
                 for recipient in self._joined_players(self, player.room_id):
                     await self._send_text(recipient.ws, payload)
@@ -4391,7 +4468,7 @@ class CampusHub:
                     await self._send_text(player.ws, compact_json(["slow"]))
                     return
                 player.last_say = now
-                self._record_chat("say", player.name, text, scope)
+                self._record_chat("say", player.name, text, scope, room=self.rooms.get(player.room_id))
                 payload = compact_json(["say", player.id, scope, text])
                 for recipient in self._joined_players(self, player.room_id):
                     if scope == "all" or self.is_near(player, recipient):
@@ -5553,7 +5630,7 @@ def make_app() -> web.Application:
     @web.middleware
     async def no_cache_for_code(request: web.Request, handler: Any) -> web.StreamResponse:
         response = await handler(request)
-        if request.path == "/" or request.path.endswith((".html", ".js")):
+        if request.path in ("/", "/admin/console.css") or request.path.endswith((".html", ".js")):
             response.headers["Cache-Control"] = "no-cache"
         return response
 

@@ -1,11 +1,11 @@
-// Draw the four series from the same samples. Never bridge missing intervals.
+// Draw the five series from the same samples. Never bridge missing intervals.
 window.createOnlineChart = function(api, showView) {
   "use strict";
   const $ = id => document.getElementById(id);
   const range = $("historyRange"), form = $("historyDates"), chart = $("historyChart");
   const legend = $("historyLegend"), note = $("historyNote"), stamp = $("historyStamp");
-  const colors = ["#eaffff","#50e4bb","#bb9bff","#ffb65c"];
-  const labels = ["总在线","自由漫游","僵尸模式","校园防线 2126"];
+  const colors = ["#234170","#078975","#9761cb","#ce701a","#3973e4"];
+  const labels = ["总在线","自由漫游","僵尸模式","校园防线","生化大逃亡"];
   const visible = labels.map(()=>true);
   let data, selected, request = 0, timer;
   const keys = labels.map((name,i)=>{
@@ -29,7 +29,7 @@ window.createOnlineChart = function(api, showView) {
     return (date?pad(d.getMonth()+1)+"/"+pad(d.getDate())+" ":"")+pad(d.getHours())+":"+pad(d.getMinutes());
   }
   const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
-  const values=([,a,b,c])=>[a+b+c,a,b,c];
+  const values=([,a,b,c,d,old=0])=>[a+b+(c??0)+(d??0)+old,a,b,c,d];
   const left=32, top=13, bottom=171;
   function draw() {
     if(!data || !chart.clientWidth)return;
@@ -44,7 +44,7 @@ window.createOnlineChart = function(api, showView) {
     chart.setAttribute("viewBox","0 0 "+width+" 202");
     for(let i=0;i<=4;i++){
       const at=y(i*step);
-      nodes.push(`<path d="M${left} ${at}H${right}" stroke="#24434d" stroke-dasharray="${i?'3 4':'none'}"/>
+      nodes.push(`<path d="M${left} ${at}H${right}" stroke="#dbe4ee" stroke-dasharray="${i?'3 4':'none'}"/>
       <text x="${left-8}" y="${at+4}" text-anchor="end">${step*i}</text>`);
     }
     const dates=end-start>86400, ticks=width<420?2:dates?4:6;
@@ -53,28 +53,32 @@ window.createOnlineChart = function(api, showView) {
       nodes.push(`<text x="${x(ts)}" y="193" text-anchor="${i===0?'start':i===ticks?'end':'middle'}">${time(ts,dates).split(" ")[0]}</text>`);
     }
     const gap=i=>i===0 || points[i][0]-points[i-1][0]>interval*2.1;
-    for(const k of [0,1,2,3]){
+    for(const k of [0,1,2,3,4]){
       if(!visible[k])continue;
       const path=[];
       points.forEach(([ts],i)=>{
+        if(counts[i][k]==null)return;
+        const begin=gap(i)||counts[i-1][k]==null;
         const px=x(ts), py=y(counts[i][k]);
-        path.push((gap(i)?"M":"L")+px.toFixed(1)+" "+py.toFixed(1));
-        if(gap(i)&&(i===points.length-1||gap(i+1)))nodes.push(`<circle cx="${px}" cy="${py}" r="3" fill="${colors[k]}"/>`);
+        path.push((begin?"M":"L")+px.toFixed(1)+" "+py.toFixed(1));
+        if(begin&&(i===points.length-1||gap(i+1)||counts[i+1][k]==null))nodes.push(`<circle cx="${px}" cy="${py}" r="3" fill="${colors[k]}"/>`);
       });
-      nodes.push(`<path d="${path.join(' ')}" fill="none" stroke="${colors[k]}" stroke-width="${k?1.8:2.8}" stroke-linejoin="round" stroke-dasharray="${['none','none','6 3','2 3'][k]}"/>`);
+      nodes.push(`<path d="${path.join(' ')}" fill="none" stroke="${colors[k]}" stroke-width="${k?1.8:2.8}" stroke-linejoin="round" stroke-dasharray="${['none','none','6 3','2 3','9 3'][k]}"/>`);
     }
     if(points.length){
       const index=selected??points.length-1;
       const px=x(points[index][0]);
       nodes.push(`<path d="M${px} ${top}V${bottom}" stroke="#a6c5ca80" stroke-dasharray="2 3"/>`);
       counts[index].forEach((value,k)=>{
-        keys[k].textContent=value;
-        if(visible[k])nodes.push(`<circle cx="${px}" cy="${y(value)}" r="${k?3.4:4.4}" stroke="#0c242d" stroke-width="1.5" fill="${colors[k]}"/>`);
+        keys[k].textContent=value??"—";
+        if(value==null)return;
+        if(visible[k])nodes.push(`<circle cx="${px}" cy="${y(value)}" r="${k?3.4:4.4}" stroke="#fff" stroke-width="1.5" fill="${colors[k]}"/>`);
       });
       stamp.textContent=(selected==null && range.value!=="custom"?"当前 ":"")+time(points[index][0],true)+" · 峰值 "+peak+" 人";
       const period=interval>=3600?interval/3600+" 小时":interval/60+" 分钟";
       const unit=interval===30?"每 30 秒采样":"每 "+period+" 取总在线峰值时的各模式人数";
-      note.textContent=unit+" · 仅统计玩家 · 缺失时段留空";
+      note.textContent=unit+(points.some(p=>p[3]===null)
+        ?" · 旧版合作模式人数仅计入总在线，无法分拆":" · 仅统计真人 · 缺失时段留空");
     }else{
       keys.forEach(el=>el.textContent="—");
       stamp.textContent="暂无记录";
@@ -107,12 +111,13 @@ window.createOnlineChart = function(api, showView) {
     chart.replaceChildren();
     keys.forEach(el=>el.textContent="—");
     stamp.textContent="";
+    note.textContent="正在加载在线趋势…";
   }
   async function load(){
     clearTimeout(timer);
     const id=++request;
     const opt=range.value;
-    const params=new URLSearchParams({range:opt});
+    const params=new URLSearchParams({range:opt,campus:$("campus").value});
     if(opt==="custom"){
       const a=Date.parse($("historyFrom").value), b=Date.parse($("historyTo").value);
       if(!(a<b && a>=Date.now()-30*86400000 && a<Date.now())){
