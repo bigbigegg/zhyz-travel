@@ -33,7 +33,7 @@ const window = {
   __roomDream:{sync:(state,ws)=>{assert.equal(ws,socket);hud.push(state);}}
 };
 const context = vm.createContext({
-  window, document, TextEncoder, setInterval(){}, setTimeout(){}, clearTimeout(){},
+  window, document, TextEncoder, performance, clearInterval(){}, setInterval(){}, setTimeout(){}, clearTimeout(){},
   Option:class { constructor(_, value) { this.value = value; } }
 });
 vm.runInContext(menu,context);
@@ -78,15 +78,32 @@ dom.extText.value = "想一场星雨";
 press("Enter");
 assert.deepEqual(last(),["ext_chat","room",0,{text:"想一场星雨"}]);
 assert.equal(dom.extGenerate.disabled,true);
+assert.equal(dom.extActivity.hidden,false);
+assert.match(dom.extElapsed.textContent,/秒/);
+const questionTrace = dom.extHistory.children.at(-1);
+reply("ext_progress",0,"request",{players:2,history:2,source:"live",target:{label:"内院"}});
+assert.match(questionTrace.children[1].children.at(-1).textContent,/DeepSeek.*内院.*最近 2 条消息.*已发布玩法/);
 press("Escape");
 assert.equal(dom.extEditor.open,false);
-reply("ext_reply",0,"要倒计时吗？",["要，十秒。"]);
+assert.match(dom.extHintText.textContent,/等待模型/);
+reply("ext_progress",0,"received",null);
+assert.match(dom.extHintText.textContent,/校验/);
+reply("ext_reply",0,"要倒计时吗？",["要，十秒。","不用。"],true);
+assert.match(dom.extHintText.textContent,/未完成.*确认/);
+assert.equal(dom.extHintTime.textContent,"");
+assert.match(questionTrace.children[0].textContent,/概要.*等待确认/);
 dom.extOpen.onclick();
+assert.match(dom.extStage.textContent,/等你确认/);
 assert.equal(dom.extDraft.hidden,true);
 assert.equal(dom.extGenerate.disabled,false);
 dom.extSuggestions.children[0].onclick();
 dom.extGenerate.onclick();
 assert.deepEqual(last()[3],{text:"要，十秒。"});
+const draftTrace = dom.extHistory.children.at(-1);
+reply("ext_progress",0,"repair",null);
+assert.match(dom.extStage.textContent,/请求模型修正/);
+reply("ext_progress",0,"repaired",null);
+assert.match(dom.extStage.textContent,/重新校验/);
 const dream = {sdk:"2",title:"梦回一中",vars:{星光:0},rules:[
   {when:"room.start",actions:[{type:"atmosphere",light:"dream",weather:"stars"},
     {type:"timer.start",timer:"夜",seconds:10}]},
@@ -94,17 +111,25 @@ const dream = {sdk:"2",title:"梦回一中",vars:{星光:0},rules:[
   {when:"player.choice",choice:"wake",if:[{var:"星光",op:"==",value:0}],actions:[{type:"finish",text:"天亮了"}]}]};
 reply("ext_preview",0,"draft",{answer:"准备好了！",suggestions:[],count:0},dream);
 assert.equal(dom.extDraft.hidden,false);
+assert.match(dom.extHintText.textContent,/未发布/);
+assert.match(draftTrace.children[0].textContent,/未发布/);
 assert.match(dom.extSummary.children[0].textContent,/星雨/);
 assert.match(dom.extSummary.children[2].textContent,/天亮.*星光/);
 send("如果不选呢？");
 reply("ext_reply",0,"会一直等到有人选择。",[]);
 send("把时间延长一点");
 reply("ext_error","稍后重试");
+assert.match(dom.extStage.textContent,/未完成/);
 assert.equal(dom.extText.value,"把时间延长一点");
 assert.equal(dom.extDraft.hidden,false);
 dom.extPublish.onclick();
+assert.match(dom.extStage.textContent,/正在发布/);
+assert.match(draftTrace.children[0].textContent,/正在发布/);
 assert.deepEqual(last(),["ext_publish","room",0,"draft"]);
 reply("ext_state",{instance:"room",revision:1,version:1,sdk:"2",title:"梦回一中"},[]);
+assert.equal(dom.extActivity.hidden,true);
+assert.match(draftTrace.children[0].textContent,/已发布至 v1/);
+assert.equal(dom.extHintText.textContent,"找小愿");
 assert.equal(dom.extDraft.hidden,true);
 assert.equal(dom.extQuest.hidden,true);
 assert.equal(hud.at(-1).title,"梦回一中");
@@ -113,7 +138,7 @@ const hit = {label:"内院",point:[10,3,4],terrain:null,npc:null};
 window.__dreamHost.target = hit;
 send("从这里建桥");
 assert.deepEqual(last()[3],{text:"从这里建桥",target:hit});
-assert.match(dom.extHistory.children.at(-1).textContent,/指向 · 内院/);
+assert.match(dom.extHistory.children.at(-2).textContent,/指向 · 内院/);
 assert.equal(last()[2],1);
 reply("ext_preview",1,"updated",{answer:"已改",suggestions:[],count:0,preserve:false},
   {sdk:"2",title:"桥",rules:[{when:"room.start",actions:[{type:"terrain.create",shape:"bridge",

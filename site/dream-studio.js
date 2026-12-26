@@ -11,7 +11,7 @@
   const overlay = document.createElement("div");
   overlay.id = "dreamHUD";
   document.body.append(overlay);
-  overlay.insertAdjacentHTML("beforeend", '<button id="extHint" hidden>' + spark + ' 找小愿 <kbd>F2</kbd></button>');
+  overlay.insertAdjacentHTML("beforeend", '<button id="extHint" hidden>' + spark + ' <span id="extHintText" aria-live="polite">找小愿</span><small id="extHintTime"></small><kbd>F2</kbd></button>');
   const panel = document.createElement("dialog");
   panel.id = "extEditor";
   panel.setAttribute("aria-labelledby","extHeading");
@@ -21,6 +21,7 @@
       <span id="extRoom"></span>
       <button id="extExpand">展开对话</button>
       <button id="extClose">回到游戏　Esc</button>
+      <div id="extActivity" hidden><strong id="extStage" role="status"></strong><span id="extElapsed"></span></div>
     </div>
     <div class="extColumns">
       <section id="extChat">
@@ -30,7 +31,7 @@
         <div id="extScroll">
           <div id="extWelcome">
             <h3>今晚，想让校园发生什么？</h3>
-            <p>单击场景，用魔法棒告诉我「这里」在哪儿。也可以直接说出愿望，我们一起把它变成现实。</p>
+            <p>双击场景，用魔法棒告诉我「这里」在哪儿。也可以直接说出愿望，我们一起把它变成现实。</p>
           </div>
           <div id="extHistory" role="log" aria-label="创作对话"></div>
           <div id="extSuggestions" aria-label="试试这些想法"></div>
@@ -130,6 +131,23 @@
     #extEditor .extRow,#extEditor .extBar{display:flex;align-items:center;gap:10px;justify-content:space-between}
     #extEditor .extBar{padding:14px var(--pad);border-bottom:1px solid var(--rim);background:#132736}
     #extEditor .extBar svg{color:var(--mint);width:26px;height:26px}
+    #extEditor .extBar{flex-wrap:wrap}
+    #extHint{max-width:94vw;width:max-content}
+    #extActivity{flex:1 0 100%;display:flex;align-items:center;gap:9px;color:#ffda91;font-size:13px}
+    #extHintTime:empty{display:none}
+    #extHintTime,#extElapsed{font-variant-numeric:tabular-nums;white-space:nowrap;color:#b1c9d7}
+    #extActivity.busy,#extHint.busy{color:#9af9e5}
+    #extHint.busy svg{display:none}
+    #extHint.busy::before,#extActivity.busy::before{content:"";width:13px;height:13px;flex:none;
+      border:2px solid #87f3d83d;border-top-color:#87f3d8;border-radius:50%;animation:wishSpin .9s linear infinite}
+    @keyframes wishSpin{to{transform:rotate(360deg)}}
+    @media(prefers-reduced-motion:reduce){#extHint.busy::before,#extActivity.busy::before{animation:none}}
+    #extHistory details{font-size:13px;color:var(--sub);border-left:2px solid #87f3d842;
+      padding:4px 10px;margin:8px 0 12px;line-height:1.65}
+    #extHistory details summary{cursor:pointer}
+    #extHistory details ol{padding-left:20px;margin:7px 0 0}
+    #extHistory details li+li{margin-top:4px}
+    #extHistory .question.answer:before{content:"✦  小愿想先确认一下";color:#ffda91}
     #extRoom{color:var(--sub);font-size:13px;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
     #extEditor :is(button,select){border:1px solid var(--rim);background:#abcfee0b;font:600 13px/1.45 system-ui;
       color:#d0e1ed;padding:7px 12px;margin:0;border-radius:8px;max-width:100%;min-width:0}
@@ -235,7 +253,9 @@
   function show(pointed) {
     if (!available() || panel.open) return;
     window.__dreamHost?.dismiss();
-    const quick = pointed === true && mode.value === "chat" && !pending && !direct();
+    window.__gameMenu.prepareStudio();
+    if (!pending) { unread = ""; displayStatus(); }
+    const quick = pointed === true && mode.value === "chat" && !pending && !clarifying && !failed && !direct();
     panel.classList.toggle("pointed", quick);
     if (quick) window.__dreamGuide?.show();
     updateInput();
@@ -262,7 +282,7 @@
       e.preventDefault();
     }
   }
-  window.__roomStudio = {panel, available, show, keydown};
+  window.__roomStudio = {panel, available, show, keydown, get busy() { return !!pending; }};
   $("extOpen").onclick = show;
   $("extClose").onclick = leave;
   panel.oncancel = e => { e.preventDefault(); leave(); };
@@ -271,6 +291,9 @@
     const item = document.createElement("div");
     item.className = kind;
     item.textContent = value;
+    appendHistory(item);
+  }
+  function appendHistory(item) {
     timeline.append(item);
     while (timeline.childElementCount > 80) timeline.firstChild.remove();
     $("extWelcome").hidden = true;
@@ -297,20 +320,23 @@
     const script = direct(), chat = !script && mode.value === "chat";
     $("extPlace").hidden = script || chat;
     $("extModelName").textContent = chat ? modelName : script ? "手动输入脚本" : "本地探索模板";
-    $("extGenerate").textContent = chat ? "发送 ↑" : "生成预览";
+    $("extGenerate").textContent = pending === "ext_chat" || pending === "ext_preview" ? "进行中…" :
+      chat ? (clarifying ? "回答小愿 ↑" : "发送 ↑") : "生成预览";
     $("extKeys").textContent = mode.value === "script" ? "Ctrl / ⌘ + Enter 预览" : "Enter 发送 · Shift + Enter 换行";
-    text.placeholder = chat && window.__dreamHost?.target ? "想让我对这里做什么？" : chat ? (draft ? "接着修改这份草稿，或先问问我的想法…" : "从一个想法开始，不必先选地点…") :
+    text.placeholder = chat && clarifying ? "选择一个建议或输入你的回答…" :
+      chat && window.__dreamHost?.target ? "想让我对这里做什么？" : chat ? (draft ? "接着修改这份草稿，或先问问我的想法…" : "从一个想法开始，不必先选地点…") :
       script ? "粘贴 SDK 1 或 SDK 2 的 JSON 脚本…" : "描述幸存者人数与探索目标…";
     $("extSharing").textContent = chat ?
       "发送后，模型会收到本轮输入、近期对话、脚本、地图目录、所在区域、魔杖所指物体与区域信息、对局状态。请勿输入隐私信息。" :
       (modelName ? "" : "此连接未启用模型。") + "本次预览仅由游戏服务器处理。";
   }
-  mode.onchange = () => { feedback.textContent = ""; updateInput(); prompts(); text.focus(); };
+  mode.onchange = () => { if (!failed && !clarifying) feedback.textContent = ""; updateInput(); prompts(); text.focus(); };
   text.oninput = () => {
-    if (!pending) feedback.textContent = "";
+    if (!pending && !failed && !clarifying) feedback.textContent = "";
     updateInput();
   };
   function resetDraft() {
+    draftTrace = null;
     draft = null;
     $("extDraft").hidden = $("extApply").hidden = true;
     $("extEmpty").hidden = false;
@@ -319,11 +345,15 @@
     $("extClear").textContent = "清空对话";
   }
   function clearChat() {
+    clarifying = failed = false;
+    unread = "";
+    trace = null;
     window.__dreamHost?.clear();
     resetDraft();
     timeline.replaceChildren();
     text.value = "";
     ideas = opening;
+    displayStatus();
     updateInput();
     prompts();
   }
@@ -400,20 +430,84 @@
     marker.style.top = target.y + "px";
   }
   setInterval(guide, 150);
+  const stages = {
+    ext_chat:"小愿正在整理你的愿望", ext_preview:"正在校验并模拟玩法", ext_publish:"正在发布到房间",
+    ext_rollback:"正在恢复旧版本", ext_disable:"正在停用玩法", ext_clear:"正在清空对话",
+    request:"正在等待模型回复", received:"正在校验模型回复",
+    repair:"正在请求模型修正回复", repaired:"正在重新校验"
+  };
+  let stage, started, ticker, trace, draftTrace, unread = "", clarifying = false, failed = false;
+  function elapsed() {
+    return Math.max(0, Math.floor((performance.now()-started)/1000)) + " 秒";
+  }
+  function clock() {
+    $("extElapsed").textContent = $("extHintTime").textContent = pending ? elapsed() : "";
+  }
+  function displayStatus() {
+    const status = pending ? stages[stage] : failed ? "未完成 · 请查看原因" :
+      clarifying ? "未完成 · 小愿等你确认" : draft ? "草稿未发布 · 等你确认" : "";
+    $("extHintText").textContent = status || unread || "找小愿";
+    $("extStage").textContent = status;
+    $("extActivity").hidden = !status;
+    for (const id of ["extActivity","extHint"]) $(id).classList.toggle("busy", !!pending);
+    clock();
+  }
+  function beginTrace() {
+    const details = document.createElement("details");
+    const title = document.createElement("summary"), steps = document.createElement("ol");
+    details.append(title, steps);
+    trace = {title, steps};
+    appendHistory(details);
+    recordStep("进行中", "已提交愿望，正在整理场景信息。");
+  }
+  function recordStep(label, description, turn = trace) {
+    if (!turn) return;
+    turn.title.textContent = "流程概要 · " + label;
+    const item = document.createElement("li");
+    item.textContent = description;
+    turn.steps.append(item);
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+  function progress(next, context) {
+    if (!["request","received","repair","repaired"].includes(next)) return;
+    stage = next;
+    displayStatus();
+    if (next === "request") {
+      const parts = ["校园地图", context.players + " 人的对局状态"];
+      if (context.here) parts.push("所在位置 " + locationOf(context.here));
+      if (context.target) parts.push("魔杖所指「" + context.target.label + "」");
+      if (context.history) parts.push("最近 " + context.history + " 条消息");
+      if (context.source !== "new") parts.push(context.source === "draft" ? "未发布草稿" : "已发布玩法");
+      recordStep("正在请求模型", "请求 " + modelName + "，随愿望带入" + parts.join("、") + "。");
+    } else if (next === "repair") {
+      recordStep("正在修正", "首次回复未通过校验，已请求模型修正一次。");
+    } else {
+      recordStep("正在校验", next === "received" ? "已收到模型回复，正在检查内容。" : "已收到修正回复，正在重新检查。");
+    }
+  }
   function controls(busy) {
     for (const el of panel.querySelectorAll("button:not(#extClose),select")) el.disabled = busy;
     text.readOnly = busy;
     prompts();
-  }
-  function finish(note) {
-    clearTimeout(timer);
-    pending = null;
-    controls(false);
-    feedback.textContent = note;
+    displayStatus();
     updateInput();
   }
+  function finish(note, result = "") {
+    clearTimeout(timer);
+    clearInterval(ticker);
+    if (pending && !panel.open) unread = result;
+    pending = null;
+    trace = null;
+    controls(false);
+    feedback.textContent = note;
+  }
   function fail(note) {
-    if (pending === "ext_chat") line("note", "这次没有生成回复，输入已保留。");
+    failed = true;
+    if (pending === "ext_publish") recordStep("发布未完成", note, draftTrace);
+    if (pending === "ext_chat") {
+      recordStep("未完成", note);
+      line("note", "这次没有生成回复，输入已保留。");
+    }
     finish(note);
   }
   function reset() {
@@ -426,12 +520,16 @@
   }
   function send(cmd, value, question) {
     if (!available() || pending) return;
-    if (!socket?.send(JSON.stringify([cmd, state.instance, state.revision, value]))) return finish("连接中断，请重试");
-    pending = cmd;
+    if (!socket?.send(JSON.stringify([cmd, state.instance, state.revision, value]))) return fail("连接中断，请重试");
+    pending = stage = cmd;
+    failed = false;
+    started = performance.now();
+    ticker = setInterval(clock, 1000);
     if (question) line("mine", question);
+    if (cmd === "ext_chat") beginTrace();
+    if (cmd === "ext_publish") recordStep("正在发布", "房主已确认，等待房间切换版本。", draftTrace);
     controls(true);
-    feedback.textContent = cmd === "ext_chat" ? modelName + " 正在构思…" :
-      cmd === "ext_preview" ? "正在校验并模拟玩法…" : "正在更新…";
+    feedback.textContent = "";
     // Chat can include one validation repair, with up to 40 seconds per request.
     timer = setTimeout(() => fail("响应超时，请检查房间状态"), cmd === "ext_chat" ? 90000 : 45000);
   }
@@ -442,15 +540,15 @@
       try {
         const script = JSON.parse(text.value.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,"$1"));
         if (new TextEncoder().encode(JSON.stringify(script)).length > 7500)
-          return finish("脚本过长，请缩短至 7500 字节内");
+          return fail("脚本过长，请缩短至 7500 字节内");
         send("ext_preview", {script}, "预览手动输入的脚本");
-      } catch { finish("请检查 JSON 脚本格式"); }
+      } catch { fail("请检查 JSON 脚本格式"); }
       return;
     }
     const description = text.value.trim().replace(/\s+/g," ");
     const limit = mode.value === "chat" ? 1000 : 400;
     if (!description || Array.from(description).length > limit)
-      return finish("请输入 1 至 " + limit + " 字的玩法描述");
+      return fail("请输入 1 至 " + limit + " 字的玩法描述");
     if (mode.value === "chat") {
       const target = window.__dreamHost?.target;
       send("ext_chat", target ? {text:description, target} : {text:description},
@@ -557,19 +655,29 @@
     }
     if (cmd === "ext_error") fail(a);
     if (a === state?.revision && available()) {
+      if (cmd === "ext_progress" && pending === "ext_chat") progress(b, c);
       if (cmd === "ext_cleared" && pending === "ext_clear") {
         clearChat();
         finish("已清空，当前房间的玩法保持不变");
       }
       if (cmd === "ext_reply" && pending === "ext_chat") {
         text.value = "";
-        line("answer", b);
+        clarifying = detail === true;
+        recordStep(clarifying ? "等待确认" : "已回复", (clarifying ? "小愿需要你补充信息。" : "本轮只对话。") +
+          "未修改草稿或房间，用时 " + elapsed() + "。");
+        line(clarifying ? "question answer" : "answer", b);
         ideas = c;
-        finish(draft ? "这次只讨论，草稿未改变" : "");
+        finish(clarifying ? (draft ? "请先回答小愿。右侧仍是上一份草稿。" : "请先回答小愿，再继续创作。") :
+          draft ? "这次只讨论，草稿未改变" : "", "小愿已回复");
         if (panel.open) text.focus();
       }
       if (cmd === "ext_preview" && (pending === "ext_preview" || pending === "ext_chat")) {
         text.value = "";
+        clarifying = false;
+        recordStep("已被后续草稿替换", "此稿未发布，后续修改已生成新稿。", draftTrace);
+        draftTrace = trace;
+        recordStep("草稿未发布 · " + elapsed(), "校验和模拟通过，生成 " + detail.rules.length +
+          " 条规则。此时房间尚未改变。");
         preview(b, c, detail);
         if (c.answer) line("answer", c.answer);
         else line("note", "脚本模拟通过，已生成草稿。");
@@ -582,13 +690,19 @@
       const changed = state.revision !== a.revision;
       state = a;
       if (changed) {
+        if (pending === "ext_publish" && a.version) {
+          recordStep("已发布至 v" + a.version, "房间已切换到 v" + a.version + "，新玩法已生效。", draftTrace);
+        } else {
+          recordStep("草稿已失效", "房间版本已变化。", draftTrace);
+        }
         window.__dreamHost?.clear();
         resetDraft();
         selectPlace();
         if (available()) {
+          failed = clarifying = false;
           if (pending !== "ext_publish") ideas = [];
           line("note", a.version ? "当前房间已切换至 v" + a.version : "已停用玩法，可回滚恢复");
-          finish("");
+          finish("", a.version ? "已切换至 v" + a.version : "已停用玩法");
         }
       }
       render();

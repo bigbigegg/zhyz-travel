@@ -7,7 +7,7 @@
     <div id="wishHello" hidden>
       <strong>✦　小愿　·　你的引路人</strong>
       <p>我亲爱的上帝，你终于回来了。<br>在这里，你拥有至高无上的权力。<br>有什么愿望，尽管告诉我，我来帮你实现。</p>
-      <div style="margin-bottom:14px;color:#bdd3ff;font-size:13px">单击物体或按 Q 指向画面中心，再告诉我想改变什么。</div>
+      <div style="margin-bottom:14px;color:#bdd3ff;font-size:13px">双击物体，或按 Q 指向画面中心，再告诉我想改变什么。</div>
       <section><button id="wishTalk">说出我的愿望</button><button id="wishLater">先四处看看</button></section>
     </div>
     <div id="wishAim" hidden></div>
@@ -39,8 +39,12 @@
   `;
   document.head.append(style);
   const hello=$("wishHello"), card=$("wishTarget"), context=$("wishContext"), aim=$("wishAim");
-  let session, target, timer, press;
+  let session, target, timer, press, firstTap;
+  function resetTaps(){
+    press=firstTap=null;
+  }
   function dismiss(){
+    resetTaps();
     clearInterval(timer);
     hello.hidden=true;
     window.__dreamGuide.hide();
@@ -85,6 +89,7 @@
   }
   function cast(x,y){
     dismiss();
+    if(window.__roomStudio.busy)return window.__roomStudio.show();
     const hit=window.__campusWorld?.pickDreamTarget(x,y);
     if(hit && !hit.terrain && hit.npc==null) {
       hit.label=hit.label.replace(/_·_/g," · ").replace(/_\d+$/,"").replace(/_/g," ").trim() || "校园表面";
@@ -97,19 +102,41 @@
     }
     window.__roomStudio.show(true);
   }
-  // A short click casts. Dragging still rotates the camera; locked view aims at the reticle.
+  // Recognize two short taps ourselves so touch and pointer lock behave like a mouse.
+  // Leave single taps and camera gestures to the game.
   window.addEventListener("pointerdown",e=>{
-    press=null;
-    if(!armed()||e.button!==0||!e.target.matches?.("#stage canvas"))return;
-    const locked=window.__campusDesktop?.locked();
-    press={x:e.clientX,y:e.clientY,locked,id:e.pointerId,at:performance.now()};
+    if(press||e.isPrimary===false||e.button!==0||!e.target.matches?.("#stage canvas")||!armed()){
+      resetTaps();
+      return;
+    }
+    const locked=!!window.__campusDesktop?.locked();
+    press={x:e.clientX,y:e.clientY,locked,id:e.pointerId,type:e.pointerType,at:e.timeStamp,
+      tolerance:e.pointerType==="touch"?14:7,dx:0,dy:0};
     if(locked)e.stopImmediatePropagation();
   },true);
+  window.addEventListener("pointermove",e=>{
+    if(!press||e.pointerId!==press.id)return;
+    press.dx+=e.movementX||0;
+    press.dy+=e.movementY||0;
+    const distance=press.locked ? Math.hypot(press.dx,press.dy) : Math.hypot(e.clientX-press.x,e.clientY-press.y);
+    if(distance>press.tolerance)resetTaps();
+  },true);
+  window.addEventListener("pointercancel",resetTaps,true);
+  window.addEventListener("blur",resetTaps);
   window.addEventListener("pointerup",e=>{
     const down=press;
     press=null;
-    if(!down||e.pointerId!==down.id||!armed()||performance.now()-down.at>500||
-        Math.hypot(e.clientX-down.x,e.clientY-down.y)>7)return;
+    if(!down||e.pointerId!==down.id||!armed()||e.timeStamp-down.at>400||
+        Math.hypot(e.clientX-down.x,e.clientY-down.y)>down.tolerance){
+      resetTaps();
+      return;
+    }
+    if(!firstTap||firstTap.type!==down.type||firstTap.locked!==down.locked||
+       e.timeStamp-firstTap.at>400||
+       Math.hypot(firstTap.x-down.x,firstTap.y-down.y)>(down.type==="touch"?26:12)){
+      firstTap={...down,at:e.timeStamp};
+      return;
+    }
     cast(down.locked?innerWidth/2:down.x,down.locked?innerHeight/2:down.y);
   },true);
   window.addEventListener("keydown",e=>{
@@ -118,6 +145,9 @@
     e.stopImmediatePropagation();e.preventDefault();
     if(!e.repeat)cast(innerWidth/2,innerHeight/2);
   },true);
-  document.addEventListener("pointerlockchange",()=>{aim.hidden=!session||!document.pointerLockElement});
+  document.addEventListener("pointerlockchange",()=>{
+    resetTaps();
+    aim.hidden=!session||!document.pointerLockElement;
+  });
   window.__dreamHost={sync,dismiss,clear:()=>select(null),get target(){return target}};
 })();

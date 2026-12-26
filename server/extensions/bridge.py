@@ -149,8 +149,21 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 # Selecting an existing creation identifies the object to edit, not a new origin.
                 if target is None or (hit[:3] != target[:3] and not ({"platform", "npc"} & scene["target"].keys())):
                     target = hit
-            answer, suggestions, script = await conversation.respond(
-                config, text, list(rt.dialogue), base.script if base else None, scene, builder.validate)
+            history = list(rt.dialogue)
+
+            async def progress(stage):
+                # Only send the owner a summary of the context used for this turn.
+                if valid():
+                    context = None
+                    if stage == "request":
+                        context = dict(history=min(len(history), 12), players=scene["players"],
+                                       here=scene["here"], target=scene.get("target"),
+                                       source="draft" if draft else "live" if current else "new")
+                    await reply(hub, player, "ext_progress", revision, stage, context)
+
+            answer, suggestions, script, clarify = await conversation.respond(
+                config, text, history, base.script if base else None, scene, builder.validate,
+                with_intent=True, progress=progress)
             if script is not None:
                 plan, report = builder.validate(script)
         else:
@@ -163,9 +176,13 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
         async with hub.lock:
             if valid():
                 if chat:
-                    rt.dialogue.extend([dict(role="user", content=text), dict(role="assistant", content=answer)])
+                    response = dict(role="assistant", content=answer)
+                    if clarify:
+                        response["suggestions"] = suggestions
+                    rt.dialogue.extend([dict(role="user", content=text), response])
                     if script is None:
-                        return await reply(hub, player, "ext_reply", revision, answer, suggestions)
+                        return await reply(hub, player, "ext_reply", revision, answer, suggestions,
+                                           *([True] if clarify else []))
                 token = secrets.token_hex(12)
                 rt.draft = (player.id, token, plan, target)
                 summary = plan.summary()

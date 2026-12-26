@@ -524,6 +524,49 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(after["scene"]["target"]["platform"], "云梯")
                 self.assertNotIn("terrain", after["scene"]["live"])
 
+    async def test_private_chat_progress_clarification_and_repair(self):
+        peer = await self.connect()
+        await self.join(peer, self.rid)
+        await self.move(self.host, [0, 0, 0])
+        target = dict(label="广场", point=[2, 0, 0], npc=None, terrain=None)
+        first, revised = self.ramp_reply(), self.ramp_reply(6)
+        # Even a valid script sent alongside a question must not overwrite the draft.
+        question = dict(answer="要改成多宽？", suggestions=["五米", "六米"], clarify=True,
+                        script=self.ramp_reply(5)["script"])
+        replies = [first, question, self.ramp_reply(33), revised]
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=replies) as model:
+            draft = await self.chat("从这里建坡", target)
+            self.rt.next_model = 0
+            await self.send("ext_chat", dict(text="改一下宽度", target=target))
+            events = await self.read_until(self.host, "ext_reply")
+            self.assertEqual([e[0] for e in events], ["ext_progress", "ext_progress", "ext_reply"])
+            self.assertEqual(events[0][:4], ["ext_progress", self.rid, 0, "request"])
+            context = events[0][4]
+            self.assertEqual((context["source"], context["history"], context["players"]), ("draft", 2, 2))
+            self.assertEqual(context["target"]["label"], target["label"])
+            self.assertNotIn("point", context["target"])
+            self.assertEqual(events[1], ["ext_progress", self.rid, 0, "received", None])
+            self.assertEqual(events[2], ["ext_reply", self.rid, 0, question["answer"], question["suggestions"], True])
+            self.assertEqual(self.rt.draft[1], draft[3])
+
+            self.rt.next_model = 0
+            await self.send("ext_chat", dict(text="第二个"))
+            events = await self.read_until(self.host, "ext_preview")
+            self.assertEqual([e[3] for e in events if e[0] == "ext_progress"],
+                             ["request", "received", "repair", "repaired"])
+            self.assertEqual(model.await_count, 4)
+            followup = json.loads(model.await_args_list[2].args[1][1]["content"])
+            self.assertEqual(followup["current"], first["script"])
+            self.assertEqual(followup["history"][-1], dict(role="assistant", content=question["answer"],
+                                                            suggestions=question["suggestions"]))
+            self.assertNotEqual(events[-1][3], draft[3])
+            self.assertEqual(events[-1][5], revised["script"])
+            self.assertIsNone(self.rt.active)
+            await peer.send_json(["ping", 42])
+            events = await self.read_until(peer, "pong")
+            self.assertFalse(any(e[0] in ("ext_progress", "ext_reply", "ext_preview") for e in events))
+
     async def test_wand_rejects_stale_targets_and_wrong_rooms_before_model(self):
         peer, other = await self.connect(), await self.connect()
         await self.join(peer, self.rid)

@@ -1,7 +1,7 @@
 """Exercise model conversations without credentials, network or room mutations."""
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from server.extensions import builder, conversation, provider, runtime, world
 
@@ -19,8 +19,8 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.scene = {"here": {"building": "27", "floor": 1, "zone": 3, "name": "厚德楼①"},
                       "live": {"title": "星空", "vars": {"星光": 1}}}
 
-    async def ask(self, validate, *, text="就按你刚才说的做", history=(), current=None):
-        return await conversation.respond(self.config, text, history, current, self.scene, validate)
+    async def ask(self, validate, *, text="就按你刚才说的做", history=(), current=None, **options):
+        return await conversation.respond(self.config, text, history, current, self.scene, validate, **options)
 
     def test_prompt_example_compiles_and_finishes(self):
         prompt = conversation._messages("给我一些灵感", [], None, self.scene)[0]["content"]
@@ -36,6 +36,54 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.ask(validate), ("想在哪里下雪？", ["就在这里", "整座校园"], None))
         validate.assert_not_called()
         self.complete.assert_awaited_once()
+
+    async def test_clarification_discards_script_and_keeps_legacy_return_shape(self):
+        options = ["全部改成冰面", "只改脚下的桥"]
+        self.complete.return_value = dict(reply({"sdk": "2"}, "想改哪一座桥？", options), clarify=True)
+        validator, progress = Mock(), AsyncMock()
+        result = await self.ask(validator, text="帮我改改桥", with_intent=True, progress=progress)
+        self.assertEqual(result, ("想改哪一座桥？", options, None, True))
+        self.assertEqual(progress.await_args_list, [call("request"), call("received")])
+        self.assertEqual(await self.ask(validator), result[:3])
+        validator.assert_not_called()
+
+    async def test_follow_up_can_refer_to_previous_options(self):
+        current = builder.exploration("27", 1, 2, 3)
+        history = [dict(role="user", content="调整人数"),
+                   dict(role="assistant", content="想增加几人？", suggestions=["增加1人", "增加2人"])]
+        updated = builder.exploration("27", 1, 4, 3)
+        self.complete.return_value = dict(reply(updated), clarify=False)
+        result = await self.ask(builder.validate, text="第二个", history=history, current=current, with_intent=True)
+        self.assertEqual(result[2:], (updated, False))
+        context = json.loads(self.complete.await_args.args[1][1]["content"])
+        self.assertEqual(context["history"], history)
+        self.assertEqual(context["current"], current)
+        self.assertEqual(context["request"], "第二个")
+
+    async def test_clarification_repair_never_creates_draft(self):
+        missing_options = dict(reply(answer="要改哪里？", suggestions=["这里", "这里"]), clarify=True)
+        validator = Mock()
+        self.complete.side_effect = [missing_options, reply({"sdk": "2"})]
+        with self.assertRaisesRegex(ValueError, "clarify"):
+            await self.ask(validator)
+        validator.assert_not_called()
+
+    async def test_progress_orders_model_calls_and_single_repair(self):
+        stages = []
+
+        async def progress(stage):
+            stages.append(stage)
+
+        async def model(config, messages):
+            stages.append("http")
+            if len(messages) == 2:
+                return dict(reply(), clarify="false")
+            return reply()
+
+        self.complete.side_effect = model
+        result = await self.ask(Mock(), with_intent=True, progress=progress)
+        self.assertEqual(stages, ["request", "http", "received", "repair", "http", "repaired"])
+        self.assertEqual(result[2:], (None, False))
 
     async def test_room_context_and_history_are_data_only(self):
         history = [dict(role="user", content=str(i)) for i in range(15)]
@@ -78,7 +126,8 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("数量", json.loads(second[-1]["content"])["error"])
 
     async def test_invalid_reply_never_bypasses_validation(self):
-        for bad in [None, dict(reply(), publish=True), reply("bad"), reply(answer="  "),
+        for bad in [None, dict(reply(), publish=True), dict(reply(), clarify=1), dict(reply(), clarify=None),
+                    reply("bad"), reply(answer="  "),
                     reply(answer="x"*601), reply(suggestions=["太长"*42]), reply(suggestions=["a"]*4)]:
             with self.subTest(bad=bad):
                 self.complete.reset_mock()
@@ -99,6 +148,8 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_do_not_retry_service_failures(self):
         self.complete.side_effect = provider.ModelError("模型请求频繁")
+        progress = AsyncMock()
         with self.assertRaises(provider.ModelError):
-            await self.ask(Mock())
+            await self.ask(Mock(), progress=progress)
         self.complete.assert_awaited_once()
+        progress.assert_awaited_once_with("request")

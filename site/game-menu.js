@@ -100,6 +100,17 @@
     hint.hidden = false;
     timer = setTimeout(clear, interval);
   }
+  function releaseMovement() {
+    // Keyup events will be captured by the modal, so release held directions first.
+    for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
+    movement.clear();
+  }
+  function prepareStudio() {
+    if (menu.open) return;
+    clear();
+    resumeLook = !!window.__campusDesktop?.locked();
+    releaseMovement();
+  }
   function open() {
     clear();
     const battle = !!window.__defense?.active;
@@ -107,9 +118,7 @@
     else window.__gas?.stop?.();
     window.__campusDesktop?.release();
     window.__defenseDial?.hide();
-    // Release only held directions. The simulation, including jumps, keeps ticking.
-    for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
-    movement.clear();
+    releaseMovement();
     menu.querySelector("header small").textContent = window.__campusDream ? "造梦师" : battle ? (window.__defense.escape ? "生化大逃亡" : "校园防线 2126") :
       (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId % 2 === 1 ? "僵尸模式 · " : "自由漫游 · ") +
       (window.__DEPLOY_CONFIG__?.campuses?.[document.body.dataset.campus]?.name || "珠海一中");
@@ -246,5 +255,5 @@
     if (menu.open) menu.close();
     if (window.__roomStudio?.panel.open) window.__roomStudio.panel.close();
   }
-  window.__gameMenu = {keydown, unlocked, resume, reset};
+  window.__gameMenu = {keydown, unlocked, resume, reset, prepareStudio};
 })();
