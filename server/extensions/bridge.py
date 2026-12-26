@@ -10,7 +10,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import builder, combat, flight, logic, provider, speech, walking, world
+from . import builder, combat, diagnostics, flight, logic, provider, speech, walking, world
 from .runtime import clean_text, fields
 
 LOG = logging.getLogger("campus")
@@ -137,9 +137,10 @@ async def joined(hub, room, player):
     rt.resume()
     rt.enqueue("player.enter", player.id)
     config = provider.configured(player.local_client)
-    await reply(hub, player, "ext_init", dict(rt.snapshot(), voiceEnabled=speech.configured(player.local_client)),
-                world.catalog(), bool(config),
-                config.model if config else "")
+    initial = dict(rt.snapshot(), voiceEnabled=speech.configured(player.local_client))
+    if config and getattr(hub, "dream_diagnostics", False):
+        initial["dreamDiagnostics"] = True
+    await reply(hub, player, "ext_init", initial, world.catalog(), bool(config), config.model if config else "")
 
 
 def wand_target(value, player, rt):
@@ -160,7 +161,7 @@ def wand_target(value, player, rt):
         building = value["building"]
         if (type(building) is not str or building not in flight.BOUNDS
                 or not flight.contains(building, point, margin=.1)
-                or live and getattr(live.plan, "flying", None) == building):
+                or live and building in getattr(live.plan, "flights", ())):
             raise ValueError("建筑与当前位置不符或已起飞，请重新指向建筑主体")
         info.update(building=building, label=flight.name(building))
     if "object" in value:
@@ -235,15 +236,61 @@ def _placements(plan, previous, *, target=None, anchor=None, actor_pose=None, hi
     return placements
 
 
+def _view_frame(actor_pose, plan, previous, target):
+    """Viewer axes and authored placement deltas, without absolute player or map coordinates."""
+    x, y, z, yaw = actor_pose
+    forward = math.sin(yaw), math.cos(yaw)
+    anchors = {}
+    if isinstance(plan, logic.Plan):
+        state = logic.State(anchor=actor_pose, target=target, placements=previous)
+        for key, action in plan.unique_props.items():
+            if action["origin"] == "target" and not (previous.get((key, "target")) or target):
+                continue
+            px, py, pz = logic._prop_position(state, action)
+            anchors[key] = [round(px-x-8*forward[0], 4), round(py-y, 4), round(pz-z-8*forward[1], 4)]
+    return dict(forwardXZ=forward, anchors=anchors)
+
+
+def _preview_changes(before, after):
+    """Compare the actual editing base, including an unpublished prior draft."""
+    def collect(plan):
+        result = {}
+        if isinstance(plan, logic.Plan):
+            for index, action in enumerate(plan.actions.values()):
+                kind = action["type"]
+                if kind in ("object.create", "npc.spawn"):
+                    key = action["id" if kind == "object.create" else "group"]
+                    result.setdefault((kind, key), []).append((index, action))
+        return result
+
+    old, new = collect(before), collect(after)
+    changes = dict(changedProps=[], changedGroups=[], changedModels=[])
+    # New identities first. Match repeated appearances by value so an edit
+    # to a later phase of the same object doesn't spotlight its older form.
+    for kind, key in sorted(new, key=lambda pair: pair in old):
+        remaining = [a for _, a in old.get((kind, key), ())]
+        actions = new[kind, key]
+        if remaining == [a for _, a in actions]:
+            continue
+        changes["changedProps" if kind == "object.create" else "changedGroups"].append(key)
+        for index, action in actions:
+            if action in remaining:
+                remaining.remove(action)
+            else:
+                changes["changedModels"].append(index)
+    return changes
+
+
 async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     rt = room.runtime
     started = time.monotonic()
     phase = "input"
     repaired = False
+    diagnostic = None
     current = rt.active.plan if rt.active else None
     draft = rt.draft if rt.draft and rt.draft[0] == player.id else None
     editing_draft = chat or isinstance(request, dict) and (
-        "script" in request or request.get("template") in ("takeoff", "recall", "walk"))
+        "script" in request or request.get("model") is True or request.get("template") in ("takeoff", "recall", "walk"))
     base = draft[2] if draft and editing_draft else current
     answer, suggestions = "", []
     target = draft[3] if draft else getattr(rt.active.state, "target", None) if rt.active else None
@@ -305,14 +352,23 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 editing = bool({"platform", "npc", "object"} & scene["target"].keys())
                 if target is None or (hit[:3] != target[:3] and not editing):
                     target = hit
+            if actor_pose:
+                scene["view"] = _view_frame(actor_pose, base, previous, target)
             history = list(rt.dialogue)
+            if config and room.mode_id == "dream" and getattr(hub, "dream_diagnostics", False):
+                diagnostic = diagnostics.Report(
+                    room=room.id, instance=rt.instance, revision=revision, turn=rt.turn,
+                    model=getattr(config, "model", ""), request=text, history=history, scene=scene,
+                    pose=actor_pose, hit=hit, current=builder.source(base))
 
             async def progress(stage):
                 nonlocal phase, repaired
                 # Only send the owner a summary of the context used for this turn.
+                if diagnostic:
+                    diagnostic.stage(stage)
                 if valid():
-                    phase = "provider" if stage in ("request", "repair") else "validation"
-                    repaired = repaired or stage == "repair"
+                    phase = "provider" if stage in ("request", "repair", "regenerate") else "validation"
+                    repaired = repaired or stage in ("repair", "regenerate")
                     trace(stage)
                     context = None
                     if stage == "request":
@@ -321,9 +377,10 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                                        source="draft" if draft else "live" if current else "new")
                     await reply(hub, player, "ext_progress", revision, stage, context)
 
-            answer, suggestions, script, clarify = await conversation.respond(
-                config, text, history, builder.source(base), scene, builder.validate,
-                with_intent=True, progress=progress)
+            with provider.observe_output(diagnostic.observe if diagnostic else None):
+                answer, suggestions, script, clarify = await conversation.respond(
+                    config, text, history, builder.source(base), scene, builder.validate,
+                    with_intent=True, progress=progress, diagnostic=diagnostic)
             if script is not None:
                 plan, report = builder.validate(script)
                 if isinstance(plan, logic.Plan):
@@ -381,6 +438,8 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 rt.draft = (player.id, token, plan, target, placements)
                 rt.draft_turn = rt.turn
                 summary = plan.summary()
+                if isinstance(plan, logic.Plan):
+                    summary.update(_preview_changes(base, plan))
                 if getattr(plan, "world", None):
                     summary.update(compiled=plan.script)
                 summary.update(preserve=rt.compatible(plan, target, placements), answer=answer, suggestions=suggestions)
@@ -398,9 +457,17 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 trace("discarded")
     except Exception as exc:
         # Exception messages may include model responses, user text or connection details.
-        trace("failed", failure=phase if isinstance(exc, ValueError) else "internal")
+        failure = phase if isinstance(exc, ValueError) else "internal"
+        report_id = await diagnostic.save(failure, exc) if diagnostic and valid() else None
+        metrics = {"report": report_id} if report_id else {}
+        if isinstance(exc, provider.ModelError):
+            metrics["category"] = exc.code
+        trace("failed", failure=failure, **metrics)
         if valid():
-            await reply(hub, player, "ext_error", str(exc) if isinstance(exc, ValueError) else "预览失败")
+            message = str(exc) if isinstance(exc, ValueError) else "预览失败"
+            if report_id:
+                message += f"（诊断号 {report_id}）"
+            await reply(hub, player, "ext_error", message)
     finally:
         rt.busy = False
 

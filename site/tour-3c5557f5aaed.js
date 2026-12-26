@@ -4730,13 +4730,24 @@ function bindDreamBuildings(map,renderer){
       furniture.get(label).push(root);
     }else if(data.name)byName.set(data.name,root);
   }
+  // Recheck player support once after all per-wing collision flags and
+  // visibility changes from one room snapshot have been applied.
+  function refresh(){
+    renderer.shadowMap.needsUpdate=true;
+    // LookDev also caches the sunlight shadow per light.
+    for(const light of map.parent?.children || []){
+      if(light.isLight && light.shadow)light.shadow.needsUpdate=true;
+    }
+    window.__campusWorld?.recheckFooting?.();
+    be();
+  }
   for(const [id,{name,roots:labels}] of Object.entries(window.__dreamBuildings)){
     const roots=labels.map(label=>byName.get(label));
     if(!roots.length || roots.some(r=>!r))continue;
     const parts=roots.concat(furniture.get(name)||[]),prior=new Map();
     const wing={id,name,parts,hidden:false};
     for(const root of parts)root.traverse(node=>{node.dreamWing=wing});
-    wing.api={roots,setHidden(hidden){
+    wing.api={roots,setHidden(hidden,updates){
       if(typeof hidden!=="boolean" || wing.hidden===hidden)return;
       wing.hidden=hidden;
       if(hidden){
@@ -4745,13 +4756,8 @@ function bindDreamBuildings(map,renderer){
         for(const [node,visible] of prior)node.visible=visible;
         prior.clear();
       }
-      renderer.shadowMap.needsUpdate=true;
-      // LookDev also caches the sunlight shadow per light.
-      for(const light of map.parent?.children || []){
-        if(light.isLight && light.shadow)light.shadow.needsUpdate=true;
-      }
-      window.__campusWorld?.recheckFooting?.();
-      be();
+      if(updates)updates.add(refresh);
+      else refresh();
     }};
     dreamBuildings.set(id,wing);
   }

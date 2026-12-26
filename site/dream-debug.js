@@ -30,10 +30,29 @@
     return original.values().next().value;
   }
 
-  function focusPoint(prev, next) {
-    if(prev.buildingFlight?.building!==next.buildingFlight?.building && window.__dreamFlight) {
-      return window.__dreamFlight.focus((next.buildingFlight || prev.buildingFlight).building);
+  function flightFocus(prev, next) {
+    if(!window.__dreamFlight?.focus)return;
+    const ids=s=>new Set((s.buildingFlights ?? (s.buildingFlight ? [s.buildingFlight] : [])).map(f=>f.building));
+    const before=ids(prev), after=ids(next);
+    // Ignore elapsed time and reordering. Keep only the sites that actually change.
+    const frames=[...new Set([...before,...after])].filter(id=>before.has(id)!==after.has(id))
+      .map(id=>window.__dreamFlight.focus(id)).filter(Boolean);
+    if(frames.length<2)return frames[0];
+    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(const {x,y,z,height,half} of frames){
+      [x,y+height/2,z].forEach((center,i)=>{
+        lo[i]=Math.min(lo[i],center-half[i]);
+        hi[i]=Math.max(hi[i],center+half[i]);
+      });
     }
+    const half=hi.map((v,i)=>(v-lo[i])/2);
+    const height=Math.max(4,half[1]*1.6,half[0]*1.28,half[2]*1.28);
+    return {x:lo[0]+half[0],y:lo[1]+half[1]-height/2,z:lo[2]+half[2],height,yaw:0,half};
+  }
+
+  function focusPoint(prev, next) {
+    const flight=flightFocus(prev,next);
+    if(flight)return flight;
     const prop = changed(prev.props, next.props);
     if (prop?.kind==="model" && window.__dreamModel?.radius) {
       // Both shots use the new subject's framing (the deleted model on removal).

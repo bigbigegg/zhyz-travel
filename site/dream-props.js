@@ -10,7 +10,19 @@
     return t*t*(3-2*t);
   }
 
-  function sculpture(kit,height) {
+  function bodyTint(color) {
+    // The shader works in linear RGB. Alpha selects the original brown palette
+    // when the room has no custom paint, leaving black available as a color.
+    if(typeof color!=="string" || !/^#[0-9a-f]{6}$/i.test(color))return new Float32Array(4);
+    const hex=parseInt(color.slice(1),16);
+    const linear=[16,8,0].map(shift=>{
+      const v=((hex>>shift)&255)/255;
+      return v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
+    });
+    return new Float32Array([...linear,1]);
+  }
+
+  function sculpture(kit,height,color) {
     // A continuous helical crease winds up a rounded cone and fades into a curled peak.
     const sides=48, rings=72, positions=[], folds=[], indices=[];
     for(let j=0;j<rings;j++) {
@@ -41,7 +53,7 @@
     geo.setIndex(indices);
     geo.computeVertexNormals();
     const material=new kit.Shader({
-      uniforms:{height:{value:height}},
+      uniforms:{height:{value:height},bodyTint:{value:bodyTint(color)}},
       vertexShader:`
         uniform float height;
         attribute float fold;
@@ -59,6 +71,7 @@
           gl_Position=projectionMatrix*pos;
         }`,
       fragmentShader:`
+        uniform vec4 bodyTint;
         varying vec3 p,n,eye;
         varying vec2 front;
         varying float crease;
@@ -70,10 +83,16 @@
           vec3 N=normalize(n), V=normalize(eye), L=normalize(vec3(-.46,.82,.46));
           float sun=clamp(.37+.63*dot(N,L),0.,1.);
           vec3 c=mix(vec3(.10,.024,.012),vec3(.54,.19,.056),sun);
+          vec3 shine=vec3(.27,.15,.07), rim=vec3(.18,.069,.022);
+          if(bodyTint.a>.5){
+            c=bodyTint.rgb*mix(.21,1.15,sun);
+            shine=.18*bodyTint.rgb+vec3(.20);
+            rim=.28*bodyTint.rgb+vec3(.045);
+          }
           float gloss=max(0.,dot(N,normalize(L+V)));
-          c+=vec3(.27,.15,.07)*(pow(gloss,42.)+.22*pow(gloss,8.));
+          c+=shine*(pow(gloss,42.)+.22*pow(gloss,8.));
           c*=mix(.56,1.,smoothstep(0.,.11,p.y))*(1.-.39*crease);
-          c+=vec3(.18,.069,.022)*pow(1.-clamp(dot(N,V),0.,1.),3.);
+          c+=rim*pow(1.-clamp(dot(N,V),0.,1.),3.);
           // Paint a small smiling face on the side facing each viewer.
           if(dot(p.xz,front)>0.){
             vec2 q=vec2(.41*dot(p.xz,vec2(front.y,-front.x))/max(.01,length(p.xz)),p.y-.44);
@@ -223,14 +242,19 @@
       const {height,x,y,z,bubbles,key}=data;
       let item=props.get(id);
       if(!item) {
-        const {mesh,glass}=data.kind==="model" ? window.__dreamModel.build(kit,data) : {mesh:sculpture(kit,height)};
+        const {mesh,glass}=data.kind==="model" ? window.__dreamModel.build(kit,data) : {mesh:sculpture(kit,height,data.color)};
         mesh.name="DreamProp-"+id;
         kit.scene.add(mesh);
-        item={mesh,height,glass,key,motion:"none"};
+        item={mesh,height,glass,key,color:data.color,motion:"none"};
         props.set(id,item);
         changed=true;
       }
       const {mesh,effect}=item, p=mesh.position;
+      if(data.kind==="poop" && data.color!==item.color){
+        mesh.material.uniforms.bodyTint.value=bodyTint(data.color);
+        item.color=data.color;
+        changed=true;
+      }
       mesh.userData ||= {};
       mesh.userData.dreamLabel=data.name || id;
       if(item.glass)item.glass.userData.dreamLabel=mesh.userData.dreamLabel;
@@ -269,5 +293,5 @@
     const p=props.get(id)?.mesh.position;
     return p ? [p.x,p.y,p.z] : null;
   }
-  window.__dreamProps={sync,position};
+  window.__dreamProps={sync,position,sculpture};
 })();

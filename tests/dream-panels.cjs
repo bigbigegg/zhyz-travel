@@ -24,7 +24,7 @@ const K=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function y
   section("var dreamBuildings,dreamCamera;","function cl({solid:")+
   section("window.__campusWorld.dreamBuilding=","window.__campusWorld.dreamCaptureSource=")+
   read("dream-panels.js")+read("dream-model.js")+read("dream-mech.js")+`
-  return {Group:D2,Mesh:m2,Vector3:C,BufferGeo:E2,F32:f2,Shader:a1,loader:new _i(),merge:$m,
+  return {Group:D2,Mesh:m2,Vector3:C,BufferGeo:E2,F32:f2,Basic:o1,DoubleSide:G2,Shader:a1,loader:new _i(),merge:$m,
     bind:bindDreamBuildings,proxy:Qm,Scene:O5,Texture:W5};})();`,
   {window,self:{},console,TextDecoder,URL,Blob,ArrayBuffer,be(){},
     document:{createElement:()=>({getContext:()=>({
@@ -190,6 +190,58 @@ function verifyRig(block,roots,panels) {
   for(const r of borrowed)r.removeEventListener("dispose",unexpected);
 }
 
+function verifyFleet(scene,depth) {
+  const rigs=[], stage=new K.Scene(), owned=new Map();
+  const start=performance.now();
+  let triangles=0;
+  for(const [id,block] of Object.entries(catalog)){
+    const wing=window.__campusWorld.dreamBuilding(id);
+    const panels=window.__dreamPanels.build(K,wing.roots,block.pivot,block.yaw,block.size);
+    const rig=window.__dreamMech.build(K,panels,block.pivot,block.yaw,block.size);
+    stage.add(rig.root);
+    rigs.push({id,wing,rig});
+    wing.setHidden(true);
+    rig.update(0);
+    for(const {node} of panels.pieces){
+      assert.equal(node.children.length,1);
+      triangles+=node.children[0].geometry.attributes.position.count/3;
+    }
+    rig.root.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      for(const r of [mesh.geometry,mesh.material])if(!owned.has(r)) {
+        owned.set(r,0);
+        r.addEventListener("dispose",()=>owned.set(r,owned.get(r)+1));
+      }
+    });
+  }
+  const built=performance.now();
+  assert.equal(rigs.length,35);
+  for(const t of [0,3.8,6.5,8,10.8,12,14.65,15.99]){
+    for(const {rig} of rigs)rig.update(t);
+    stage.updateMatrixWorld(true);
+    for(const {rig} of rigs)for(const {node} of rig.panels.pieces) {
+      assert(node.matrixWorld.elements.every(Number.isFinite));
+      if(t>=14.65)assert(node.matrixWorld.elements[13]>100);
+    }
+  }
+  console.log("Fleet:",rigs.length,"buildings,",triangles,"triangles,",Math.round(built-start),"ms build,",
+    ((performance.now()-built)/8).toFixed(1),"ms/pose");
+  const remaining=new Set(rigs.map(r=>r.id)), owners=new Map();
+  for(const {id,wing} of rigs)for(const part of wing.roots[0].dreamWing.parts) {
+    assert(!owners.has(part));
+    owners.set(part,id);
+  }
+  for(const {id,wing,rig} of rigs){
+    remaining.delete(id);
+    rig.dispose();
+    wing.setHidden(false);
+    for(const root of [...scene.children,...depth.children])
+      assert.equal(root.visible,!remaining.has(owners.get(root)),id+" wrong recall: "+root.userData.name);
+  }
+  assert.equal(stage.children.length,0);
+  assert([...owned.values()].every(n=>n===1));
+}
+
 (async()=>{
   const {scene}=await K.loader.parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),"");
   // Keep surrounding shared structures in the scene when checking visibility.
@@ -211,6 +263,7 @@ function verifyRig(block,roots,panels) {
     assert.equal(triangles,count);
   }
   const depth=K.proxy(scene,new K.Scene());
+  verifyFleet(scene,depth);
   const owners=new Map();
   for(const [key,block] of Object.entries(catalog)){
     const wing=window.__campusWorld.dreamBuilding(key);

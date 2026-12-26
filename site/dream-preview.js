@@ -71,7 +71,9 @@
     const scene=new kit.Scene(), rt=new kit.RenderTarget(width,height,{colorSpace:kit.SRGB});
     const pixels=new Uint8Array(width*height*4);
     try {
-      const {mesh}=window.__dreamModel.build(kit,item);
+      const mesh=item.kind==="poop" ? window.__dreamProps.sculpture(kit,item.height,item.color) :
+        window.__dreamModel.build(kit,item).mesh;
+      mesh.name="DreamProp-"+item.id;
       // The camera buttons refer to the sculpture, independent of room heading.
       scene.add(mesh);
       scene.add(stage(kit));
@@ -157,7 +159,8 @@
     function render() {
       const item=items[index];
       title.textContent="造型预览 · "+(item.name || item.id);
-      stats.textContent="高 "+item.height+" 米 · "+window.__dreamModel.cost(item.parts)+" 个部件";
+      stats.textContent="高 "+item.height+" 米 · "+(item.kind==="poop" ?
+        "便便 · "+(item.color || "默认棕色") : window.__dreamModel.cost(item.parts)+" 个部件");
       counter.textContent=(index+1)+" / "+items.length;
       buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===view)));
       canvas.setAttribute("aria-label",(item.name || item.id)+" · "+views[view][0]+"预览");
@@ -176,11 +179,14 @@
     host.hidden=true;
     host.replaceChildren();
     try {
-      const items=array?.filter(item=>item?.kind==="model" && Number.isFinite(item.height) &&
+      const items=array?.filter(item=>item?.kind==="poop" ?
+        window.__dreamProps?.sculpture && Number.isInteger(item.height) && item.height>=1 && item.height<=12 :
+        item?.kind==="model" && Number.isFinite(item.height) &&
         item.height>=.2 && item.height<=40 && window.__dreamModel?.cost(item.parts));
       if(!items?.length)return;
       mount(host,items);
       host.hidden=false;
+      return items[0];
     } catch {
       host.replaceChildren();
     }

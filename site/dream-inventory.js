@@ -9,7 +9,7 @@
       "车的外形可以做成摆件，不能驾驶或拾取。背包与装备暂未开放。",
       "在我身前 4 米放一名穿深蓝制服、戴大檐帽的保安，让我能看见他的造型。"],
     ["空间与区域","用魔法棒选定落点，搭桥、斜坡和浮岛。"+flightHelp,
-      "每房同时限一栋，起飞和召回前须清空楼内、楼顶与原址。不能任意拆楼、挖洞、传送或自由圈地。",
+      "可多栋同时起飞、分批追加、单栋或全部召回。变更前须清空相关楼内、楼顶与原址。不能任意拆楼、挖洞、传送或自由圈地。",
       "从我脚下向北搭一条长 12 米、宽 4 米、升高 3 米的玻璃斜坡。"],
     ["事件与触发器","进入室内、走近角色或造物、选择选项或计时结束时触发动作。",
       "进入楼层按已标注的室内空间判断。指向物体用于编辑，不能当作点击事件。",
@@ -29,7 +29,7 @@
     ["数值与经济","用房间整数记录队伍分数、波次或收集次数，按条件增减。",
       "数值只在本局使用，不能修改正式金币、全服排行或进行交易。",
       "每次走进厚德楼①一层的办公室时，全队加 1 分并广播当前分数。"],
-    ["环境与表现","切换全房光照和天气，安排角色或旁白说预写台词。",
+    ["环境与表现","切换全房光照和天气，自定义流星雨的形状、颜色和大小，安排角色或旁白说预写台词。",
       "天气只改变画面。配音需单独配置，无法实时自由问答或复刻真人声音。",
       "把校园改成星夜，让旁白用长者的声音说「抬头看，星星醒了」。"],
     ["界面与社交","发送全房提示，一次最多给出四个分支选项。",
@@ -116,8 +116,10 @@
         const category=actionCategory(a.type);
         const id=identity(a);
         const text=describe(a);
-        const token=a.type+":"+(id ?? key+":"+order);
-        define("action:"+token,id ? categories[category][0]+"「"+(a.name || id)+"」" : text,[key,a,order]);
+        // A partial recall repacks the remaining transforms into fewer room.start rules.
+        const flight=a.type==="building.transform";
+        const token=a.type+":"+(flight ? a.building : id ?? key+":"+order);
+        define("action:"+token,id ? categories[category][0]+"「"+(a.name || id)+"」" : text,flight ? a : [key,a,order]);
         if(a.type==="set" || a.type==="add") {
           variable(a.var,ref+" → "+text);
         } else if(category===3) {
@@ -377,13 +379,17 @@
       out.textContent="";
       if(which!=="live" || !state?.version)return;
       const parts=[state.finished && "已结束",state.objective];
-      if(state.buildingFlight)parts.push(tools.flightNotice());
+      if(state.buildingFlights?.length || state.buildingFlight)parts.push(tools.flightNotice());
       const quest={active:"探索中",inactive:"尚未开始",complete:"已完成"};
       if(state.goal)parts.push((quest[state.questStatus] || "全队探索")+" "+(state.visited?.length || 0)+"/"+state.goal);
       if(state.enemies!=null)parts.push("感染者存活 "+state.enemies);
       if(state.waves!=null)parts.push("已生成 "+state.waves+" 批");
       if(state.spawned)parts.push("待机角色 "+(state.sdk==="2" ? state.spawned : state.count));
-      if(selected===0 && state.props?.length)parts.push("已放置 "+state.props.map(p=>p.name || p.id).join("、"));
+      if(selected===0 && state.props?.length)parts.push("已放置 "+state.props.map(p=>
+        (p.name || p.id)+(p.kind==="poop" ? "（"+tools.colorLabel(p.color)+"）" : "")).join("、"));
+      if(selected===8 && state.weather && state.light)parts.push(tools.describe({
+        type:"atmosphere",light:state.light,weather:state.weather,particle:state.particle
+      }));
       if(selected===4)for(const prop of state.props || []) {
         if(prop.walk)parts.push((prop.name || prop.id)+" · 来回走动");
       }

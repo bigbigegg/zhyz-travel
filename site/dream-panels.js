@@ -117,7 +117,58 @@
     }
   }
 
-  function build(K,roots,pivot,yaw) {
+  // Fleet view uses actual campus faces, with small trim omitted. Bin by
+  // triangle centroid and batch all surfaces in a cell into one draw call.
+  function fleetShell(K,roots,inverse,size,cells) {
+    const a=new K.Vector3(), b=a.clone(), c=a.clone(), normal=a.clone(), edge=a.clone();
+    const [w,h,d]=size;
+    const minimum=Math.min(.4,w*h*.001);
+    const bins=cells.map(()=>({positions:[],colors:[]}));
+    for(const root of roots)root.traverse(mesh=>{
+      if(!mesh.isMesh || mesh.isInstancedMesh)return;
+      const matrix=inverse.clone().multiply(mesh.matrixWorld);
+      const {index,attributes}=mesh.geometry;
+      const pos=attributes.position, color=attributes.color||attributes.whiteTint;
+      const base=mesh.material.color;
+      for(let i=0;i<index.count;i+=3) {
+        const first=index.array[i];
+        a.fromBufferAttribute(pos,first).applyMatrix4(matrix);
+        b.fromBufferAttribute(pos,index.array[i+1]).applyMatrix4(matrix);
+        c.fromBufferAttribute(pos,index.array[i+2]).applyMatrix4(matrix);
+        normal.subVectors(b,a).cross(edge.subVectors(c,a));
+        if(normal.lengthSq()<4*minimum*minimum)continue;
+        const x=a.x+b.x+c.x, y=a.y+b.y+c.y;
+        const id=(x<-w/2?0:x<w/2?1:2)+(y<-h/2?0:y<h/2?3:6)+(a.z+b.z+c.z<0?0:9);
+        const {positions,colors}=bins[id], {min,max}=cells[id];
+        normal.normalize();
+        const shade=.62+.35*Math.abs(normal.y)+.14*normal.x;
+        const r=shade*(color?color.getX(first):base?.r??.75);
+        const g=shade*(color?color.getY(first):base?.g??.75);
+        const blue=shade*(color?color.getZ(first):base?.b??.75);
+        const offset=positions.length;
+        positions.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z);
+        colors.push(r,g,blue,r,g,blue,r,g,blue);
+        for(let j=0;j<9;j++) {
+          const k=j%3, v=positions[offset+j];
+          if(v<min[k])min[k]=v;
+          if(v>max[k])max[k]=v;
+        }
+      }
+    });
+    const material=new K.Basic({vertexColors:true,side:K.DoubleSide});
+    bins.forEach(({positions,colors},id)=>{
+      if(!positions.length)return;
+      const geometry=new K.BufferGeo();
+      geometry.setAttribute("position",new K.F32(positions,3));
+      geometry.setAttribute("color",new K.F32(colors,3));
+      const mesh=new K.Mesh(geometry,material);
+      mesh.matrixAutoUpdate=false;
+      cells[id].node.add(mesh);
+    });
+    return material;
+  }
+
+  function build(K,roots,pivot,yaw,fleetSize=null) {
     const frame=new K.Group();
     frame.position.fromArray(pivot);
     frame.rotation.y=yaw;
@@ -125,7 +176,7 @@
     const inverse=frame.matrix.clone().invert();
     const parts=[], low=[Infinity,Infinity,Infinity], high=low.map(v=>-v);
     const p=new K.Vector3();
-    for (const root of roots) root.traverse(source=>{
+    if(!fleetSize)for (const root of roots) root.traverse(source=>{
       if (!source.isMesh || source.isInstancedMesh) return;
       const {attributes,index}=source.geometry;
       if (!index || Object.values(attributes).some(a=>a.isInterleavedBufferAttribute)) {
@@ -147,7 +198,10 @@
       node:new K.Group(),min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]
     }));
     const pieces=[];
+    let owned;
     function dispose() {
+      owned?.dispose();
+      owned=null;
       for (const {node} of cells) {
         node.removeFromParent();
         for (const mesh of node.children) mesh.geometry.dispose();
@@ -168,7 +222,8 @@
     const split=rear<front ? Math.max(at(2,.34),Math.min(at(2,.66),(rear+front)/2)) : at(2,.5);
     const planes=[[0,x1,1],[0,x2,1],[1,at(1,1/3),3],[1,y2,3],[2,split,9]];
     try {
-      for (const part of parts) splitMesh(K,part,planes,cells);
+      if(fleetSize)owned=fleetShell(K,roots,inverse,fleetSize,cells);
+      else for (const part of parts) splitMesh(K,part,planes,cells);
       cells.forEach(({node,min,max},id)=>{
         if (!node.children.length) return;
         const center=min.map((v,k)=>(v+max[k])/2), size=min.map((v,k)=>max[k]-v);
@@ -178,7 +233,7 @@
         }
         pieces.push({node,center,size,ix:id%3,iy:Math.floor(id/3)%3,iz:Math.floor(id/9)});
       });
-      if(!pieces.length || !low.every(Number.isFinite) || !high.every(Number.isFinite))
+      if(!pieces.length || pieces.some(p=>!p.center.every(Number.isFinite)||!p.size.every(Number.isFinite)))
         throw new Error("No usable building geometry");
       return {pieces,dispose};
     } catch(error) {

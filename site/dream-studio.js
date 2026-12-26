@@ -28,7 +28,6 @@
     <div class="extColumns">
       <section id="extChat">
         <div class="extRow" style="flex-wrap:wrap"><strong id="extModelName"></strong>
-          <button id="extOutbreak" title="本地示例，只生成草稿，不会发布">预览示例 · 厚德楼① · 丧尸探索</button>
           <button id="extClear">清空对话</button>
         </div>
         <div id="extScroll">
@@ -39,22 +38,43 @@
           <div id="extHistory" role="log" aria-label="创作对话"></div>
           <div id="extSuggestions" aria-label="试试这些想法"></div>
         </div>
-        <div id="extFlightControls" hidden>
-          <div class="extRow">
-            <select id="extWing" aria-label="起飞建筑"></select>
-            <span id="extFlightLive" role="status" hidden></span>
-            <button type="button" id="extTakeoff">预览整栋变形起飞</button>
-            <button type="button" id="extRecall" hidden>预览召回</button>
+        <div id="extFlightLive" role="status" hidden></div>
+        <details id="extManual">
+          <summary>手动工具 · 不调用对话模型</summary>
+          <div id="extFlightControls" hidden>
+            <div class="extRow" id="extFlightLaunch">
+              <select id="extWing" aria-label="起飞建筑"></select>
+              <button type="button" id="extMulti" aria-expanded="false" aria-controls="extWingChoices">多选</button>
+              <button type="button" id="extSelectAll" hidden>全选</button>
+              <button type="button" id="extTakeoff">预览整栋变形起飞</button>
+            </div>
+            <div id="extWingChoices" role="group" aria-label="选择同时起飞的建筑" hidden></div>
+            <div class="extRow" id="extFlightReturn" hidden>
+              <select id="extReturnWing" aria-label="召回建筑"></select>
+              <button type="button" id="extRecall" hidden>预览召回</button>
+              <button type="button" id="extRecallAll" hidden>预览全部召回</button>
+            </div>
+            <small id="extFlightHelp"></small>
           </div>
-          <small id="extFlightHelp"></small>
-        </div>
+          <div id="extExamples">
+            <small>本地示例 · 只生成草稿</small>
+            <button id="extOutbreak" type="button">预览示例 · 厚德楼① · 丧尸探索</button>
+            <button id="extGuard" type="button" title="二饭堂正门 · 靠近保安触发问候">预览「二饭堂门廊保安」</button>
+            <button id="extRain" type="button" title="厚德楼① · 追击探索 · 雨夜旁白">预览《雨夜突围》</button>
+          </div>
+        </details>
         <div id="extFeedback" role="status"></div>
+        <div id="extRetry" hidden>
+          <span id="extRetryHint"></span>
+          <button type="button" id="extRestore" hidden>恢复本轮原文</button>
+        </div>
         <div id="extComposer">
           <div id="extPlace" class="extRow" hidden>
             <select id="extBuilding" aria-label="目标建筑"></select>
             <select id="extFloor" aria-label="目标楼层"></select>
           </div>
           <textarea id="extText" autocomplete="off" aria-label="输入创作想法" aria-describedby="extSharing" maxlength="262144" rows="3"></textarea>
+          <div id="extSharing"></div>
           <div class="extRow">
             <select id="extMode" aria-label="创作方式">
               <option value="chat" id="extAI">AI 对话</option>
@@ -62,12 +82,11 @@
               <option value="script">手动输入 JSON</option>
             </select>
             <span id="extKeys">Enter 发送 · Shift + Enter 换行</span>
-            <button id="extGenerate">发送 ↑</button>
+            <button id="extGenerate" aria-describedby="extSharing">发送 ↑</button>
           </div>
         </div>
-        <div id="extSharing"></div>
       </section>
-      <aside>
+      <aside id="extSidebar">
         <div class="extRow"><strong>当前房间</strong><span id="extVersion"></span></div>
         <div id="extCurrent"></div>
         <div id="extNpcLive" role="status" hidden></div>
@@ -90,13 +109,13 @@
           </svg>
           <h3 id="extEmptyTitle">等待第一份草稿</h3>
           <p id="extEmptyNote">草稿可以反复修改。只有你确认发布后，房间里的所有人才会看到变化。</p>
-          <button id="extGuard" type="button">预览「二饭堂门廊保安」</button>
-          <p id="extGuardNote">二饭堂正门 · 靠近保安触发问候</p>
-          <button id="extRain">预览《雨夜突围》</button>
-          <p id="extRainNote">厚德楼① · 追击探索 · 雨夜旁白</p>
         </div>
         <div id="extDraft" hidden>
-          <div class="extRow"><strong>草稿预览</strong><span id="extStats"></span></div>
+          <div class="extRow"><strong id="extDraftLabel">草稿预览</strong><span id="extStats"></span></div>
+          <details id="extGallery" hidden>
+            <summary id="extBrowseModels">查看已有造型</summary>
+            <div id="extModels" hidden></div>
+          </details>
           <h3 id="extTitle"></h3>
           <div id="extFlightPlan" hidden></div>
           <div id="extObjectPlan" hidden></div>
@@ -104,7 +123,6 @@
           <button id="extInspect">分类查看草稿与能力边界</button>
           <div id="extDiff" hidden></div>
           <p id="extPermissions" hidden></p>
-          <div id="extModels" hidden></div>
           <div id="extVoices" hidden></div>
           <ol id="extSummary"></ol>
           <details id="extCode"><summary>查看完整脚本</summary><pre id="extScript"></pre></details>
@@ -207,15 +225,30 @@
     #extSuggestions button:before{content:"↗";margin-right:9px;color:var(--mint)}
     #extFeedback{color:#ffd597;font-size:13px}
     #extFeedback:not(:empty){margin-bottom:10px}
-    #extFlightControls{margin-bottom:10px;padding:10px 12px;border-radius:12px;
+    #extRetry{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--sub);font-size:13px;margin-bottom:10px}
+    #extEditor #extRestore{color:var(--mint);padding:5px 9px}
+    #extManual{margin-bottom:10px;flex-shrink:0;font-size:13px}
+    #extManual summary{cursor:pointer;width:fit-content}
+    #extExamples{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+    #extExamples small{color:var(--sub);flex-basis:100%}
+    #extEditor #extExamples button{font-size:12px;padding:5px 8px;white-space:normal}
+    #extEditor.pointed #extExamples{display:none}
+    #extFlightControls{margin-top:8px;padding:10px 12px;border-radius:12px;flex-shrink:0;
       border:1px solid #83ebdc42;background:linear-gradient(110deg,#113638,#112b46)}
     #extFlightControls .extRow{flex-wrap:wrap;justify-content:start;gap:7px}
     #extFlightControls :is(#extTakeoff,#extRecall){background:#1b5057;color:#b2ffed;border-color:#80ead676}
     #extEditor #extWing{max-width:100%}
     #extFlightHelp{display:block;color:#bdd2df;margin-top:4px}
-    #extFlightLive{color:var(--mint);font-size:13px;flex:1 1 170px}
+    #extFlightLive{color:var(--mint);font-size:13px;max-height:68px;overflow:auto;margin-bottom:7px;white-space:pre-line}
+    #extFlightReturn{margin-top:7px}
+    #extWingChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:5px;
+      max-height:min(19dvh,145px);overflow:auto;overscroll-behavior:contain;padding:4px;margin-top:5px}
+    #extEditor #extWingChoices button{padding:7px 4px;font-size:12px}
+    #extEditor #extWingChoices [aria-pressed=true]{color:#092a2d;background:var(--mint)}
+    #extWingChoices [aria-pressed=true]::before{content:"✓ "}
+    #extEditor #extChat:has(#extManual[open]){overflow:auto}
     #extEditor.pointed #extFlightControls{background:none;border:none;margin-bottom:6px;padding:0}
-    #extEditor.pointed :is(#extFlightHelp,#extWing){display:none}
+    #extEditor.pointed :is(#extFlightHelp,#extWing,#extFlightReturn,#extFlightLive){display:none}
     #extComposer{border:1px solid #729baa88;padding:12px 14px;border-radius:14px;background:#061622}
     #extComposer:focus-within{border-color:#80dace;box-shadow:0 0 0 3px #60ecc711}
     #extComposer #extText{display:block;resize:none;width:100%;padding:0;margin:0 0 7px;background:none;
@@ -228,7 +261,8 @@
     #extEditor #extPublish{width:100%;padding:12px;background:#ffcd82}
     #extEditor :is(#extGenerate,#extPublish):hover{filter:brightness(1.09)}
     #extSharing,#extKeys,#extStats,#extMigration{font-size:12px;color:var(--sub)}
-    #extSharing{margin-top:8px}
+    #extSharing{margin-bottom:8px}
+    #extSharing.diagnostics{color:#ffda91}
     #extCurrent{margin:8px 0 10px;color:#bfd0da;font-size:13px}
     #extFlightPlan,#extObjectPlan,#extNpcPlan,#extNpcLive{font-size:13px;line-height:1.6;padding:8px 11px;margin:6px 0;
       border-left:3px solid currentColor;border-radius:3px 9px 9px 3px;white-space:pre-line}
@@ -246,26 +280,26 @@
     #extViews{display:grid;grid-template-columns:1fr 1fr;gap:7px;text-align:center}
     #extViews img{display:block;border-radius:4px;width:100%}
     #extViewStatus{color:#ffda91}
-    #extEditor aside:has(#extModels:not([hidden])) #extCurrent{display:none}
-    #extEditor aside:has(#extModels:not([hidden])) #extControls{margin-top:5px;padding-bottom:4px}
+    #extEditor aside:has(#extGallery.featured) #extCurrent{display:none}
+    #extEditor aside:has(#extGallery.featured) #extControls{margin-top:5px;padding-bottom:4px}
     #extEditor #extControls:not(:has(button:not([hidden]))){display:none}
-    #extEditor aside:has(#extModels:not([hidden])) #extDebug{line-height:1.5;margin-bottom:0}
-    #extEditor #extDraft:has(#extModels:not([hidden])){padding-top:6px}
-    #extEditor #extDraft:has(#extModels:not([hidden])) #extTitle{margin-top:4px!important}
+    #extEditor aside:has(#extGallery.featured) #extDebug{line-height:1.5;margin-bottom:0}
+    #extEditor #extDraft:has(#extGallery.featured){order:-1;padding-top:0;min-height:260px}
+    #extEditor #extDraft:has(#extGallery.featured) + #extApply{order:-1;border-bottom:1px solid var(--rim);
+      padding-bottom:12px;margin-bottom:12px}
+    #extEditor #extDraft:has(#extGallery.featured) #extTitle{margin-top:4px!important}
     @media (min-width:641px) {
       #extEditor #extModels canvas{max-height:clamp(125px,calc(100dvh - 628px),230px);object-fit:contain;background:#081a2b}
     }
     #extEmpty{margin:auto;text-align:center;max-width:18em;padding:20px 4px}
     #extEmpty svg{width:min(100%,215px);color:#7dddc7;margin-bottom:12px}
-    #extEditor :is(#extRain,#extGuard){margin-top:14px;width:100%;min-height:42px;white-space:normal;
-      border-color:#7dddc76b;color:var(--mint);background:#163444}
-    #extEditor :is(#extRainNote,#extGuardNote){font-size:12px;margin-top:4px}
     #extDraft{padding:18px 5px 8px 0}
     #extTitle{margin-top:12px!important}
     #extSummary{padding-left:20px;font-size:13px;color:#c1d7e7}
     #extSummary li{padding-left:4px;margin-bottom:12px;white-space:pre-line}
     #extSummary li::marker{color:var(--mint)}
     #extDraft summary{cursor:pointer;font-size:13px}
+    #extBrowseModels{margin-top:8px}
     #extDraft pre{white-space:pre-wrap;padding:12px;border-radius:8px;background:#06111a;font-size:12px}
     #extApply{padding-top:10px;border-top:1px solid var(--rim)}
     #extMigration{margin:0 0 8px}
@@ -304,64 +338,140 @@
   const building = $("extBuilding"), floor = $("extFloor"), text = $("extText"), mode = $("extMode");
   const feedback = $("extFeedback"), quest = $("extQuest"), marker = $("extMarker"), toast = $("extToast");
   const scroll = $("extScroll"), timeline = $("extHistory"), suggestions = $("extSuggestions");
-  const opening = ["在我面前造一架红白火箭，有蓝色舷窗和三片尾翼。走近 5 米时，天空下起星雨。",
-    "在我面前生成一只会走来走去的粉红小猪。",
-    "从我脚下建一条 30 米的玻璃斜坡，升高 9 米，末端连一座草地浮岛。"];
   const localPrompts = ["厚德楼①一层生成5只丧尸，探索3间办公室，每60秒一批", "改为每30秒刷新"];
   // The flight catalogue also includes buildings without indoor exploration data.
   const wings=new Map(Object.entries(window.__dreamBuildings || {}).map(([id,item])=>[id,item.name])
     .sort((a,b)=>a[1].localeCompare(b[1],"zh-CN",{numeric:true})));
   const wingName=id=>wings.get(id) || "建筑 "+id;
-  const wingSelect=$("extWing");
-  wingSelect.replaceChildren(...Array.from(wings,([id,name])=>new Option(name,id)));
-  const defaultWing=wings.has("28") ? "28" : wingSelect.value;
-  wingSelect.value=defaultWing;
+  const wingSelect=$("extWing"), returnSelect=$("extReturnWing"), choicesPanel=$("extWingChoices");
+  const defaultWing=wings.has("28") ? "28" : wings.keys().next().value;
+  const names=ids=>ids.map(wingName).join("、");
+  const flights=s=>s?.buildingFlights ?? (s?.buildingFlight ? [s.buildingFlight] : []);
+  const liveWings=()=>flights(state).map(item=>item.building);
+  let draftWings, flightTimer, flightSnapshot, menuKey, multi=null;
+  const flightEnds=new Map();
+  // A draft is the editing base, even after its last transform has been removed.
+  const plannedWings=()=>draft ? draftWings : liveWings();
+  const editableFlight=()=>available() && (draft ? !!draftWings : !state.version || state.sdk==="2" && !state.worldVersion);
   function pointedWing(){
     const hit=window.__dreamHost?.target;
     if(!hit || hit.object!=null || hit.npc!=null || hit.terrain!=null)return null;
     return wings.has(hit.building) ? hit.building : null;
   }
-  function launchTarget(){
+  function launchTargets(){
+    const planned=plannedWings();
+    if(!editableFlight())return [];
     // A non-building hit must never fall back to an unrelated dropdown selection.
-    if(window.__dreamHost?.target || panel.classList.contains("pointed"))return pointedWing();
-    return wings.has(wingSelect.value) ? wingSelect.value : null;
+    const pointed=window.__dreamHost?.target || panel.classList.contains("pointed");
+    const ids=pointed ? [pointedWing()] : multi ? [...multi] : [wingSelect.value];
+    return ids.filter(id=>wings.has(id) && !planned.includes(id));
   }
-  let draftWing, flightTimer, flightEnd=0, flightSnapshot;
   function flightNotice(){
-    const flight=state?.buildingFlight;
-    return !flight ? "" : wingName(flight.building)+(performance.now()<flightEnd ?
-      " · 正在变形起飞" : " · 已飞离，原址保留空地");
+    const now=performance.now(), active=[], away=[];
+    for(const id of liveWings())(now<flightEnds.get(id) ? active : away).push(id);
+    return [active.length && names(active)+" · 正在变形起飞",
+      away.length && names(away)+" · 已飞离，原址保留空地"].filter(Boolean).join("\n");
   }
   function syncFlight(){
-    const flight=state?.buildingFlight;
-    if(flight===flightSnapshot)return;
-    flightSnapshot=flight;
+    const snapshot=state?.buildingFlights ?? state?.buildingFlight;
+    if(snapshot===flightSnapshot)return;
+    flightSnapshot=snapshot;
     clearTimeout(flightTimer);
-    const remaining=flight ? Math.max(0,flight.durationMs-flight.elapsedMs) : 0;
-    flightEnd=performance.now()+remaining;
-    // A completed flight stays in the snapshot. No further room update is required.
-    if(remaining)flightTimer=setTimeout(()=>{
-      flightControls();
-      if(available())inventory.sync(state);
-    },Math.ceil(remaining)+1);
+    flightEnds.clear();
+    const now=performance.now();
+    for(const f of flights(state))flightEnds.set(f.building,now+Math.max(0,f.durationMs-f.elapsedMs));
+    // Batches may finish at different times without any further room update.
+    function schedule(){
+      const time=performance.now(), next=Math.min(...[...flightEnds.values()].filter(end=>end>time));
+      if(Number.isFinite(next))flightTimer=setTimeout(()=>{
+        if(snapshot!==flightSnapshot)return;
+        flightControls();
+        if(available())inventory.sync(state);
+        schedule();
+      },Math.ceil(next-time)+1);
+    }
+    schedule();
+  }
+  function flightMenu(planned){
+    const key=planned.join(",");
+    if(key===menuKey)return;
+    menuKey=key;
+    multi=null;
+    choicesPanel.replaceChildren();
+    const options=Array.from(wings.keys()).filter(id=>!planned.includes(id));
+    wingSelect.replaceChildren(...options.map(id=>new Option(wingName(id),id)));
+    wingSelect.value=options.includes(defaultWing) ? defaultWing : options[0] || "";
+    returnSelect.replaceChildren(...planned.map(id=>new Option(wingName(id),id)));
   }
   function flightControls(){
-    const live=available() && state.buildingFlight, target=pointedWing();
-    const launch=available() && !state.version && !live && !draft && !!launchTarget();
+    const planned=plannedWings() || [], target=pointedWing();
+    flightMenu(planned);
+    const live=available() && flights(state).length>0;
     const compact=panel.classList.contains("pointed");
-    $("extFlightControls").hidden=(!live && !launch) || (compact && !launch);
-    $("extFlightLive").hidden=!live;
+    const batch=!!multi && editableFlight() && !window.__dreamHost?.target && !compact;
+    const ids=launchTargets(), launch=editableFlight() && (ids.length>0 || !!batch);
+    const recall=available() && planned.length>0 && !compact;
+    $("extFlightControls").hidden=!launch && !recall;
+    $("extExamples").hidden=!!draft || compact;
+    $("extManual").hidden=$("extFlightControls").hidden && $("extExamples").hidden;
+    $("extFlightLive").hidden=!live || compact;
     $("extFlightLive").textContent=live ? flightNotice() : "";
-    $("extRecall").hidden=!live || !!draft && !draftWing;
-    $("extRecall").textContent=live ? "预览召回"+wingName(live.building) : "";
-    wingSelect.hidden=!launch || !!target;
-    $("extTakeoff").hidden=!launch;
-    $("extTakeoff").textContent=target ? "预览"+wingName(target)+"变成机器人起飞" : "预览整栋变形起飞";
-    $("extFlightHelp").textContent=live ? "召回前，请所有人离开原址空地。" :
-      "每房同时限一栋。整栋变成机器人飞走，原址保持空地，直到召回。";
+    $("extFlightReturn").hidden=$("extRecall").hidden=!recall;
+    returnSelect.hidden=$("extRecallAll").hidden=!recall || planned.length===1;
+    $("extRecall").textContent=planned.length===1 ? "预览召回"+wingName(planned[0]) : "预览召回所选";
+    $("extFlightLaunch").hidden=$("extTakeoff").hidden=!launch;
+    wingSelect.hidden=!launch || !!target || !!batch;
+    $("extMulti").hidden=!launch || wingSelect.children.length<2;
+    $("extMulti").textContent=batch ? "返回单选" : "多选";
+    $("extMulti").setAttribute("aria-expanded",String(!!batch));
+    choicesPanel.hidden=$("extSelectAll").hidden=!batch;
+    if(batch){
+      $("extSelectAll").textContent=multi.size===choicesPanel.children.length ? "清空选择" : "全选";
+      for(const button of choicesPanel.children)button.setAttribute("aria-pressed",String(multi.has(button.value)));
+    }
+    $("extTakeoff").disabled=!!pending || !ids.length;
+    $("extTakeoff").textContent=target ? "预览"+wingName(target)+"变成机器人起飞" :
+      batch ? "预览 "+ids.length+" 栋起飞" : planned.length ? "预览追加起飞" : "预览整栋变形起飞";
+    $("extFlightHelp").textContent=planned.length ? "起飞前请离开楼内和楼顶。召回前请离开原址空地。" :
+      "可多栋同时起飞，原址保持空地直到召回。";
   }
+  $("extMulti").onclick=()=>{
+    if(!editableFlight() || pending)return;
+    if(multi && !window.__dreamHost?.target){
+      multi=null;
+      choicesPanel.replaceChildren();
+    }else{
+      const ids=launchTargets();
+      if(!ids.length)return;
+      multi=new Set(ids);
+      if(pointedWing()){
+        window.__dreamHost.clear();
+        expand();
+        updateInput();
+      }
+      choicesPanel.replaceChildren(...Array.from(wingSelect.children,option=>{
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=wingName(option.value);
+        button.value=option.value;
+        button.onclick=()=>{
+          if(!multi || pending)return;
+          if(!multi.delete(button.value))multi.add(button.value);
+          flightControls();
+        };
+        return button;
+      }));
+    }
+    flightControls();
+  };
+  $("extSelectAll").onclick=()=>{
+    if(!multi || pending)return;
+    if(multi.size===choicesPanel.children.length)multi.clear();
+    else for(const button of choicesPanel.children)multi.add(button.value);
+    flightControls();
+  };
   let socket, room, state, catalog, owner, draft, timer, pending, toastTimer;
-  let modelName = "", ideas = opening;
+  let modelName = "", dreamDiagnostics = false, ideas = [];
   let selfId;
   const available = () => !!state && owner != null && owner === selfId;
   $("extHint").onclick = show;
@@ -384,6 +494,7 @@
       mode.value = "chat";
     const quick = pointed === true && mode.value === "chat" && !pending && !clarifying && !failed && !direct();
     panel.classList.toggle("pointed", quick);
+    if (quick && modelName) $("extManual").open = false;
     if (quick) window.__dreamGuide?.show();
     updateInput();
     prompts();
@@ -437,15 +548,12 @@
     const chat = mode.value === "chat";
     $("extWelcome").hidden = !chat || !!timeline.childElementCount;
     if (pending) return;
-    let choices = chat ? (modelName || ideas!==opening && ideas.length ? ideas : localPrompts) :
+    const choices = chat ? (modelName || ideas.length ? ideas : localPrompts) :
       mode.value === "local" ? ["首次进入时生成 5 名幸存者，全队探索 3 个房间。"] : [];
-    const target=pointedWing();
-    if(chat && target && !clarifying && !state?.buildingFlight && !draftWing)
-      choices=["让"+wingName(target)+"整栋变成机器人飞走，原址保持空地，直到我召回。",...choices];
     for (const label of choices) {
       const option = document.createElement("button");
       option.textContent = label;
-      option.onclick = () => { text.value = label; text.focus(); };
+      option.onclick = () => { text.value = label; updateInput(); text.focus(); };
       suggestions.append(option);
     }
     scroll.scrollTop = scroll.scrollHeight;
@@ -456,22 +564,41 @@
   function updateInput() {
     flightControls();
     const script = direct(), chat = !script && mode.value === "chat";
+    const retry = !pending && !!originalWish;
+    const unchanged = retry && chat && text.value === originalWish;
+    $("extRetry").hidden = !retry;
+    $("extRestore").hidden = !retry || unchanged;
+    $("extRetryHint").textContent = retry ?
+      (draft ? "未生成新草稿，发布仍会使用上一稿。" : "本轮未完成，房间没有变化。") +
+      (unchanged ? "可重试或修改后再发送。" : "可恢复原文后再发送。") : "";
     $("extPlace").hidden = script || chat;
     $("extModelName").textContent = chat ? modelName || "小愿 · 本地对话" : script ? "手动输入脚本" : "本地探索模板";
     $("extGenerate").textContent = pending === "ext_chat" || pending === "ext_preview" ? "进行中…" :
-      chat ? (clarifying ? "回答小愿 ↑" : "发送 ↑") : "生成预览";
+      unchanged ? "重试 ↑" : chat ? (clarifying ? "回答小愿 ↑" : "发送 ↑") : "生成预览";
     $("extKeys").textContent = mode.value === "script" ? "Ctrl / ⌘ + Enter 预览" : "Enter 发送 · Shift + Enter 换行";
-    text.placeholder = chat && clarifying ? "选择一个建议或输入你的回答…" :
-      chat && pointedWing() && !state?.buildingFlight && !draftWing ? "试试「让这栋楼变成机器人飞走」" :
+    text.placeholder = chat && clarifying ? "输入你的回答…" :
       chat && window.__dreamHost?.target ? "想让我对这里做什么？" : chat ? (draft ? "接着修改这份草稿，或先问问我的想法…" : "从一个想法开始，不必先选地点…") :
       script ? "粘贴世界、补丁或 SDK 1 / 2 的 JSON，生成预览后再确认发布…" : "描述幸存者人数与探索目标…";
-    $("extSharing").textContent = chat && !modelName ?
-      "未接入模型。本地对话支持独立建筑起飞与召回、小猪散步、丧尸探索和修改刷新间隔。" : chat ?
-      "发送后，模型会收到本轮输入、近期对话、脚本、地图目录、所在区域、魔杖所指物体与区域信息、对局状态。请勿输入隐私信息。" :
-      (modelName ? "" : mode.value==="local" ? "切换到「小愿 · 本地对话」可以创建丧尸探索。" : "此连接未启用模型。") +
-      "本次预览仅由游戏服务器处理。";
-    if (state?.voiceEnabled) $("extSharing").textContent += "试听或触发角色语音时，台词将发送至百炼 Qwen。";
+    const sharing = $("extSharing"), diagnostics = chat && !!modelName && dreamDiagnostics;
+    sharing.classList.toggle("diagnostics", diagnostics);
+    if (chat && modelName) {
+      sharing.textContent = "模型会收到本轮原话、近期对话、脚本、地图目录、魔杖指向、场景和对局状态。" +
+        (diagnostics ? "造梦师测试服已开启失败诊断。仅模型请求失败时，将上述内容和模型输出脱敏保存，最长 7 天。" : "") +
+        "请勿输入密码或个人隐私。";
+    } else if (chat) {
+      sharing.textContent = "未接入模型。本地对话支持独立建筑起飞与召回、小猪散步、丧尸探索和修改刷新间隔。";
+    } else {
+      sharing.textContent = (modelName ? "" : mode.value==="local" ? "切换到「小愿 · 本地对话」可以创建丧尸探索。" : "此连接未启用模型。") +
+        "本次预览仅由游戏服务器处理。";
+    }
+    if (state?.voiceEnabled) sharing.textContent += "试听或触发角色语音时，台词将发送至百炼 Qwen。";
   }
+  $("extRestore").onclick = () => {
+    if (!available() || pending || !originalWish) return;
+    mode.value = "chat";
+    text.value = originalWish;
+    mode.onchange();
+  };
   mode.onchange = () => { if (!failed && !clarifying) feedback.textContent = ""; updateInput(); prompts(); text.focus(); };
   text.oninput = () => {
     if (!pending && !failed && !clarifying) feedback.textContent = "";
@@ -481,11 +608,12 @@
     inventory.setDraft(null);
     draftTrace = null;
     draft = null;
-    draftWing = null;
+    draftWings = null;
+    menuKey = null;
     $("extDraft").hidden = $("extApply").hidden = true;
     $("extEmpty").hidden = false;
     for (const id of ["extScript","extTitle","extStats","extMigration","extPermissions","extNpcPlan","extObjectPlan","extFlightPlan"]) $(id).textContent = "";
-    window.__dreamPreview?.show([]);
+    previewModels([], {});
     window.__dreamVoice?.preview([]);
     $("extSummary").replaceChildren();
     $("extClear").textContent = "清空对话";
@@ -493,13 +621,15 @@
   }
   function clearChat() {
     clarifying = failed = false;
+    originalWish = "";
     unread = "";
     trace = null;
     window.__dreamHost?.clear();
     resetDraft();
     timeline.replaceChildren();
+    $("extManual").open = !modelName;
     text.value = "";
-    ideas = opening;
+    ideas = [];
     displayStatus();
     updateInput();
     prompts();
@@ -597,9 +727,9 @@
     ext_chat:"小愿正在整理你的愿望", ext_preview:"正在校验并模拟玩法", ext_publish:"正在发布到房间",
     ext_rollback:"正在恢复旧版本", ext_replay:"正在开始新一局", ext_disable:"正在停用玩法", ext_clear:"正在清空对话",
     request:"正在等待模型回复", received:"正在校验模型回复",
-    repair:"正在请求模型修正回复", repaired:"正在重新校验"
+    repair:"正在请求模型修正回复", regenerate:"返回格式异常 · 正在自动重新生成一次", repaired:"正在重新校验"
   };
-  let stage, started, ticker, trace, draftTrace, unread = "", clarifying = false, failed = false;
+  let stage, started, ticker, trace, draftTrace, unread = "", clarifying = false, failed = false, originalWish = "";
   function elapsed() {
     return Math.max(0, Math.floor((performance.now()-started)/1000)) + " 秒";
   }
@@ -607,7 +737,7 @@
     $("extElapsed").textContent = $("extHintTime").textContent = pending ? elapsed() : "";
   }
   function displayStatus() {
-    const status = pending ? stages[stage] : failed ? "未完成 · 请查看原因" :
+    const status = pending ? stages[stage] : failed ? (originalWish ? "生成未完成 · 可重试" : "未完成 · 请查看原因") :
       clarifying ? "未完成 · 小愿等你确认" : draft ? "草稿未发布 · 等你确认" : "";
     $("extHintText").textContent = status || unread || "找小愿";
     $("extStage").textContent = status;
@@ -615,25 +745,27 @@
     for (const id of ["extActivity","extHint"]) $(id).classList.toggle("busy", !!pending);
     clock();
   }
-  function beginTrace() {
+  function beginTrace(manual) {
     const details = document.createElement("details");
     const title = document.createElement("summary"), steps = document.createElement("ol");
     details.append(title, steps);
-    trace = {title, steps};
+    trace = {title, steps, source:manual ? "本地操作" : modelName ? "AI 对话" : "本地对话"};
     appendHistory(details);
-    recordStep("进行中", "已提交愿望，正在整理场景信息。");
+    recordStep("进行中", manual ? "游戏服务器正在校验手动预览，未调用对话模型。" : "已提交愿望，正在整理场景信息。");
   }
   function recordStep(label, description, turn = trace) {
     if (!turn) return;
-    turn.title.textContent = "流程概要 · " + label;
+    turn.title.textContent = turn.source + " · 流程概要 · " + label;
     const item = document.createElement("li");
     item.textContent = description;
     turn.steps.append(item);
     scroll.scrollTop = scroll.scrollHeight;
   }
   function progress(next, context) {
-    if (!["request","received","repair","repaired"].includes(next)) return;
+    if (!["request","received","repair","regenerate","repaired"].includes(next)) return;
+    const previous = stage;
     stage = next;
+    if (trace) trace.source = "AI 模型 · " + (modelName || "外部模型");
     displayStatus();
     if (next === "request") {
       const parts = ["校园地图", context.players + " 人的对局状态"];
@@ -642,10 +774,13 @@
       if (context.history) parts.push("最近 " + context.history + " 条消息");
       if (context.source !== "new") parts.push(context.source === "draft" ? "未发布草稿" : "已发布玩法");
       recordStep("正在请求模型", "请求 " + modelName + "，随愿望带入" + parts.join("、") + "。");
+    } else if (next === "regenerate") {
+      recordStep("正在重新生成", "模型返回格式异常，服务器正在自动重新生成一次，无需重复发送。");
     } else if (next === "repair") {
       recordStep("正在修正", "首次回复未通过校验，已请求模型修正一次。");
     } else {
-      recordStep("正在校验", next === "received" ? "已收到模型回复，正在检查内容。" : "已收到修正回复，正在重新检查。");
+      recordStep("正在校验", next === "received" ? "已收到模型回复，正在检查内容。" :
+        previous === "regenerate" ? "已收到重新生成的回复，正在重新校验。" : "已收到修正回复，正在重新检查。");
     }
   }
   function controls(busy) {
@@ -655,11 +790,12 @@
     displayStatus();
     updateInput();
   }
-  function finish(note, result = "") {
+  function finish(note, result = "", keepWish = false) {
     clearTimeout(timer);
     timer = null;
     clearInterval(ticker);
     if (pending && !panel.open) unread = result;
+    if (!keepWish) originalWish = "";
     pending = null;
     trace = null;
     controls(false);
@@ -669,15 +805,16 @@
     failed = true;
     window.__dreamVoice?.cue("failure");
     if (pending === "ext_publish") recordStep("发布未完成", note, draftTrace);
+    if (pending === "ext_preview") recordStep("未完成", note);
     if (pending === "ext_chat") {
+      if (!text.value) text.value = originalWish;
       recordStep("未完成", note);
-      line("note", "这次没有生成回复，输入已保留。");
+      line("note", "本轮生成未完成，已保留原文。");
     }
-    finish(note);
+    finish(note, "", !!originalWish);
   }
   function resetEditor() {
     panel.classList.remove("pointed");
-    wingSelect.value=defaultWing;
     clearChat();
     finish("");
     clearTimeout(toastTimer);
@@ -687,21 +824,23 @@
   function reset() {
     state = owner = room = null;
     modelName = "";
+    dreamDiagnostics = false;
     resetEditor();
     render();
   }
   function send(cmd, value, question) {
     if (!available() || pending) return;
+    // Retain the unnormalized text only for this turn. Retries use submit() so
+    // they respect the current wand target and the same one-request guard.
+    originalWish = cmd === "ext_chat" ? text.value : "";
     if (!socket?.send(JSON.stringify([cmd, state.instance, state.revision, value]))) return fail("连接中断，请重试");
     pending = stage = cmd;
     failed = false;
     started = performance.now();
     ticker = setInterval(clock, 1000);
     if (question) line("mine", question);
-    if (cmd === "ext_chat") {
-      beginTrace();
-      window.__dreamVoice?.cue("wish");
-    }
+    if (cmd === "ext_chat" || cmd === "ext_preview") beginTrace(cmd === "ext_preview");
+    if (cmd === "ext_chat") window.__dreamVoice?.cue("wish");
     if (cmd === "ext_publish") recordStep("正在发布", "房主已确认，等待房间切换版本。", draftTrace);
     controls(true);
     feedback.textContent = "";
@@ -747,17 +886,23 @@
   $("extRain").onclick = () => send("ext_preview",{template:"rain-night"},"预览《雨夜突围》");
   $("extGuard").onclick = () => send("ext_preview",{template:"guard"},"预览「二饭堂门廊保安」");
   $("extTakeoff").onclick = () => {
-    if(!available() || state.version || state.buildingFlight || draft || pending)return;
-    const building=launchTarget();
-    if(!building)return;
+    if(pending)return;
+    const ids=launchTargets();
+    if(!ids.length)return;
     if(panel.classList.contains("pointed"))expand();
-    send("ext_preview",{template:"takeoff",building},"预览"+wingName(building)+"整栋变成机器人起飞");
+    const request=ids.length===1 ? {template:"takeoff",building:ids[0]} : {template:"takeoff",buildings:ids};
+    send("ext_preview",request,"预览"+names(ids)+"整栋变成机器人起飞");
   };
-  $("extRecall").onclick = () => {
-    if(!available() || !state.buildingFlight || draft && !draftWing || pending)return;
-    if(panel.classList.contains("pointed"))expand();
-    send("ext_preview",{template:"recall"},"预览召回"+wingName(state.buildingFlight.building));
-  };
+  function recallWings(all){
+    const planned=plannedWings();
+    if(!available() || !planned?.length || pending || panel.classList.contains("pointed"))return;
+    const ids=all || planned.length===1 ? planned : [returnSelect.value];
+    if(!ids.every(id=>planned.includes(id)))return;
+    const request=ids.length===planned.length ? {template:"recall"} : {template:"recall",buildings:ids};
+    send("ext_preview",request,"预览召回"+names(ids));
+  }
+  $("extRecall").onclick=()=>recallWings(false);
+  $("extRecallAll").onclick=()=>recallWings(true);
   $("extPublish").onclick = () => { if (draft) send("ext_publish", draft); };
   $("extRollback").onclick = () => send("ext_rollback", null);
   $("extReplay").onclick = () => { if(canReplay())send("ext_replay", null); };
@@ -770,6 +915,17 @@
     "quest.complete":"探索完成", "timer":"计时结束", "player.choice":"玩家选择","object.near":"靠近","npc.near":"靠近角色"};
   const lights = {normal:"日光", night:"夜色", sunset:"黄昏", dream:"梦境"};
   const effects = {clear:"晴空", stars:"星雨", snow:"飘雪", rain:"下雨", fireflies:"萤火虫"};
+  const particles = {heart:"爱心", star:"星形", diamond:"菱形", circle:"圆形", petal:"花瓣", polygon:"自绘"};
+  function colorLabel(hex) {
+    if(!hex)return "默认棕色";
+    const n=parseInt(hex.slice(1),16), r=n>>16, g=n>>8&255, b=n&255;
+    const hi=Math.max(r,g,b), lo=Math.min(r,g,b), range=hi-lo;
+    if(range<14)return (hi<36 ? "黑色" : hi>232 ? "白色" : "灰色")+" "+hex;
+    const h=((hi===r ? (g-b)/range : hi===g ? 2+(b-r)/range : 4+(r-g)/range)*60+360)%360;
+    const name=h<15 || h>=350 ? "红色" : h<43 ? "橙色" : h<70 ? "黄色" :
+      h<160 ? "绿色" : h<195 ? "青色" : h<251 ? "蓝色" : h<305 ? "紫色" : "粉色";
+    return name+" "+hex;
+  }
   const permissions = {"map.read":"读取室内地图","enemy.spawn":"生成感染者","enemy.chase":"同室追逐",
     "enemy.contact":"接触扣血","quest.explore":"探索计数","clock.use":"计时","state.write":"写入本局数值",
     "ui.notify":"发送通知","environment.set":"切换环境"};
@@ -795,7 +951,7 @@
         const motion = {spin:"自转",float:"上下浮动",floatSpin:"浮动并自转",walk:"来回走动"}[a.motion];
         const parts = a.parts?.reduce((n,p) => n+(p.radial || 1),0);
         return ["放置「"+(a.name || a.id)+"」 · "+objectPlace(a,keptOrigins), "高 "+a.height+" 米",
-          parts ? parts+" 个部件" : "便便", motion, a.bubbles && "冒泡"].filter(Boolean).join(" · ");
+          parts ? parts+" 个部件" : "便便 · "+colorLabel(a.color), motion, a.bubbles && "冒泡"].filter(Boolean).join(" · ");
       }
       case "object.remove": return "移除物体「" + a.id + "」";
       case "terrain.create": {
@@ -807,7 +963,12 @@
           a.length + " 米，宽 " + a.width + " 米" + (a.rise ? "，升高 " + a.rise + " 米" : "");
       }
       case "terrain.remove": return "移除平台「" + a.id + "」";
-      case "atmosphere": return lights[a.light] + " · " + effects[a.weather];
+      case "atmosphere": {
+        const p=a.particle;
+        return lights[a.light]+" · "+(a.weather==="stars" && p ?
+          particles[p.shape]+"流星雨"+(p.shape==="polygon" ? " · "+p.points.length+" 个顶点" : "")+
+          " · "+colorLabel(p.color)+" · 大小 "+p.size+" 倍" : effects[a.weather]);
+      }
       case "choices": return a.options.length ? "全队选择　" + a.options.map(o=>o.text).join(" / ") : "收起选项";
       case "set": return a.var + " 设为 " + a.value;
       case "add": return a.var + (a.value >= 0 ? " +" : " ") + a.value;
@@ -849,7 +1010,7 @@
     return trigger+(conditions.length ? "，且 "+conditions.join("、") : "");
   }
   const inventory=window.__dreamInventory.mount(panel,{
-    describe:a=>describe(a),describeRule,locationOf,flightNotice,chat:()=>!!modelName,busy:()=>!!pending,
+    describe:a=>describe(a),describeRule,locationOf,flightNotice,colorLabel,chat:()=>!!modelName,busy:()=>!!pending,
     request:()=>available() && socket?.send(JSON.stringify(["ext_inventory",state.instance,state.revision,null])),
     fill(value) {
       if(!available() || pending)return;
@@ -858,33 +1019,59 @@
       mode.onchange();
     }
   });
+  function previewModels(actions, summary) {
+    // Action indices distinguish story phases that reuse the same object or NPC group.
+    // Older servers provide only names, or no change information at all.
+    const {changedModels,changedProps,changedGroups} = summary;
+    const legacy = !changedModels && !changedProps && !changedGroups;
+    const props = changedProps || [], groups = changedGroups || [];
+    const items = [];
+    actions.forEach((action,index)=>{
+      const actor = action.type==="npc.spawn" && action.appearance;
+      if (!actor && action.type!=="object.create") return;
+      let order = changedModels ? changedModels.indexOf(index) :
+        actor ? groups.indexOf(action.group) : props.indexOf(action.id);
+      if (!changedModels && actor && order>=0) order+=props.length;
+      const model = actor ? {kind:"model",id:"npc_"+action.group,name:action.name || action.group,
+        height:actor.height,parts:actor.parts} : action;
+      items.push({model,order,actor:!!actor});
+    });
+    // Keep the entire gallery accessible. Only a changed, displayable model should open it.
+    items.sort((a,b)=>(a.order<0)-(b.order<0) || a.order-b.order || b.actor-a.actor);
+    const first = window.__dreamPreview?.show(items.map(item=>item.model)) || items[0]?.model;
+    const gallery = $("extGallery");
+    gallery.hidden = $("extModels").hidden || !items.length;
+    const featured = !gallery.hidden && (legacy || items.some(item=>item.model===first && item.order>=0));
+    gallery.classList.toggle("featured",featured);
+    gallery.open = $("extBrowseModels").hidden = featured;
+  }
   function preview(token, summary, source) {
     const script=summary.compiled || source;
     draft = token;
     $("extReplay").hidden = true;
     $("extEmpty").hidden = true;
     $("extDraft").hidden = $("extApply").hidden = false;
+    $("extDraftLabel").textContent = "草稿预览 · " + (pending==="ext_preview" ? "本地操作" : modelName ? "AI 对话" : "本地对话");
     $("extClear").textContent = "放弃草稿并清空对话";
     const actions = script.rules.flatMap(r=>r.actions);
     const objects=actions.filter(a=>a.type==="object.create");
-    const models=objects.filter(a=>a.kind==="model");
     const objectPlan=$("extObjectPlan");
     objectPlan.hidden=!objects.length;
-    objectPlan.textContent=objects.map(a=>(a.name || a.id)+" · "+(a.motion==="walk" ? "来回走动，起点" : "落点")+
+    objectPlan.textContent=objects.map(a=>(a.name || a.id)+(a.kind==="poop" ? " · "+colorLabel(a.color) : "")+
+      " · "+(a.motion==="walk" ? "来回走动，起点" : "落点")+
       " · "+objectPlace(a,summary.keptOrigins)).join("\n");
-    draftWing=actions.find(a=>a.type==="building.transform")?.building;
-    const liveWing=state.buildingFlight?.building;
+    const selected=actions.filter(a=>a.type==="building.transform").map(a=>a.building);
+    draftWings=source.sdk==="2" ? selected : null;
+    const live=liveWings(), added=selected.filter(id=>!live.includes(id));
+    const removed=live.filter(id=>!selected.includes(id)), kept=live.filter(id=>selected.includes(id));
     const flightPlan=$("extFlightPlan");
-    flightPlan.hidden=!liveWing && !draftWing;
+    flightPlan.hidden=!live.length && !selected.length;
     flightPlan.textContent=[
-      liveWing && liveWing!==draftWing && "确认后召回"+wingName(liveWing)+"，请所有人先离开原址空地。",
-      draftWing && draftWing!==liveWing && wingName(draftWing)+"将整栋变为机器人起飞，跟拍约 16 秒。原址保持空地，直到召回。\n请所有人先离开楼内、楼顶和原址范围。",
-      liveWing && liveWing===draftWing && "保留"+wingName(liveWing)+"的起飞状态，原址保持空地直到召回。"
+      removed.length && "确认后召回"+names(removed)+"，请所有人先离开原址空地。",
+      added.length && names(added)+(added.length>1 ? "将同时" : "将整栋")+"变为机器人起飞，跟拍约 16 秒。原址保持空地，直到召回。\n请所有人先离开楼内、楼顶和原址范围。",
+      kept.length && "保留"+names(kept)+"的起飞状态，原址保持空地直到召回。"
     ].filter(Boolean).join("\n");
     const actors = actions.filter(a=>a.type==="npc.spawn" && script.sdk==="2");
-    const portraits = actors.filter(a=>a.appearance).map(a=>({
-      kind:"model",id:"npc_"+a.group,name:a.name || a.group,height:a.appearance.height,parts:a.appearance.parts
-    }));
     const indoors=actors.filter(a=>a.building);
     const plan=$("extNpcPlan");
     plan.hidden=!actors.length;
@@ -896,12 +1083,12 @@
     const lines = actions.filter(a=>a.type==="voice.say");
     const stats = [script.rules.length+" 条规则"];
     if(source.format==="dream.world/v1")stats.unshift("世界 v"+source.version);
-    if (models.length) stats.push(new Set(models.map(a=>a.id)).size+" 件造物");
+    if (objects.length) stats.push(new Set(objects.map(a=>a.id)).size+" 件造物");
     if (lines.length) stats.push(lines.length+" 句台词");
     if (summary.count) stats.push("最多 "+summary.count+" 名 NPC");
     if (summary.maxEnemies) stats.push("最多 "+summary.maxEnemies+" 名感染者");
     $("extStats").textContent = stats.join(" · ");
-    window.__dreamPreview?.show([...portraits,...models]);
+    previewModels(actions,summary);
     window.__dreamVoice?.preview(lines);
     $("extTitle").textContent = script.sdk === "2" ? script.title : locationOf(script);
     const requested=source.permissions?.request || [];
@@ -922,6 +1109,7 @@
     $("extScript").textContent = JSON.stringify(source, null, 2);
     $("extCode").open = false;
     $("extDraft").scrollTop = 0;
+    $("extSidebar").scrollTop = 0;
     $("extMigration").textContent = !state.version ? "仅在当前房间生效" :
       "将替换当前玩法 v"+state.version+"。"+(summary.preserve ? "保留当前玩法进度。" :
       "重新开始自定义玩法，保留玩家位置。");
@@ -965,6 +1153,8 @@
       building.replaceChildren(...Object.entries(b).map(([key, item]) => new Option(item.name,key)));
       selectPlace();
       modelName = c ? (detail === "deepseek-flash" ? "DeepSeek V4.1 Flash" : detail || "外部模型") : "";
+      // Room updates replace the snapshot but do not resend connection settings.
+      dreamDiagnostics = a.dreamDiagnostics === true;
       $("extAI").textContent = modelName ? "AI 对话" : "小愿 · 本地对话";
       mode.value = modelName ? "chat" : "local";
       resetEditor();
@@ -1002,7 +1192,11 @@
         else line("note", "脚本模拟通过，已生成草稿。");
         ideas = c.suggestions || [];
         finish("草稿已更新，可继续修改或确认发布");
-        if (panel.open) text.focus();
+        if (panel.open && $("extGallery").open && window.matchMedia?.("(max-width:640px)").matches) {
+          // The narrow layout stacks the draft below chat. Reveal it without reopening the keyboard.
+          text.blur();
+          $("extModels").scrollIntoView({block:"center"});
+        } else if (panel.open) text.focus();
       }
     }
     if (cmd === "ext_state" && a.instance === state?.instance) {
@@ -1010,8 +1204,7 @@
       const justSpawned = a.npcLocations?.length && (changed || !state.npcLocations?.length);
       const recovery = detail === "auto_rollback";
       const follow = changed && !recovery && available() && pending==="ext_publish" && a.version &&
-        a.buildingFlight && a.buildingFlight.building!==state.buildingFlight?.building &&
-        a.buildingFlight.elapsedMs<a.buildingFlight.durationMs;
+        flights(a).some(f=>f.elapsedMs<f.durationMs && !liveWings().includes(f.building));
       const cue = changed && available() && (recovery ? "failure" :
         pending === "ext_publish" && a.version ? "publish" : pending === "ext_rollback" ? "rollback" : "");
       const after = changed && available() ? window.__dreamDebug?.begin(room, state, a, socket) : null;
@@ -1031,13 +1224,11 @@
           clarifying = false;
           failed = recovery;
           if (pending !== "ext_publish") ideas = [];
-          else if (follow) ideas = ["召回"+wingName(a.buildingFlight.building)];
           line("note", a.version ? "当前房间已切换至 v" + a.version : "已停用玩法，可回滚恢复");
           if (!recovery && a.overhead?.length) {
             const {object, platform, lift} = a.overhead[0];
             const name = a.props.find(p=>p.id===object)?.name || object;
             line("note", "「"+name+"」可能被「"+platform+"」遮住。想移到平台上方，可以再升高 "+lift+" 米。");
-            if (modelName) ideas = ["把「"+name+"」向上移 "+lift+" 米，保留平台和其他造物", ...ideas].slice(0,3);
           }
           finish(recovery ? b.join("，") : "", a.version ? "已切换至 v" + a.version : "已停用玩法");
         }

@@ -18,7 +18,7 @@ const navigator={clipboard:{writeText:async text=>{if(denied)throw Error("unavai
 vm.runInNewContext(code,{window,document,navigator,setTimeout,clearTimeout});
 const api=window.__dreamInventory.mount(panel,{
   chat:()=>chat,busy:()=>false,request:()=>++calls,fill:value=>inputs.push(value),
-  flightNotice:()=>"图书馆 · 正在变形起飞",
+  flightNotice:()=>"图书馆、体育馆 · 正在变形起飞",
   locationOf:item=>item.type==="building.transform" ? buildings[item.building].name : item.building ? "厚德楼① "+item.floor+" 层" :
     item.origin==="here" ? "房主身前约 4 米" : item.origin==="target" ? "魔杖命中点" :
     item.origin==="canteen2" ? "二饭堂门廊" : "",
@@ -145,8 +145,10 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   assert.equal(api.npcNotice(),"");
   const flight={sdk:"2",title:"机甲",vars:{},rules:[{when:"room.start",actions:[
     {type:"building.transform",building:"28",form:"robot",motion:"takeoff"},
+    {type:"building.transform",building:"17",form:"robot",motion:"takeoff"},
     {type:"object.create",id:"pig",name:"小猪",motion:"walk"}]}]};
-  const launch={version:1,revision:8,instance:"here",buildingFlight:{building:"28",elapsedMs:0,durationMs:16000}};
+  const launch={version:1,revision:8,instance:"here",buildingFlights:["28","17"].map(building=>
+    ({building,elapsedMs:0,durationMs:16000}))};
   api.sync(launch);
   dom.extInventory.onclick();
   api.receive("here",8,flight);
@@ -155,13 +157,16 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   assert.doesNotMatch(content(dom.invRows),/undefined|已标注室内空间/);
   assert(dom.invAllowed.textContent.includes(Object.keys(buildings).length+" 栋独立建筑"));
   assert.match(dom.invAllowed.textContent,/独立建筑.*空地.*召回/);
-  assert.match(dom.invLimits.textContent,/每房同时限一栋/);
-  assert.match(dom.invActive.textContent,/图书馆.*正在变形起飞/);
+  assert.match(dom.invLimits.textContent,/多栋同时起飞.*单栋或全部召回/);
+  assert.match(dom.invActive.textContent,/图书馆、体育馆.*正在变形起飞/);
   switchTo(4);
-  assert.match(content(dom.invRows),/图书馆.*机器人起飞.*召回.*小猪.*来回走动/s);
+  assert.match(content(dom.invRows),/图书馆.*机器人起飞.*召回.*体育馆.*机器人起飞.*小猪.*来回走动/s);
   assert.doesNotMatch(dom.invActive.textContent,/小猪/,"a declared walk alone is not a live object");
   api.sync({...launch,props:[{id:"pig",name:"小猪",walk:{elapsedMs:220}}]});
   assert.match(dom.invActive.textContent,/小猪.*来回走动/);
+  api.setDraft({...flight,rules:[{when:"room.start",actions:flight.rules[0].actions.slice(1)}]});
+  assert.match(content(dom.extDiff),/移除 building.transform/);
+  assert.doesNotMatch(content(dom.extDiff),/修改 building.transform/);
   api.sync(null);
   assert.equal(api.open(),false);
   assert.equal(dom.invRows.children.length,0);

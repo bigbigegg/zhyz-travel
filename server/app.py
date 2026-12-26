@@ -42,10 +42,10 @@ from typing import Any
 
 if __package__:
     from . import stairs, defense, online_history, horde, casual
-    from .extensions import bridge, captures, combat, runtime, voice
+    from .extensions import bridge, captures, combat, diagnostics, runtime, voice
 else:
     import stairs, defense, online_history, horde, casual
-    from extensions import bridge, captures, combat, runtime, voice
+    from extensions import bridge, captures, combat, diagnostics, runtime, voice
 
 from aiohttp import WSMsgType, web
 
@@ -5833,6 +5833,7 @@ async def school_bell_audio(_: web.Request) -> web.StreamResponse:
 
 def make_app() -> web.Application:
     hub = CampusHub()
+    hub.dream_diagnostics = diagnostics.enabled(_server_env())
 
     @web.middleware
     async def big_assets_via_oss(request: web.Request, handler: Any) -> web.StreamResponse:
@@ -5900,6 +5901,8 @@ def make_app() -> web.Application:
     async def prune_captures():
         while True:
             await captures.cleanup()
+            if hub.dream_diagnostics:
+                await diagnostics.cleanup()
             await asyncio.sleep(3600)
 
     async def start_background_tasks(application: web.Application) -> None:

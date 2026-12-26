@@ -101,9 +101,12 @@ class WalkChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(pig["parts"]), 29)
         pig.update(id="旧摆件", origin="target", motion="float", offset=[.5, 0, 0])
         with patch.object(provider, "complete") as model:
+            updated = deepcopy(doc)
+            updated["rules"][0]["actions"][0]["motion"] = "walk"
+            model.return_value = dict(answer="确认后小猪将来回走动。", suggestions=[], script=updated)
             _, _, result = await conversation.respond(object(), "让它走来走去", [], doc,
                                                        dict(target=dict(object="旧摆件")), builder.validate)
-            model.assert_not_awaited()
+            model.assert_awaited_once()
         self.assertEqual(result["rules"][0]["actions"][0], dict(pig, motion="walk"))
         self.assertEqual(pig["motion"], "float")
         template, _ = await builder.preview(dict(template="walk", origin="fountain"), None)

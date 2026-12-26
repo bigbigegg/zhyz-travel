@@ -6,6 +6,9 @@
   style.textContent = `
     body.mode-dream.walking[data-dream="sunset"] #stage canvas{filter:sepia(.45) saturate(1.45) hue-rotate(-22deg)}
     body.mode-dream.walking[data-dream="dream"] #stage canvas{filter:hue-rotate(43deg) saturate(1.35) brightness(1.16)}
+    /* A full-canvas hue shift would recolor custom models and particle palettes. */
+    body.mode-dream.walking[data-dream="dream"][data-authored-colors] #stage canvas{filter:brightness(1.06)}
+    body.mode-dream.walking[data-dream="sunset"][data-authored-colors] #stage canvas{filter:saturate(1.08)}
     #dreamTask,#dreamPin,#dreamChoices{background:linear-gradient(105deg,#071724ed,#10283bd9);
       border:1px solid #a1ddd733;border-radius:10px;box-shadow:0 6px 22px #02102035}
     #dreamTask{top:108px;left:20px;padding:10px 14px;width:min(286px,28vw);overflow-wrap:anywhere}
@@ -43,7 +46,7 @@
     <div id="dreamPin" hidden></div>
     <div id="dreamChoices" hidden>全队共同决定 · 按数字键选择，最先选择生效<section></section></div>`);
   const task=$("dreamTask"), pin=$("dreamPin"), choices=$("dreamChoices");
-  let state, channel, received, oldNight, weather, particles, frame, interval;
+  let state, channel, received, oldNight, weather, particle, particles, frame, interval;
   let targets=[], focus;
   const nextTarget=$("dreamNext");
   const approach=$("dreamApproach"), track=$("dreamTrack"), life=$("dreamLife"), wound=$("dreamWound");
@@ -126,12 +129,127 @@
     update();
   };
 
+  const shapes=["heart","star","diamond","circle","petal","polygon"];
+  function starStyle(next) {
+    const p=next?.particle;
+    if(next?.weather!=="stars" || !p || !shapes.includes(p.shape) ||
+       typeof p.color!=="string" || !/^#[0-9a-f]{6}$/i.test(p.color) ||
+       !Number.isFinite(p.size) || p.size<.5 || p.size>3)return null;
+    const points=[];
+    if(p.shape==="polygon") {
+      if(!Array.isArray(p.points) || p.points.length<3 || p.points.length>16)return null;
+      for(const pair of p.points) {
+        if(!Array.isArray(pair) || pair.length!==2 || !Number.isFinite(pair[0]) ||
+           !Number.isFinite(pair[1]) || Math.max(Math.abs(pair[0]),Math.abs(pair[1]))>1)return null;
+        points.push(pair[0],pair[1]);
+      }
+    } else if(p.points!==undefined)return null;
+    return {shape:p.shape,color:p.color.toLowerCase(),size:p.size,points};
+  }
+  function styleStars(material,style) {
+    const u=material.uniforms;
+    u.shape.value=shapes.indexOf(style.shape);
+    u.particleSize.value=style.size;
+    u.pointCount.value=style.points.length/2;
+    u.points.value.fill(0);
+    u.points.value.set(style.points);
+    // CSS sRGB to linear before Three applies its output color space.
+    u.tint.value=[1,3,5].map(i=>{
+      const x=parseInt(style.color.slice(i,i+2),16)/255;
+      return x<=.04045 ? x/12.92 : ((x+.055)/1.055)**2.4;
+    });
+  }
+  function meteorMaterial(kit,style) {
+    const material=new kit.Shader({
+      transparent:true,depthWrite:false,depthTest:true,
+      uniforms:{time:{value:0},shape:{value:0},particleSize:{value:1},tint:{value:null},
+        pointCount:{value:0},points:{value:new Float32Array(32)}},
+      vertexShader:`
+        uniform float time, particleSize;
+        varying vec2 v, wake;
+        varying float alpha;
+        void main(){
+          float phase=position.z*57.;
+          vec3 box=vec3(36.,22.,36.);
+          vec3 velocity=vec3(-1.8,-3.2-position.x,-.6);
+          vec3 d=mod(position*box+velocity*time-cameraPosition+box*.5,box)-box*.5;
+          vec4 eye=viewMatrix*vec4(cameraPosition+d,1.);
+          // Orient the long edge of the quad along the projected trail.
+          // The silhouette itself uses screen coordinates, so it stays upright.
+          vec3 motion=mat3(viewMatrix)*velocity;
+          vec2 dir=-motion.xy-eye.xy*motion.z/max(.01,-eye.z);
+          dir=length(dir)>.01 ? normalize(dir) : vec2(0.,1.);
+          wake=uv*vec2(1.45,2.4)+vec2(0.,.95);
+          v=dir*wake.y+vec2(dir.y,-dir.x)*wake.x;
+          float radius=.154*(.75+.48*position.y)*particleSize;
+          eye.xy+=v*min(max(radius,-eye.z*.016*particleSize),max(0.,-eye.z*.073));
+          alpha=smoothstep(.65,2.6,-eye.z)*(1.-smoothstep(10.,18.,length(d)))
+            *(.89+.11*sin(phase+time*2.));
+          gl_Position=projectionMatrix*eye;
+        }`,
+      fragmentShader:`
+        uniform int shape, pointCount;
+        uniform vec2 points[16];
+        uniform vec3 tint;
+        varying vec2 v, wake;
+        varying float alpha;
+        // Signed distance to a closed contour. Even-odd crossings support
+        // concave shapes and either winding, in the same upright frame as v.
+        float polygonDistance(vec2 p){
+          float d2=64.;
+          bool inside=false;
+          vec2 a=points[pointCount-1];
+          for(int i=0;i<16;i++){
+            if(i>=pointCount)break;
+            vec2 b=points[i], e=b-a, q=p-a;
+            vec2 delta=q-e*clamp(dot(q,e)/max(dot(e,e),1.e-8),0.,1.);
+            d2=min(d2,dot(delta,delta));
+            if((a.y>p.y)!=(b.y>p.y) && ((e.x*q.y>e.y*q.x)==(e.y>0.)))inside=!inside;
+            a=b;
+          }
+          return inside ? -sqrt(d2) : sqrt(d2);
+        }
+        float outline(vec2 p){
+          if(shape==0){
+            // Two round lobes tangent to the diagonals meeting at the tip.
+            vec2 q=vec2(abs(p.x),p.y*.94)-vec2(.355,.255);
+            return (q.x+q.y>0. ? length(q) : (q.x-q.y)*.707107)-.40;
+          }
+          if(shape==1){
+            float a=abs(mod(atan(p.x,p.y+.00001)+.628319,1.256637)-.628319);
+            vec2 q=length(p)*vec2(sin(a),cos(a));
+            return dot(q-vec2(0.,.85),vec2(.932,.363));
+          }
+          if(shape==2)return (abs(p.x)*1.28+abs(p.y)-.86)*.62;
+          if(shape==3)return length(p)-.65;
+          if(shape==5)return polygonDistance(p);
+          vec2 q=mat2(.866,-.5,.5,.866)*p;
+          q.x=(q.x+.18*q.y*q.y)*1.72/max(.5,1.-.35*q.y);
+          return (length(q)-.78)*.68;
+        }
+        void main(){
+          float d=outline(v);
+          float aa=max(.015,.72*fwidth(d));
+          float body=1.-smoothstep(-aa,aa,d);
+          float halo=.40*exp(-4.2*max(0.,d))*(1.-smoothstep(1.,1.44,length(v)));
+          float streak=exp(-abs(wake.x)*7.)*smoothstep(.1,.65,wake.y)
+            *(1.-smoothstep(.6,3.3,wake.y));
+          float light=clamp(.09*(v.y+.7)+.30*exp(-10.*abs(d)),0.,.4);
+          vec3 color=mix(tint,vec3(1.),light*body+.27*streak);
+          gl_FragColor=vec4(color,alpha*max(body,max(halo,.80*streak)));
+          #include <colorspace_fragment>
+        }`
+    });
+    styleStars(material,style);
+    return material;
+  }
+
   // One depth-tested draw call, with billboard particles wrapped around the camera
   // in world coordinates. Walls occlude distant flakes as the player moves.
   function makeParticles(kit, kind) {
     const geo=new kit.BufferGeo(), positions=[], uvs=[], indices=[];
     const rain=kind==="rain", stars=kind==="stars", flies=kind==="fireflies";
-    const count=rain ? 2100 : flies ? 420 : 1150;
+    const count=rain ? 2100 : flies ? 420 : particle ? 760 : 1150;
     for(let i=0;i<count;i++) {
       const x=Math.random(), y=Math.random(), z=Math.random(), k=i*4;
       for(let j=0;j<4;j++)positions.push(x,y,z);
@@ -141,7 +259,7 @@
     geo.setAttribute("position",new kit.F32(positions,3));
     geo.setAttribute("uv",new kit.F32(uvs,2));
     geo.setIndex(indices);
-    const material = new kit.Shader({
+    const material = particle ? meteorMaterial(kit,particle) : new kit.Shader({
       transparent:true,depthWrite:false,uniforms:{time:{value:0}},
       vertexShader:`
         varying vec2 v; varying float alpha;
@@ -195,14 +313,27 @@
     if(next)body.dataset.dream=next.light;
     else { delete body.dataset.dream; oldNight=null; }
     const kind=next?.weather || "clear";
-    if(kind===weather)return;
+    const style=starStyle(next);
+    if(style || next?.props?.some(p=>p.color || p.parts) || next?.npcLocations?.some(a=>a.appearance))
+      body.dataset.authoredColors="true";
+    else delete body.dataset.authoredColors;
+    if(kind===weather && !!style===!!particle) {
+      if(style && (style.shape!==particle.shape || style.color!==particle.color || style.size!==particle.size ||
+                   style.points.length!==particle.points.length || style.points.some((x,i)=>x!==particle.points[i]))) {
+        particle=style;
+        if(particles)styleStars(particles.material,style);
+      }
+      return;
+    }
     weather=kind;
+    particle=style;
     cancelAnimationFrame(frame);
     if(particles) {
       particles.removeFromParent();
       particles.geometry.dispose();
       particles.material.dispose();
       particles=null;
+      if(kind==="clear")window.__campusRequestRender?.();
     }
     if(kind!=="clear")animate(performance.now());
   }

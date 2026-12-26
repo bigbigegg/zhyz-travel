@@ -34,7 +34,7 @@ ACTIONS = {
     "object.remove": ("id",),
 }
 OPTIONAL = {"npc.spawn": ("zone", "name", "appearance"), "objective": ("building", "floor", "zone"),
-            "object.create": ("offset", "name")}
+            "object.create": ("offset", "name"), "atmosphere": ("particle",)}
 MAX_NPCS = 30
 MAX_PLATFORMS = 12
 MAX_PROPS = 8
@@ -158,6 +158,11 @@ def _vector(value, lo, hi):
         _number(n, lo, hi)
 
 
+def _color(value):
+    if type(value) is not str or not re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+        raise ValueError("颜色应为 #RRGGBB")
+
+
 def _validate_prop(action):
     if "name" in action:
         _text(action["name"], 24, {})
@@ -168,6 +173,8 @@ def _validate_prop(action):
     if type(action.get("bubbles", False)) is not bool:
         raise ValueError("bubbles 只能是布尔值")
     if action["kind"] == "poop":
+        if "color" in action:
+            _color(action["color"])
         _integer(action["height"], 1, 12)
         return 0
     if action["kind"] != "model":
@@ -188,8 +195,7 @@ def _validate_prop(action):
             raise ValueError("不支持的部件形状")
         if part.get("finish", "matte") not in ("matte", "metal", "glow", "glass"):
             raise ValueError("不支持的部件材质")
-        if type(part["color"]) is not str or not re.fullmatch(r"#[0-9A-Fa-f]{6}", part["color"]):
-            raise ValueError("部件颜色应为 #RRGGBB")
+        _color(part["color"])
         _vector(part["at"], -100, 100)
         _vector(part["size"], .01, 100)
         if "rotate" in part:
@@ -244,7 +250,7 @@ def prepare_walks(plan, state, previous=None):
     for action in plan.actions.values():
         if action["type"] == "object.create" and action.get("motion") == "walk":
             key = action["id"]
-            path = walking.route(*_prop_position(state, action), action["height"], plan.flying)
+            path = walking.route(*_prop_position(state, action), action["height"], plan.flights)
             prior = (previous or {}).get(key, {})
             start = prior.get("_start") if prior.get("_path") == path else None
             state.routes[key] = (path, start)
@@ -257,6 +263,8 @@ def _create_prop(state, action, now):
                 x=x, y=y, z=z)
     if "name" in action:
         prop["name"] = action["name"]
+    if "color" in action:
+        prop["color"] = action["color"]
     if action["kind"] == "model":
         # Keep the initial view direction through edits from another angle.
         # Positive Z is south. A target stores the wand ray rather than the viewer.
@@ -324,7 +332,11 @@ class Plan:
     quest: dict | None = None
     max_enemies: int = 0
     intervals: dict = field(default_factory=dict)
-    flying: str | None = None
+    flights: tuple[str, ...] = ()
+
+    @property
+    def flying(self):
+        return self.flights[0] if len(self.flights) == 1 else None
 
     @property
     def unique_props(self):
@@ -362,6 +374,14 @@ class Plan:
             data.update(worldVersion=self.world["version"])
         return data
 
+    def gameplay_size(self):
+        # Removing a trailing, flight-only rule never renumbers quest/NPC indices.
+        rules = self.script["rules"]
+        end = len(rules)
+        while end and all(a["type"] == "building.transform" for a in rules[end-1]["actions"]):
+            end -= 1
+        return end
+
     def compatible(self, other):
         if not isinstance(other, Plan) or self.script["vars"] != other.script["vars"]:
             return False
@@ -374,6 +394,8 @@ class Plan:
             def structural_fields(action):
                 if action["type"] == "npc.spawn":
                     return {k: v for k, v in action.items() if k != "appearance"}
+                if action["type"] == "atmosphere":
+                    return {k: v for k, v in action.items() if k != "particle"}
                 if action["type"] == "timer.interval":
                     return {"type": action["type"], "timer": action["timer"]}
                 if action["type"] == "object.create" and action["id"] in unique:
@@ -381,7 +403,7 @@ class Plan:
                 return {k: v for k, v in action.items() if k != "text"}
 
             return [dict(rule, actions=[structural_fields(a) for a in rule["actions"]])
-                    for rule in plan.script["rules"]]
+                    for rule in plan.script["rules"][:plan.gameplay_size()]]
         return structure(self) == structure(other)
 
 
@@ -406,7 +428,7 @@ def compile_script(script):
     props = set()
     model_costs, near = {}, {}
     voices = 0
-    flying = None
+    flights = []
     capacity = {}
     for i, rule in enumerate(rules):
         if type(rule) is not dict or rule.get("when") not in EVENTS:
@@ -468,15 +490,19 @@ def compile_script(script):
                     optional += ("yaw", "motion", "bubbles")
                 else:
                     required += ("bubbles",)
+                    optional += ("color",)
             _fields(action, required, optional)
             if "text" in action:
                 _text(action["text"], 80, variables)
             if kind == "building.transform":
-                if flying or event != "room.start" or rule.get("if") or rule.get("repeat"):
-                    raise ValueError("只能在无条件且不重复的 room.start 中让一栋建筑起飞")
+                if event != "room.start" or rule.get("if") or rule.get("repeat"):
+                    raise ValueError("只能在无条件且不重复的 room.start 中让建筑起飞")
                 flying = action["building"]
                 if action != flight.action(flying):
                     raise ValueError("建筑仅支持变为机器人并起飞")
+                if flying in flights:
+                    raise ValueError("同一栋建筑不能重复起飞")
+                flights.append(flying)
             elif kind == "voice.say":
                 voices += 1
                 if voices > 8:
@@ -536,6 +562,31 @@ def compile_script(script):
                 if (action["light"] not in ("normal", "night", "sunset", "dream") or
                         action["weather"] not in ("clear", "stars", "snow", "rain", "fireflies")):
                     raise ValueError("不支持的光照或天气")
+                if "particle" in action:
+                    particle = action["particle"]
+                    polygon = type(particle) is dict and particle.get("shape") == "polygon"
+                    fields = ("shape", "color", "size")
+                    _fields(particle, fields + ("points",) if polygon else fields)
+                    if action["weather"] != "stars" or particle["shape"] not in (
+                            "heart", "star", "diamond", "circle", "petal", "polygon"):
+                        raise ValueError("星雨形状可选爱心、星星、菱形、圆形、花瓣或自绘轮廓")
+                    if polygon:
+                        points = particle["points"]
+                        if type(points) is not list or not 3 <= len(points) <= 16:
+                            raise ValueError("自绘粒子需要 3 到 16 个顶点")
+                        for point in points:
+                            if type(point) is not list or len(point) != 2:
+                                raise ValueError("粒子轮廓顶点必须为 [x,y]")
+                            for coord in point:
+                                _number(coord, -1, 1)
+                        if abs(sum(x * points[j-1][1] - y * points[j-1][0]
+                                   for j, (x, y) in enumerate(points))) < .001:
+                            raise ValueError("请按轮廓顺序绘制有面积的粒子")
+                    _color(particle["color"])
+                    try:
+                        _number(particle["size"], .5, 3)
+                    except ValueError:
+                        raise ValueError("星雨粒子大小 particle.size 须在 0.5 至 3 之间，要求超出范围时请先确认可接受的大小") from None
             elif kind == "choices":
                 options = action["options"]
                 if type(options) is not list or len(options) > 4:
@@ -586,8 +637,8 @@ def compile_script(script):
     for action in creations:
         if action.get("motion") == "walk" and sum(a["id"] == action["id"] for a in creations) != 1:
             raise ValueError("行走造物只能有一条同编号创建动作")
-    if flying and (any(r.get("building") == flying for r in rules) or any(
-            a["type"] != "building.transform" and a.get("building") == flying for a in actions.values())):
+    if flights and (any(r.get("building") in flights for r in rules) or any(
+            a["type"] != "building.transform" and a.get("building") in flights for a in actions.values())):
         raise ValueError("请先移除起飞楼内的事件、任务、目标和角色，或选择另一栋楼")
     if not quest and (needs_quest or "quest.complete" in handlers):
         raise ValueError("请先声明可启动的探索任务")
@@ -611,7 +662,7 @@ def compile_script(script):
     # Copy only after strict depth and size validation. Action keys stay stable across text edits.
     script, actions, quest = deepcopy((script, actions, quest))
     return Plan(script, locations, handlers, actions, points, offsets, count, tuple(near),
-                quest=quest, max_enemies=max_enemies, intervals=intervals, flying=flying)
+                quest=quest, max_enemies=max_enemies, intervals=intervals, flights=tuple(flights))
 
 
 @dataclass
@@ -636,8 +687,15 @@ class State:
     positions: dict = field(default_factory=dict, compare=False)
     visited: set = field(default_factory=set)
     quest_status: str = "inactive"
-    flight_started: float | None = None
+    flight_started: dict[str, float] = field(default_factory=dict)
     routes: dict | None = None
+    particle: dict | None = None
+    atmosphere_key: tuple | None = None
+
+    def atmosphere(self, key, action):
+        self.atmosphere_key = key
+        self.light, self.weather = action["light"], action["weather"]
+        self.particle = deepcopy(action.get("particle"))
 
     def copy(self, *, for_tick=False):
         # Dispatch only replaces or removes whole props. Release/history copies and
@@ -648,10 +706,17 @@ class State:
                      self.anchor, {k: v.copy() for k, v in self.terrain.items()}, self.target, props,
                      self.placements.copy(), {k: v.copy() for k, v in self.enemies.items()},
                      self.serial, self.waves, self.positions.copy(), self.visited.copy(), self.quest_status,
-                     self.flight_started, self.routes.copy() if self.routes is not None else None)
+                     self.flight_started.copy(), self.routes.copy() if self.routes is not None else None,
+                     deepcopy(self.particle) if self.particle else None, self.atmosphere_key)
 
 
 def migrate(old, new, state, now):
+    if state.atmosphere_key is not None:
+        state.atmosphere(state.atmosphere_key, new.actions[state.atmosphere_key])
+    if old.flights != new.flights:
+        state.flight_started = {k: state.flight_started.get(k, now) for k in new.flights}
+        state.fired.intersection_update(range(new.gameplay_size()))
+        state.fired.update(range(new.gameplay_size(), len(new.script["rules"])))
     prepare_walks(new, state)
     refresh_props(new, state, now)
     for key, period in new.intervals.items():
@@ -719,8 +784,7 @@ def dispatch(plan, state, events, now, *, voices=None):
             for j, action in enumerate(rule["actions"]):
                 kind = action["type"]
                 if kind == "building.transform":
-                    if state.flight_started is None:
-                        state.flight_started = now
+                    state.flight_started.setdefault(action["building"], now)
                 elif kind in ("set", "add"):
                     var = action["var"]
                     state.vars[var] = _integer(action["value"] + (state.vars[var] if kind == "add" else 0))
@@ -755,7 +819,7 @@ def dispatch(plan, state, events, now, *, voices=None):
                 elif kind == "voice.say" and voices is not None and len(voices) < 8:
                     voices.append(action.copy())
                 elif kind == "atmosphere":
-                    state.light, state.weather = action["light"], action["weather"]
+                    state.atmosphere((i, j), action)
                 elif kind == "terrain.create":
                     _create_terrain(state, action)
                 elif kind == "terrain.remove":
@@ -890,9 +954,14 @@ def snapshot(plan, state, now):
                 terrain=[platform.copy() for platform in state.terrain.values()], overhead=overhead(state),
                 props=[walking.snapshot(_copy_prop(prop), now) for prop in state.props.values()],
                 light=state.light, weather=state.weather, options=[o.copy() for o in state.options])
-    if plan.flying and state.flight_started is not None:
-        view["buildingFlight"] = dict(building=plan.flying, durationMs=flight.DURATION_MS,
-                                      elapsedMs=max(0, int((now - state.flight_started) * 1000)))
+    if state.particle:
+        view["particle"] = deepcopy(state.particle)
+    if state.flight_started:
+        view["buildingFlights"] = [
+            dict(building=k, durationMs=flight.DURATION_MS, elapsedMs=max(0, int((now - state.flight_started[k]) * 1000)))
+            for k in plan.flights if k in state.flight_started]
+        if len(view["buildingFlights"]) == 1:
+            view["buildingFlight"] = view["buildingFlights"][0].copy()
     if state.groups:
         view["npcLocations"] = npc_locations(plan, state)
     if plan.max_enemies:
@@ -953,11 +1022,11 @@ def simulate(plan, *, anchor=_UNPLACED, target=_UNPLACED, placements=None):
             point = npc_point(state, action)
         else:
             continue
-        if plan.flying and flight.contains(plan.flying, point):
+        if any(flight.contains(k, point) for k in plan.flights):
             raise ValueError("起飞楼内不能放置角色或造物，请换一个位置")
     now = 0
     dispatch(plan, state, [("room.start", None, None, None, None), ("player.enter", None, None, None, None)], now)
-    if plan.flying and state.flight_started is None:
+    if set(plan.flights) != state.flight_started.keys():
         raise ValueError("请在玩法结束前执行建筑起飞动作")
     if plan.near:
         dispatch(plan, state, [near_event(key) for key in plan.near], now)

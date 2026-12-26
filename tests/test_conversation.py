@@ -728,7 +728,8 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(context["current"])
         self.assertEqual(context["scene"], self.scene)
         self.assertEqual(context["map"]["27"]["floors"]["1"], [5, 20, "办公室"])
-        self.assertNotIn("points", messages[-1]["content"])
+        self.assertNotIn("points", json.dumps({k: v for k, v in context.items() if k != "capabilities"}))
+        self.assertEqual(context["capabilities"]["actions"].keys(), logic.ACTIONS.keys())
         for key, floor, zone, limit in context["smallRooms"]:
             self.assertLess(limit, 4)
             self.assertEqual(len(world.get_spaces(key, floor)[zone-1]["points"]), limit)
@@ -768,6 +769,24 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
             await self.ask(validate)
         self.assertEqual(self.complete.await_count, 2)
         self.assertEqual(validate.call_count, 2)
+
+    async def test_regenerate_malformed_json_once_without_echo_or_third_attempt(self):
+        bad = provider.OutputError("格式无效")
+        fixed = creation(dict(type="atmosphere", light="night", weather="rain"))
+        self.complete.side_effect = [bad, reply(fixed)]
+        progress = AsyncMock()
+        result = await self.ask(builder.validate, progress=progress)
+        self.assertEqual(result[2], fixed)
+        self.assertEqual(progress.await_args_list, [call("request"), call("regenerate"), call("repaired")])
+        first, second = [c.args[1] for c in self.complete.await_args_list]
+        self.assertEqual(first, second[:-1])
+        self.assertNotIn("格式无效", second[-1]["content"])
+        for followup in (bad, reply({"sdk": "2"})):
+            self.complete.reset_mock()
+            self.complete.side_effect = [bad, followup]
+            with self.assertRaises(ValueError):
+                await self.ask(builder.validate)
+            self.assertEqual(self.complete.await_count, 2)
 
     async def test_do_not_retry_service_failures(self):
         self.complete.side_effect = provider.ModelError("模型请求频繁")

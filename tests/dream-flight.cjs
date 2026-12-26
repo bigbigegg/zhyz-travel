@@ -6,13 +6,13 @@ const read=file=>fs.readFileSync(path.join(__dirname,"../site",file),"utf8");
 const tour=read("tour-3c5557f5aaed.js"), stop=tour.indexOf("var Vt=S2.clamp;function y9(");
 assert(stop>0);
 const K=vm.runInNewContext(tour.slice(0,stop)+`
-  return {scene:new O5(),Group:D2,Mesh:m2,Vector3:C,Camera:z2,BufferGeo:E2,F32:f2,Basic:o1,Shader:a1};})();`);
+  return {scene:new O5(),Group:D2,Mesh:m2,Vector3:C,Camera:z2,BufferGeo:E2,F32:f2,Basic:o1,DoubleSide:G2,Shader:a1};})();`);
 
 function element() {
   const set=new Set();
   const classList={add:k=>set.add(k),remove:k=>set.delete(k),contains:k=>set.has(k),
     toggle:(k,on)=>on?set.add(k):set.delete(k)};
-  return {classList,hidden:false,textContent:"",blur(){}};
+  return {classList,hidden:false,textContent:"",blur(){},replaceChildren(...nodes){this.options=nodes;}};
 }
 const ui={dreamHUD:element(),flightBar:element()};
 ui.dreamHUD.insertAdjacentHTML=(_,html)=>{
@@ -301,6 +301,141 @@ flight.sync(null);
 restored();
 assert.equal(warnings.length,3);
 
+// Every launch in one snapshot gets one pose time and a single room loop.
+const batch=(ids,elapsedMs=0,instance="group")=>flight.sync({instance,
+  buildingFlights:ids.map(id=>typeof id==="string"?{building:id,elapsedMs,durationMs:16000}:id),
+  buildingFlight:{building:"17",elapsedMs:0}});
+const trio=["27","28","29"];
+batch(trio);
+tracking(true);
+assert.equal(K.scene.children.length,3);
+const target=ui.flightTarget;
+assert.equal(target.hidden,false);
+assert.equal(target.options.length,4);
+assert.equal(target.value,"");
+const original=[...K.scene.children];
+advance(8500);
+checkFraming("trio",8500);
+const angle=Math.atan2(view.eye[0]-view.aim[0],view.eye[2]-view.aim[2]);
+const horizontal=trio.map(id=>{
+  const [x,,z]=blocks[id].pivot;
+  return x*Math.cos(angle)-z*Math.sin(angle);
+}).sort((a,b)=>a-b);
+assert(horizontal.slice(1).every((x,i)=>x-horizontal[i]>29),"avoid hiding the library behind the tower");
+target.value="29";
+target.onchange();
+assert.deepEqual(original.map(root=>root.visible),[false,false,true]);
+advance(0);
+assert(ui.flightStage.textContent.startsWith(blocks["29"].name));
+assert.equal(view.aim[0],blocks["29"].pivot[0]);
+let shared;
+original[0].traverse(o=>{if(o.isMesh && !shared)shared=o.geometry;});
+let disposed=0;
+shared.addEventListener("dispose",()=>disposed++);
+batch(["28","27"],250);
+assert.equal(target.value,"","selected building recalled, switch back to panorama");
+assert(K.scene.children.every(root=>root.visible));
+assert(two.map.visible && !one.map.visible && !wings["28"].map.visible);
+assert.equal(K.scene.children.length,2);
+assert.equal(K.scene.children[0],original[0]);
+assert.equal(ui.flightProgress.value,8.5);
+assert.equal(disposed,0);
+listeners.keydown({code:"KeyW"});
+batch(["28","27","29","29"]);
+advance(500);
+tracking(false);
+assert.equal(K.scene.children.length,3);
+assert.equal(ui.flightProgress.value,.5);
+assert.equal(K.scene.children[0],original[0]);
+assert.notEqual(K.scene.children[2],original[2]);
+batch(["29"]);
+assert.equal(target.hidden,true);
+assert(one.map.visible && !two.map.visible);
+assert.equal(disposed,0);
+batch([]);
+restored();
+assert.equal(disposed,1);
+
+const all=Object.keys(catalog);
+context.innerWidth=1360; context.innerHeight=820;
+batch(all);
+advance(0);
+assert.equal(K.scene.children.length,35);
+assert.equal(target.options.length,36);
+assert(all.every(id=>!wings[id].map.visible));
+const library=K.scene.children[all.indexOf("28")];
+const neighbour=K.scene.children[all.indexOf("27")].children[0];
+const beforeSolo=neighbour.position.clone();
+target.value="28";
+target.onchange();
+assert(K.scene.children.every(root=>root.visible===(root===library)));
+advance(8500);
+assert(!neighbour.position.equals(beforeSolo),"hidden rigs continue animating");
+assert(K.scene.children.every(root=>root.visible===(root===library)));
+assert(all.every(id=>!wings[id].map.visible));
+checkFraming("library solo",8500);
+ui.flightView.onclick();
+assert(K.scene.children.every(root=>root.visible),"player view immediately restores all rigs");
+ui.flightView.onclick();
+assert(K.scene.children.every(root=>root.visible===(root===library)));
+target.value="";
+target.onchange();
+assert(K.scene.children.every(root=>root.visible),"panorama immediately restores all rigs");
+batch([]);
+restored();
+batch(all);
+for(const delta of [0,6500,5000,2500]){
+  advance(delta);
+  checkFraming("35 buildings",ui.flightProgress.value*1000);
+}
+batch(all,16000);
+assert.equal(K.scene.children.length,0);
+assert.equal(frames.size,0);
+tracking(false);
+assert(all.every(id=>!wings[id].map.visible));
+batch(all.slice(1),16000);
+assert(wings[all[0]].map.visible && all.slice(1).every(id=>!wings[id].map.visible));
+batch([]);
+restored();
+batch(trio);
+assert.equal(target.hidden,false);
+batch([]);
+restored();
+batch([{building:"27",elapsedMs:2000,durationMs:8000},{building:"29",elapsedMs:17000}]);
+assert.equal(ui.flightProgress.value,4);
+assert(!one.map.visible && !two.map.visible);
+assert.equal(K.scene.children.length,1);
+advance(6000);
+assert.equal(K.scene.children.length,0);
+batch([]);
+restored();
+wings.tower.roots=[];
+batch(["27","tower","29"]);
+assert.equal(K.scene.children.length,2);
+assert(wings.tower.map.visible && !one.map.visible && !two.map.visible);
+assert.equal(warnings.length,4);
+advance(16000);
+assert(ui.flightStage.textContent.includes("未能加载"));
+wings.tower.roots=roots;
+batch([]);
+restored();
+
+// A slow client keeps the original campus in view while the next batch
+// is built. Already prepared rigs can be recalled before the next frame.
+const build=window.__dreamPanels.build;
+window.__dreamPanels.build=(...args)=>{now+=17;return build(...args);};
+batch(all);
+assert.equal(K.scene.children.length,1);
+assert.equal(target.options.length,36);
+assert(wings[all[1]].map.visible && !wings[all[0]].map.visible);
+batch(all.slice(1));
+assert(wings[all[0]].map.visible && !wings[all[1]].map.visible);
+advance(1500);
+assert.equal(K.scene.children.length,34);
+window.__dreamPanels.build=build;
+batch([]);
+restored();
+
 reduced=true;
 sync("27",0);
 const quiet=observe(one,true);
@@ -310,4 +445,4 @@ advance(50);
 quiet.disposed();
 restored();
 console.log("Dream flight:",Object.keys(catalog).length,
-  "catalog frames, sparse shells, room changes, camera, recovery and disposal passed");
+  "catalog frames, synchronized fleets, selective recall, slow preparation, camera and disposal passed");

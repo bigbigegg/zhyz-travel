@@ -529,6 +529,21 @@
                 "rain",
                 "fireflies"
               ]
+            },
+            "particle": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["shape", "color", "size"],
+              "properties": {
+                "shape": {"type": "string", "enum": ["heart", "star", "diamond", "circle", "petal", "polygon"]},
+                "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+                "size": {"type": "number", "minimum": 0.5, "maximum": 3},
+                "points": {
+                  "type": "array", "minItems": 3, "maxItems": 16,
+                  "items": {"type": "array", "minItems": 2, "maxItems": 2,
+                            "items": {"type": "number", "minimum": -1, "maximum": 1}}
+                }
+              }
             }
           }
         }

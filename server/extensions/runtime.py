@@ -211,8 +211,8 @@ class RoomRuntime:
     def _shift(state, elapsed):
         from . import encounters
         state.timers = {k: end + elapsed for k, end in state.timers.items()}
-        if state.flight_started is not None:
-            state.flight_started += elapsed
+        for key in state.flight_started:
+            state.flight_started[key] += elapsed
         for prop in state.props.values():
             if "_start" in prop:
                 prop["_start"] += elapsed
@@ -316,12 +316,13 @@ class RoomRuntime:
 
     def _switch(self, release, players, *, resume=False, rollback=False, discard_failed=False):
         # Prepare the new membership before committing a revision or consuming history.
-        before = getattr(self.active.plan, "flying", None) if self.active else None
-        after = getattr(release.plan, "flying", None) if release else None
+        before = getattr(self.active.plan, "flights", ()) if self.active else ()
+        after = getattr(release.plan, "flights", ()) if release else ()
         flight.check_change(before, after, players)
-        if before and before == after:
-            # Structural edits and replay can restart quests, never the same flight.
-            release.state.flight_started = self.active.state.flight_started
+        if before and after:
+            # Edits and rollback keep each uninterrupted flight on its own clock.
+            release.state.flight_started.update(
+                (k, start) for k, start in self.active.state.flight_started.items() if k in after)
         restore = rollback and release.plan.script["sdk"] == "2"
         moves, inside, positions, nearby = {}, {}, {}, {}
         if release and not resume:
@@ -374,7 +375,11 @@ class RoomRuntime:
             state = self.active.state.copy() if sdk2 else self._migrate(target.plan)
             if sdk2:
                 from . import logic
-                logic.migrate(self.active.plan, target.plan, state, time.monotonic())
+                now = time.monotonic()
+                logic.migrate(self.active.plan, target.plan, state, now)
+                for k, start in target.state.flight_started.items():
+                    if k not in self.active.state.flight_started:
+                        state.flight_started[k] = start + (now - target.paused)
         elif sdk2:
             state = target.state.copy()
             elapsed = time.monotonic() - target.paused
@@ -391,7 +396,7 @@ class RoomRuntime:
             # Stop the faulty rules, but don't materialize walls around players.
             # Keep only the original flight until a safe recall or disable.
             from . import logic
-            plan = logic.compile_script(flight.demo(self.active.plan.flying))
+            plan = logic.compile_script(flight.demo(self.active.plan.flights))
             safe = Release(self.revision + 1, plan, logic.State(), run=self.revision + 1)
             self._switch(safe, players, discard_failed=True)
 

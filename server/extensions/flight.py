@@ -30,12 +30,16 @@ def contains(building, position, margin=1.):
 
 
 def check_change(before, after, players):
-    if before == after:
+    # A player on an unchanged empty site must not block an unrelated launch.
+    old = {before} if isinstance(before, str) else set(before or ())
+    new = {after} if isinstance(after, str) else set(after or ())
+    changed = old ^ new
+    if not changed:
         return
-    for building in (before, after):
-        if building and any(contains(building, p) for player in players if (p := player.position()) is not None):
-            label = name(building)
-            raise Occupied(f"{label}范围内还有玩家，请所有人离开楼内、楼顶和原址空地，再尝试起飞或召回。")
+    points = [p for player in players if (p := player.position()) is not None]
+    occupied = [name(k) for k in BLOCKS if k in changed and any(contains(k, p) for p in points)]
+    if occupied:
+        raise Occupied(f"{'、'.join(occupied)}范围内还有玩家，请所有人离开楼内、楼顶和原址空地，再尝试起飞或召回。")
 
 
 def action(building):
@@ -44,31 +48,83 @@ def action(building):
     return dict(type="building.transform", building=building, form="robot", motion="takeoff")
 
 
+def selected_all(script):
+    if not script or script.get("sdk") != "2":
+        return ()
+    return tuple(a["building"] for r in script["rules"] for a in r["actions"]
+                 if a["type"] == "building.transform")
+
+
 def selected(script):
-    if script and script.get("sdk") == "2":
-        return next((a["building"] for r in script["rules"] for a in r["actions"]
-                     if a["type"] == "building.transform"), None)
+    keys = selected_all(script)
+    return keys[0] if len(keys) == 1 else None
 
 
-def demo(building):
-    start = dict(when="room.start", actions=[action(building)])
-    return dict(sdk="2", title=name(building) + " · 机甲起飞", vars={}, rules=[start])
+def _keys(buildings):
+    if type(buildings) is str:
+        buildings = (buildings,)
+    if (type(buildings) not in (list, tuple) or not 1 <= len(buildings) <= len(BLOCKS)
+            or any(type(k) is not str or k not in BLOCKS for k in buildings)
+            or len(set(buildings)) != len(buildings)):
+        raise ValueError("请从起飞目录中选择不重复的独立建筑")
+    return tuple(buildings)
 
 
-def welcome(building):
-    label = name(building)
+def _label(keys):
+    return "、".join(map(name, keys)) if len(keys) <= 2 else f"{len(keys)} 栋建筑"
+
+
+def demo(buildings):
+    return launch(None, buildings)
+
+
+def welcome(buildings):
+    label = _label(_keys(buildings))
     start = dict(when="room.start", actions=[dict(type="ui.broadcast", text=f"欢迎回来，{label}！")])
     return dict(sdk="2", title=label + " · 欢迎回来", vars={}, rules=[start])
 
 
-def recall(script):
-    building = selected(script)
-    if not building:
+def launch(script, buildings):
+    keys = _keys(buildings)
+    if script is not None and script.get("sdk") != "2":
+        raise ValueError("追加起飞需要 SDK 2 作品，请先选择空房间或 SDK 2 草稿")
+    before = selected_all(script)
+    added = tuple(k for k in keys if k not in before)
+    if not added:
+        raise ValueError("所选建筑已在起飞列表中")
+    result = deepcopy(script) if script else dict(sdk="2", title="", vars={}, rules=[])
+    rules = result["rules"]
+    label, _, suffix = result["title"].rpartition(" · ")
+    if suffix == "欢迎回来" and rules == [dict(when="room.start", actions=[
+            dict(type="ui.broadcast", text=f"欢迎回来，{label}！")])]:
+        rules.clear()
+    if not rules or result["title"] == _label(before) + " · 机甲起飞":
+        result["title"] = _label(before + added) + " · 机甲起飞"
+    # Keep independent flight-only rules at the end so unrelated event/action
+    # indices and in-progress gameplay remain stable when appending buildings.
+    for key in added:
+        if (not rules or rules[-1].keys() != {"when", "actions"} or rules[-1]["when"] != "room.start"
+                or len(rules[-1]["actions"]) >= 8 or
+                any(a["type"] != "building.transform" for a in rules[-1]["actions"])):
+            rules.append(dict(when="room.start", actions=[]))
+        rules[-1]["actions"].append(action(key))
+    return result
+
+
+def recall(script, buildings=None):
+    before = selected_all(script)
+    if not before:
         raise ValueError("当前作品没有需要召回的建筑")
+    returning = before if buildings is None else _keys(buildings)
+    if not set(returning) <= set(before):
+        raise ValueError("请选择已经起飞的建筑召回")
     result = deepcopy(script)
     for rule in result["rules"]:
-        rule["actions"] = [a for a in rule["actions"] if a["type"] != "building.transform"]
+        rule["actions"] = [a for a in rule["actions"]
+                           if a["type"] != "building.transform" or a["building"] not in returning]
     result["rules"] = [r for r in result["rules"] if r["actions"]]
+    remaining = selected_all(result)
     if any(word in result["title"] for word in ("起飞", "飞走", "飞离", "升空")):
-        result["title"] = name(building) + " · 已召回"
-    return result if result["rules"] else welcome(building)
+        result["title"] = (_label(remaining) + " · 机甲起飞" if remaining
+                           else _label(returning) + " · 已召回")
+    return result if result["rules"] else welcome(returning)

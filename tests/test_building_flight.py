@@ -63,7 +63,7 @@ class FlightTests(unittest.TestCase):
         act = flight.action("27")
         for invalid in (dict(when="player.enter"), dict(repeat=True),
                         {"if": [dict(var="x", op="==", value=0)]},
-                        dict(actions=[act, flight.action("29")]),
+                        dict(actions=[act, flight.action("27")]),
                         dict(actions=[dict(act, building="not-in-catalog")]), dict(actions=[dict(act, building=27)]),
                         dict(actions=[dict(act, form="npc")]), dict(actions=[dict(act, motion="spin")]),
                         dict(actions=[dict(act, url="custom")]),
@@ -145,12 +145,82 @@ class FlightTests(unittest.TestCase):
             self.assertNotIn("buildingFlight", runtime.RoomRuntime().snapshot())
 
 
+    def test_together_append_partial_recall_and_rollback_have_separate_clocks(self):
+        def clocks():
+            return {a["building"]: a["elapsedMs"] for a in self.rt.snapshot().get("buildingFlights", [])}
+
+        def deploy(script, *people):
+            self.rt.activate(builder.validate(script)[0], people)
+            self.rt.tick()
+
+        with patch.object(runtime.time, "monotonic", return_value=10.) as clock:
+            batch = flight.demo(["28", "17"])
+            deploy(batch)
+            self.assertEqual(clocks(), {"28": 0, "17": 0})
+            clock.return_value = 15.
+            append = flight.launch(batch, ["17", "27"])
+            library = player(flight.BLOCKS["28"]["pivot"])
+            deploy(append, library)
+            self.assertEqual(clocks(), {"28": 5000, "17": 5000, "27": 0})
+            self.assertEqual(flight.selected_all(batch), ("28", "17"))
+            clock.return_value = 18.
+            with self.assertRaisesRegex(flight.Occupied, "图书馆"):
+                deploy(flight.recall(append, ["17", "28"]), library)
+            self.assertEqual(self.rt.revision, 2)
+            self.assertEqual(clocks(), {"28": 8000, "17": 8000, "27": 3000})
+            deploy(flight.recall(append, "17"), library)
+            self.assertEqual(clocks(), {"28": 8000, "27": 3000})
+            self.rt.pause()
+            clock.return_value = 118.
+            self.rt.resume()
+            clock.return_value = 120.
+            self.rt.rollback([library])
+            self.assertEqual(clocks(), {"28": 10000, "17": 8000, "27": 5000})
+            self.rt.rollback([])
+            self.assertEqual(clocks(), {"28": 10000, "17": 8000})
+            self.rt.disable([library], discard_failed=True)
+            self.rt.tick()
+            self.assertEqual(clocks(), {"28": 10000, "17": 8000})
+
+    def test_extra_flights_never_restart_gameplay_or_bypass_startup(self):
+        doc = dict(sdk="2", title="计时", vars={"x": 0}, rules=[
+            dict(when="room.start", actions=[dict(type="timer.interval", timer="t", seconds=3)]),
+            dict(when="timer", timer="t", repeat=True, actions=[dict(type="add", var="x", value=1)])])
+        with patch.object(runtime.time, "monotonic", return_value=1.) as clock:
+            self.rt.activate(builder.validate(doc)[0], [])
+            self.rt.tick()
+            clock.return_value = 5.
+            self.rt.tick()
+            for change in [flight.launch(doc, ["28", "17"]), doc]:
+                self.rt.activate(builder.validate(change)[0], [])
+                self.rt.tick()
+                self.assertEqual(self.rt.snapshot()["vars"], {"x": 1})
+                self.assertEqual(self.rt.snapshot()["timers"], {"t": 2})
+            self.assertNotIn("buildingFlights", self.rt.snapshot())
+        batch = flight.demo(["28", "17"])
+        batch["rules"][0]["actions"].insert(1, dict(type="finish", text="结束"))
+        with self.assertRaisesRegex(ValueError, "玩法结束"):
+            builder.validate(batch)
+
+    def test_batch_checks_every_building_and_preserves_other_gameplay(self):
+        doc = flight.launch(self.doc, ["29"])
+        doc["rules"].append(dict(when="zone.enter", building="29", floor=1,
+                                 actions=[dict(type="ui.broadcast", text="欢迎")]))
+        with self.assertRaisesRegex(ValueError, "事件"):
+            builder.validate(doc)
+        self.assertEqual(builder.validate(flight.recall(doc, "29"))[0].flights, ("27",))
+        plan = builder.validate(flight.demo(["28", "27"]))[0]
+        with self.assertRaisesRegex(flight.Occupied, "厚德楼①"):
+            self.rt.activate(plan, [player(inside("27"))])
+        self.assertFalse(self.rt.active)
+
+
 class FlightBuilderTests(unittest.IsolatedAsyncioTestCase):
     async def test_templates_retain_unrelated_actions_and_never_replace_a_draft(self):
         template = dict(template="takeoff", building="29")
         plan, _ = await builder.preview(template, None)
         self.assertEqual(plan.flying, "29")
-        with self.assertRaisesRegex(ValueError, "空房间"):
+        with self.assertRaisesRegex(ValueError, "已在起飞列表"):
             await builder.preview(template, plan)
         recalled, _ = await builder.preview(dict(template="recall"), plan)
         self.assertEqual(recalled.summary()["permissions"], ["ui.broadcast"])
@@ -163,6 +233,21 @@ class FlightBuilderTests(unittest.IsolatedAsyncioTestCase):
         doc["title"] = "雨夜"
         self.assertEqual(flight.recall(doc)["title"], "雨夜")
         self.assertIsNone(recalled.flying)
+
+    async def test_templates_all_buildings_and_strict_batch_arguments(self):
+        keys = list(flight.BLOCKS)
+        plan, _ = await builder.preview(dict(template="takeoff", buildings=keys), None)
+        self.assertEqual(plan.flights, tuple(keys))
+        self.assertEqual([len(r["actions"]) for r in plan.script["rules"]], [8, 8, 8, 8, 3])
+        recalled, _ = await builder.preview(dict(template="recall", buildings=keys[1:]), plan)
+        self.assertEqual(recalled.flights, (keys[0],))
+        extended, _ = await builder.preview(dict(template="takeoff", building="28"), recalled)
+        self.assertEqual(extended.flights, (keys[0], "28"))
+        for bad in ([], "28", [None], [27], ["17", "17"], ["28", "unknown"], [{}]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                await builder.preview(dict(template="takeoff", buildings=bad), None)
+        with self.assertRaises(ValueError):
+            await builder.preview(dict(template="recall", buildings=["28", "17"]), extended)
 
     async def test_ambiguity_suggestions_offline_recall(self):
         scene = dict(target=dict(label="厚德楼①"))

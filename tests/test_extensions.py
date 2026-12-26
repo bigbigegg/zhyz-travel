@@ -11,7 +11,7 @@ from unittest.mock import patch
 from aiohttp import ClientSession, CookieJar, web
 from aiohttp.test_utils import TestServer
 from server import app, defense_geometry
-from server.extensions import bridge, builder, runtime, world
+from server.extensions import bridge, builder, diagnostics, runtime, world
 
 if __package__:
     from . import test_rooms
@@ -265,7 +265,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         await self.tick()
         state = (await self.last("ext_state"))[2]
         self.assertEqual(state["buildingFlight"]["building"], "27")
-        self.rt.active.state.flight_started -= 20
+        self.rt.active.state.flight_started["27"] -= 20
         peer = await self.connect()
         late = await self.join(peer, self.rid)
         self.assertGreaterEqual(late["buildingFlight"]["elapsedMs"], 20000)
@@ -290,6 +290,28 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fresh["instance"], late["instance"])
         self.assertGreater(fresh["revision"], disabled["revision"])
         self.assertLess(fresh["buildingFlight"]["elapsedMs"], 16000)
+
+    async def test_batch_launch_late_join_and_same_browser_other_room(self):
+        other = await self.connect(same_browser=True)
+        second = await self.create(other)
+        await self.join(other, second)
+        batch = await self.publish(dict(template="takeoff", buildings=["28", "17"]))
+        self.assertEqual([a["building"] for a in batch["buildingFlights"]], ["28", "17"])
+        self.assertNotIn("buildingFlight", batch)
+        for key in self.rt.active.state.flight_started:
+            self.rt.active.state.flight_started[key] -= 20
+        peer = await self.connect()
+        late = await self.join(peer, self.rid)
+        self.assertTrue(all(a["elapsedMs"] >= 20000 for a in late["buildingFlights"]))
+        more = await self.publish(dict(template="takeoff", buildings=["27"]))
+        flights = more["buildingFlights"]
+        self.assertEqual([a["building"] for a in flights], ["28", "17", "27"])
+        self.assertGreaterEqual(flights[1]["elapsedMs"], 20000)
+        self.assertLess(flights[2]["elapsedMs"], 16000)
+        partial = await self.publish(dict(template="recall", buildings=["28"]))
+        self.assertEqual([a["building"] for a in partial["buildingFlights"]], ["17", "27"])
+        self.assertNotIn("buildingFlights", self.hub.rooms[second].runtime.snapshot())
+        self.assertNotIn("buildingFlights", await self.publish(dict(template="recall")))
 
     async def test_hot_reload_rollback_disable_and_archive(self):
         await self.publish(request())
@@ -483,7 +505,11 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("厚德楼", payload["messages"][1]["content"])
             ready.set()
             await release.wait()
-            content = json.dumps(builder.exploration("27", 1, 7, 2))
+            action = dict(type="npc.spawn", group="同学", building="27", floor=1, count=5)
+            draft = dict(sdk="2", title="探索", vars={}, rules=[
+                dict(when="building.enter", building="27", floor=1, actions=[action,
+                     dict(type="quest.start", building="27", floor=1, count=2, countEntry=True, text="探索")])])
+            content = json.dumps(dict(answer="确认发布后生效", suggestions=[], script=draft))
             return web.json_response(dict(choices=[dict(message=dict(content=content))]))
 
         api = web.Application()
@@ -494,7 +520,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(ready.wait(), 2)
                 await self.move(self.host, self.spaces[0]["center"])
                 release.set()
-                self.assertEqual((await self.last("ext_preview"))[4]["count"], 7)
+                self.assertEqual((await self.last("ext_preview"))[4]["count"], 5)
 
     async def test_model_failure_keeps_game_and_allows_local_preview(self):
         await self.publish(request())
@@ -997,6 +1023,54 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(after["current"], second["script"])
                 self.assertEqual(after["scene"]["target"]["platform"], "云梯")
                 self.assertNotIn("terrain", after["scene"]["live"])
+
+    async def test_diagnostic_chain_is_private_redacted_and_failure_only(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(diagnostics, "DIRECTORY", Path(tmp)), \
+                patch.object(bridge.provider, "configured", return_value=bridge.provider.Provider("", "mock")):
+            self.hub.dream_diagnostics = diagnostics.enabled("test")
+            self.assertTrue(self.hub.dream_diagnostics)
+            peer = await self.connect()
+            self.assertTrue((await self.join(peer, self.rid))["dreamDiagnostics"])
+            await self.move(self.host, [0, 0, 0])
+            with patch.object(bridge.provider, "complete", return_value=self.ramp_reply()):
+                draft = await self.chat("从这里建坡", dict(label="广场", point=[2, 0, 0], npc=None, terrain=None))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            outputs = iter(['{"answer":', '{"answer":"继续", "answer":"重复"}'])
+
+            async def invalid(*args):
+                bridge.provider._observe(status=200, response_bytes=200)
+                raw = dict(choices=[dict(finish_reason="stop", message=dict(
+                    content=next(outputs), reasoning_content="never-save-this"))])
+                return bridge.provider._parse_response(json.dumps(raw).encode())
+
+            with self.assertLogs(bridge.LOG, level="INFO") as log, \
+                    patch.object(bridge.provider, "complete", side_effect=invalid):
+                err = await self.chat("把斜坡加高，联系 alice@example.com", event="ext_error")
+            self.assertIn("诊断号", err[2])
+            self.assertEqual(self.rt.draft[1], draft[3])
+            self.assertEqual(len(self.rt.dialogue), 2)
+            self.assertNotIn("把斜坡加高", str(log.output))
+            self.assertNotIn("example.com", str(log.output))
+            event = self.debug_events(log)[-1]
+            self.assertEqual(event["category"], "output_duplicate")
+            self.assertIn(event["report"], err[2])
+            path, = Path(tmp).glob("failure-*.json")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            raw = path.read_text()
+            self.assertNotIn("example.com", raw)
+            self.assertNotIn("never-save-this", raw)
+            self.assertNotIn(draft[3], raw)
+            saved = json.loads(raw)
+            self.assertIn("把斜坡加高", saved["request"])
+            self.assertEqual(saved["room"], self.rid)
+            self.assertEqual(saved["current"], draft[5])
+            self.assertEqual(saved["history"][0]["content"], "从这里建坡")
+            self.assertEqual([a["stage"] for a in saved["attempts"]], ["request", "regenerate"])
+            self.assertEqual([a["error"] for a in saved["attempts"]], ["output_json", "output_duplicate"])
+            self.assertEqual(saved["attempts"][0]["content"], '{"answer":')
+            self.assertEqual(saved["attempts"][1]["status"], 200)
+            await peer.send_json(["ping", 42])
+            self.assertFalse(any(e[0].startswith("ext_") for e in await self.read_until(peer, "pong")))
 
     async def test_private_chat_progress_clarification_and_repair(self):
         peer = await self.connect()

@@ -202,6 +202,8 @@ def _check_policy(doc, nodes):
         elif kind == "ui.broadcast":
             needed.add("ui.notify")
         elif kind == "atmosphere":
+            if "particle" in node and node["weather"] != "stars":
+                raise ValueError("仅星雨可自定义粒子")
             needed.add("environment.set")
     mismatch = needed ^ set(doc["permissions"]["request"])
     if mismatch:

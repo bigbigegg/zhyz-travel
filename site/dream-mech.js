@@ -8,17 +8,28 @@
   const ivory="#F7EAD1", steel="#455673", graphite="#18253C", black="#081727",
     red="#DE4737", amber="#F4B14F", light="#3DF4FF", white="#E1FFFF";
 
+  // Every rig has the same plates in the same order. Only the hierarchy
+  // and animation transforms are per building, never the GPU buffers.
+  const pools=new WeakMap();
   function build(K,panels,pivot,yaw,size) {
-    const armour=[];
+    const pool=pools.get(K)||{templates:[],users:0};
+    pools.set(K,pool);
+    pool.users++;
+    let released=false;
     function release() {
-      for(const mesh of armour){mesh.material.dispose();mesh.geometry.dispose();}
-      armour.length=0;
+      if(released)return;
+      released=true;
+      if(--pool.users)return;
+      pools.delete(K);
+      for(const mesh of pool.templates){mesh.material.dispose();mesh.geometry.dispose();}
+      pool.templates.length=0;
     }
-    try {return assemble(K,panels,pivot,yaw,size,armour,release);}
+    try {return assemble(K,panels,pivot,yaw,size,pool.templates,release);}
     catch(error){release();throw error;}
   }
 
-  function assemble(K,panels,pivot,yaw,size,armour,release) {
+  function assemble(K,panels,pivot,yaw,size,templates,release) {
+    let plateIndex=0;
     const root=new K.Group(), sockets=new Map();
     const [width,height,depth]=size;
     const scale=Math.max(.55,Math.min(1.55,Math.sqrt(Math.hypot(...size)/70)));
@@ -33,6 +44,12 @@
       return bone;
     }
     function plate(bone,fn) {
+      const i=plateIndex++;
+      if(templates[i]){
+        const mesh=templates[i].clone();
+        bone.add(mesh);
+        return mesh;
+      }
       const list=[];
       const add=(color,x,y,z,w,h,d,roll=0,pitch=0,shape="box",turn=0)=>{
         list.push({color,at:[x,y,z],size:[w,h,d],shape,rotate:[pitch,turn,roll],
@@ -41,7 +58,7 @@
       fn(add);
       const mesh=window.__dreamModel.rigid(K,list);
       bone.add(mesh);
-      armour.push(mesh);
+      templates.push(mesh.clone());
       return mesh;
     }
     function socket(key,parent,x,y,z,w,h,d,roll=0,turn=0,pitch=0) {
@@ -179,6 +196,7 @@
     // Articulated landmarks above define the final local poses. During assembly,
     // convert them back into the building's space, so chunks never jump parents.
     const worldPos=new K.Vector3(), baseQ=root.quaternion.clone().invert(), q=root.quaternion.clone();
+    const inverseRoot=root.matrix.clone(), tmpScale=new K.Vector3();
     const fragments=panels.pieces.map(({node,center,size,ix,iy,iz})=>{
       const {target,span}=sockets.get(""+ix+iy+iz);
       root.add(node);
@@ -231,19 +249,20 @@
         const radius=at<8 ? .52*Math.hypot(width,depth)*(1-f)+.05 : 47*scale*f+.1;
         r.scale.set(radius,.15+.35*sin(PI*f),radius);
       }
-      root.updateMatrixWorld(true);
+      rig.updateWorldMatrix(true,true);
+      inverseRoot.copy(root.matrixWorld).invert();
       for(const {node,center,end,origin,target,side,level,face,delay} of fragments) {
         const k=ease(3.32+delay,6.84+delay,t), fan=open*(1-k);
-        target.getWorldPosition(worldPos);
-        root.worldToLocal(worldPos);
+        target.matrixWorld.decompose(worldPos,q,tmpScale);
+        worldPos.applyMatrix4(inverseRoot);
         node.position.set(mix(center[0],worldPos.x,k)+side*fan*scale*8.5,
           mix(center[1]+height/2,worldPos.y,k)+scale*(fan*(16+level*3)+sin(k*PI)*5),
           mix(center[2],worldPos.z,k)+face*fan*scale*6.4);
-        target.getWorldQuaternion(q).premultiply(baseQ);
+        q.premultiply(baseQ);
         node.quaternion.copy(origin).slerp(q,k);
         node.rotateZ(-side*.31*fan);
         node.rotateY(face*side*.37*fan);
-        node.scale.set(...end.map(n=>mix(1,n,k)));
+        node.scale.set(mix(1,end[0],k),mix(1,end[1],k),mix(1,end[2],k));
       }
       return rise;
     }

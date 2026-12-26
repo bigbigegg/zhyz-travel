@@ -42,13 +42,13 @@ def _outdoor(x, z):
 
 
 @lru_cache(maxsize=512)
-def route(x, y, z, height, missing=None):
+def route(x, y, z, height, missing=()):
     """Sample at half the structural grid spacing. Never snap through walls or between floors."""
     clearance = max(1.5, height + .15)
 
     def valid(px, pz):
         pos = (px, y, pz)
-        if missing and flight.contains(missing, pos):
+        if any(flight.contains(k, pos) for k in missing):
             return False
         outdoor = abs(y-.12) <= .2 and _outdoor(px, pz)
         if not outdoor and not geometry.supports(pos, clearance):

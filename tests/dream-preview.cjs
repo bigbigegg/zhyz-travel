@@ -7,7 +7,7 @@ const kit=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function
   return {scene:new O5(),camera:new z2(),PerspectiveCamera:z2,Vector3:C,Mesh:m2,Shader:a1,
     F32:f2,BufferGeo:E2,RenderTarget:P0,Scene:O5,SRGB:U2};})();`);
 let liveTarget={},target=liveTarget,face=2,mip=4,disposals=0,resources=0,fail=false,reads=0;
-const views=[], photos=[];
+const views=[], photos=[], tints=[];
 const renderer={
   shadowMap:{autoUpdate:true,needsUpdate:true},
   getRenderTarget:()=>target,getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>mip,
@@ -25,6 +25,7 @@ const renderer={
     assert.equal(renderer.shadowMap.autoUpdate,false);
     const [model,backdrop]=scene.children;
     assert(model.name.startsWith("DreamProp-"));
+    if(model.material.uniforms.bodyTint)tints.push(Array.from(model.material.uniforms.bodyTint.value));
     assert(backdrop.isMesh);
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
@@ -69,7 +70,7 @@ class Element {
 let host=null;
 const document={createElement:tag=>new Element(tag),getElementById:id=>id==="extModels" ? host : null};
 const window={__campusMobKit:kit,__campusWorld:{dreamCaptureSource:()=>({renderer})}};
-for(const file of ["dream-model.js","dream-preview.js"])vm.runInNewContext(read(file),{window,document});
+for(const file of ["dream-model.js","dream-props.js","dream-preview.js"])vm.runInNewContext(read(file),{window,document});
 const {show}=window.__dreamPreview;
 const item={id:"天灯",kind:"model",height:7,parts:[
   {shape:"box",size:[2,2,2],at:[1,2,1],color:"#f04319"},
@@ -91,7 +92,7 @@ assert.equal(views.length,0,"no container yet");
 host=new Element("div");
 show([]);
 assert(host.hidden);
-show([item,side]);
+assert.equal(show([{kind:"poop"},item,side]),item,"report the first displayable model after filtering");
 const [,header,canvas,note,footer]=host.children;
 const [title,nav]=header.children, [prev,count,next]=nav.children;
 const [stats,angles]=footer.children, [front,angle,back]=angles.children;
@@ -127,6 +128,23 @@ show([item]);
 assert(host.children[1].children[1].hidden);
 show([{kind:"poop"},null,{...item,parts:[]}]);
 assert(host.hidden && !host.children.length);
+const statue={kind:"poop",id:"气泡",height:4,bubbles:true};
+show([{...statue,color:"#A855F7"},statue]);
+const [,purpleHead,purpleCanvas,,purpleFoot]=host.children;
+assert(!host.hidden && !purpleCanvas.hidden);
+assert.match(purpleFoot.children[0].textContent,/4 米.*便便.*#A855F7/);
+const [,sideView,backView]=purpleFoot.children[1].children;
+sideView.onclick();
+backView.onclick();
+assert.equal(tints.length,3);
+for(const color of tints) {
+  assert.deepEqual(color,tints[0]);
+  assert(color[2]>color[0] && color[0]>color[1] && color[3]===1);
+}
+purpleHead.children[1].children[2].onclick();
+assert.deepEqual(tints.at(-1),[0,0,0,0]);
+assert.match(purpleFoot.children[0].textContent,/默认棕色/);
+restored();
 show([item]);
 show([]);
 assert(host.hidden && !host.children.length);

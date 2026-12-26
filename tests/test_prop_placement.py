@@ -71,7 +71,8 @@ class PropPlacementTests(unittest.IsolatedAsyncioTestCase):
         self.pos = (-109.86, 2.184, -217.05)
         right = dict(A, point=[-111.84, 2.18, -211.62])
         left = dict(B, point=[-104.88, 2.18, -214.24])
-        draft = await self.preview("在这里生成一只粉红小猪，让它走来走去。", right)
+        pig_action = dict(LAMP, id="小猪", name="粉红小猪", height=1, motion="walk", parts="pig")
+        draft = await self.preview("在这里生成一只粉红小猪，让它走来走去。", right, reply(pig_action))
         pig = draft[5]["rules"][0]["actions"][0]
         self.assertEqual((pig["origin"], pig["motion"]), ("target", "walk"))
         first = (await self.commit())["props"][0]
@@ -79,6 +80,7 @@ class PropPlacementTests(unittest.IsolatedAsyncioTestCase):
         draft = await self.preview("在这个位置再生成一盏两米高的金色莲花灯，保留会散步的小猪和原来的路线。",
                                    left, reply(dict(pig, parts="keep"), dict(LAMP, height=2)))
         self.assertEqual(draft[4]["keptOrigins"], [[pig["id"], "target"]])
+        self.assertEqual(draft[4]["changedProps"], [LAMP["id"]])
         second = await self.commit()
         self.assertEqual(positions(second)["莲花灯"], left["point"])
         self.assertEqual(len(second["props"]), 2)
