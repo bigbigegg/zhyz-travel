@@ -227,7 +227,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         # An unsupported hit must not leave a publishable draft.
         bad = dict(label="天空", point=[-94, 45, -182], npc=None, terrain=None)
         await self.send("ext_chat", dict(text="生成一只走来走去的小猪", target=bad))
-        self.assertIn("平地", (await self.last("ext_error"))[-1])
+        self.assertIn("平地", (await self.last("ext_error"))[2])
         self.assertIsNone(self.rt.draft)
         self.rt.next_model = 0
         hit = dict(bad, point=list(logic.FOUNTAIN))
@@ -257,7 +257,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         await self.move(self.host, point)
         await self.send("ext_publish", token)
         await self.tick()
-        self.assertIn("离开", (await self.last("ext_error"))[-1])
+        self.assertIn("离开", (await self.last("ext_error"))[2])
         self.assertFalse(self.rt.active)
         await self.move(self.host, outside)
         self.rt.next_change = 0
@@ -273,7 +273,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         self.rt.next_change = 0
         await self.send("ext_disable")
         await self.tick()
-        self.assertIn("原址", (await self.last("ext_error"))[-1])
+        self.assertIn("原址", (await self.last("ext_error"))[2])
         await self.move(peer, outside)
         recalled = await self.publish(dict(template="recall"))
         self.assertNotIn("buildingFlight", recalled)
@@ -285,7 +285,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(disabled["version"], 0)
         self.rt.next_change = 0
         await self.send("ext_publish", token)
-        self.assertIn("过期", (await self.last("ext_error"))[-1])
+        self.assertIn("过期", (await self.last("ext_error"))[2])
         fresh = await self.publish(dict(template="takeoff", building="27"))
         self.assertEqual(fresh["instance"], late["instance"])
         self.assertGreater(fresh["revision"], disabled["revision"])
@@ -963,7 +963,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(scene["editingDraft"])
                 await self.move(self.host, [15, 2, 26])
                 answer = await self.chat("还能改成冰面吗？", event="ext_reply")
-                self.assertEqual(answer[3:], [question["answer"], question["suggestions"]])
+                self.assertEqual(answer[3:5], [question["answer"], question["suggestions"]])
                 self.assertEqual(self.rt.draft[1], draft[3])
                 revised = await self.chat("先把坡道加宽到六米")
                 context = json.loads(requests[2]["messages"][1]["content"])
@@ -1020,8 +1020,9 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((context["source"], context["history"], context["players"]), ("draft", 2, 2))
             self.assertEqual(context["target"]["label"], target["label"])
             self.assertNotIn("point", context["target"])
-            self.assertEqual(events[1], ["ext_progress", self.rid, 0, "received", None])
-            self.assertEqual(events[2], ["ext_reply", self.rid, 0, question["answer"], question["suggestions"], True])
+            self.assertEqual(events[1], ["ext_progress", self.rid, 0, "received", None, dict(instance=self.rt.instance)])
+            self.assertEqual(events[2], ["ext_reply", self.rid, 0, question["answer"], question["suggestions"], True,
+                                         dict(instance=self.rt.instance)])
             self.assertEqual(self.rt.draft[1], draft[3])
 
             self.rt.next_model = 0
@@ -1062,6 +1063,105 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.rt.dialogue)
             self.assertIsNone(self.rt.draft)
             self.assertIsNone(self.hub.rooms[second].runtime.draft)
+
+    async def test_same_admin_two_tabs_interleaved_dream_conversations(self):
+        second = await self.connect(same_browser=True)
+        rid = await self.create(second)
+        await self.join(second, rid)
+        room = self.hub.rooms[rid]
+        rt = room.runtime
+        self.assertEqual(room.owner_guest, self.room.owner_guest)
+        self.assertNotEqual(room.owner_id, self.room.owner_id)
+        self.assertNotEqual(rt.instance, self.rt.instance)
+        started, release = asyncio.Event(), asyncio.Event()
+        contexts = {}
+
+        async def model(config, messages):
+            request = json.loads(messages[1]["content"])
+            text = request["request"]
+            contexts[text] = request
+            if text == "甲房造一座桥":
+                started.set()
+                await release.wait()
+            return dict(answer="只在本房生效", suggestions=[], script=None)
+
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=model):
+            await self.send("ext_chat", dict(text="甲房造一座桥"))
+            try:
+                await asyncio.wait_for(started.wait(), 2)
+                await second.send_json(["ext_chat", rt.instance, 0, dict(text="乙房讨论天气")])
+                frames = await self.read_until(second, "ext_reply")
+                self.assertTrue(all(e[1] == rid and e[-1] == dict(instance=rt.instance) for e in frames))
+                self.assertFalse(self.rt.dialogue)
+                self.assertEqual(len(rt.dialogue), 2)
+            finally:
+                release.set()
+            frames = await self.read_until(self.host, "ext_reply")
+            self.assertTrue(all(e[1] == self.rid and e[-1] == dict(instance=self.rt.instance) for e in frames))
+            rt.next_model = self.rt.next_model = 0
+            await self.send("ext_chat", dict(text="甲房继续"))
+            await second.send_json(["ext_chat", rt.instance, 0, dict(text="乙房继续")])
+            await self.last("ext_reply")
+            await self.last("ext_reply", second)
+            for label, original in (("甲", "甲房造一座桥"), ("乙", "乙房讨论天气")):
+                self.assertEqual(contexts[original]["history"], [])
+                follow = contexts[label+"房继续"]
+                self.assertEqual([v["content"] for v in follow["history"]], [original, "只在本房生效"])
+                self.assertIsNone(follow["current"])
+        await self.send("ext_preview", dict(template="takeoff", building="28"))
+        proposal = await self.last("ext_preview")
+        await second.send_json(["ext_preview", rt.instance, 0, dict(template="takeoff", building="17")])
+        other = await self.last("ext_preview", second)
+        self.assertEqual(other[-1], dict(instance=rt.instance))
+        await second.send_json(["ext_publish", rt.instance, 0, proposal[3]])
+        self.assertIn("过期", (await self.last("ext_error", second))[2])
+        await self.send("ext_clear")
+        self.assertEqual((await self.last("ext_cleared"))[-1], dict(instance=self.rt.instance))
+        self.assertIsNone(self.rt.draft)
+        self.assertFalse(self.rt.dialogue)
+        self.assertEqual(len(rt.dialogue), 4)
+        self.assertEqual(rt.draft[1], other[3])
+        self.assertEqual(rt.draft[2].flying, "17")
+
+    async def test_move_same_socket_while_model_is_generating(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def delayed(config, messages):
+            started.set()
+            await release.wait()
+            return dict(answer="上个梦境的回复", suggestions=[], script=None)
+
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=delayed):
+            await self.send("ext_chat", dict(text="先聊一下剧情"))
+            try:
+                await asyncio.wait_for(started.wait(), 2)
+                await self.host.send_json(["leave"])
+                await self.host.send_json(["ping", 1])
+                await self.last("pong")
+                self.assertFalse(self.rt.dialogue)
+                # The second join reuses the login and socket, not the runtime.
+                player = next(p for p in self.hub.clients.values() if not p.joined)
+                player.last_room_create -= 3
+                await self.host.send_json(["room_create", "测试", "dream", True])
+                created = await self.host.receive_json(timeout=2)
+                self.assertEqual(created[0], "room_created", created[:2])
+                rid = created[1]
+                with patch.object(bridge.provider, "configured", return_value=None):
+                    await self.join(self.host, rid)
+                rt = self.hub.rooms[rid].runtime
+                await self.host.send_json(["ext_preview", rt.instance, 0, dict(template="takeoff", building="28")])
+                draft = await self.last("ext_preview")
+            finally:
+                release.set()
+                await self.drain()
+            await self.host.send_json(["ping", 2])
+            events = await self.read_until(self.host, "pong")
+            self.assertFalse(any(e[0].startswith("ext_") for e in events))
+            self.assertFalse(rt.dialogue or self.rt.dialogue)
+            self.assertEqual(rt.draft[1], draft[3])
+            self.assertIsNone(self.rt.draft)
 
     async def test_clear_during_generation_discards_pending_reply_and_draft(self):
         await self.move(self.host, [0, 0, 0])

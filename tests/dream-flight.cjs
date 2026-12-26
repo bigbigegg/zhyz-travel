@@ -6,7 +6,7 @@ const read=file=>fs.readFileSync(path.join(__dirname,"../site",file),"utf8");
 const tour=read("tour-3c5557f5aaed.js"), stop=tour.indexOf("var Vt=S2.clamp;function y9(");
 assert(stop>0);
 const K=vm.runInNewContext(tour.slice(0,stop)+`
-  return {scene:new O5(),Group:D2,Mesh:m2,Vector3:C,BufferGeo:E2,F32:f2,Basic:o1,Shader:a1};})();`);
+  return {scene:new O5(),Group:D2,Mesh:m2,Vector3:C,Camera:z2,BufferGeo:E2,F32:f2,Basic:o1,Shader:a1};})();`);
 
 function element() {
   const set=new Set();
@@ -33,9 +33,10 @@ function advance(ms) {
 }
 
 let mapDisposals=0;
-function wing(x,z,yaw) {
+function wing({pivot,yaw,size,sparse}) {
   const vertices=[], indices=[];
   for(const a of [-18,0,18])for(const b of [-8,0,8])for(const c of [-6,6]) {
+    if(sparse && (!a || !b))continue;
     const n=vertices.length/3;
     vertices.push(a-3,b-2,c-2, a+3,b-2,c-2, a,b+2,c+2);
     indices.push(n,n+1,n+2);
@@ -44,17 +45,25 @@ function wing(x,z,yaw) {
   geometry.setAttribute("position",new K.F32(vertices,3));
   geometry.setIndex(indices);
   const map=new K.Mesh(geometry,material);
-  map.position.set(x,12.25,z);
+  map.position.fromArray(pivot);
+  map.scale.set(size[0]/42,size[1]/20,size[2]/16);
   map.rotation.y=yaw;
   map.updateMatrixWorld(true);
   map.matrixAutoUpdate=map.matrixWorldAutoUpdate=false;
   for(const resource of [geometry,material])resource.addEventListener("dispose",()=>mapDisposals++);
-  return {map,roots:[map],setHidden(hidden){map.visible=!hidden;}};
+  return {map,roots:[map],count:indices.length/3,setHidden(hidden){map.visible=!hidden;}};
 }
-const one=wing(-138.4875,-181.4554,.402791),two=wing(-78.2824,-227.65,.402791+Math.PI/2);
-const window={__campusDream:true,__campusMobKit:K,
+const catalog=JSON.parse(read("dream-buildings.json"));
+const blocks={...catalog,
+  tower:{name:"高塔",pivot:[-40,57,180],yaw:2.4,size:[12,106,9],sparse:true},
+  hall:{name:"展厅",pivot:[50,5,119],yaw:-1.2,size:[162,9,77]},
+  gatehouse:{name:"小门房",pivot:[4,2.6,-19],yaw:0,size:[5,4,4],sparse:true}
+};
+const wings=Object.fromEntries(Object.entries(blocks).map(([id,block])=>[id,wing(block)]));
+const {27:one,29:two}=wings;
+const window={__campusDream:true,__campusMobKit:K,__dreamBuildings:blocks,
   __campusWorld:{
-    dreamBuilding:id=>ready?({"27":one,"29":two})[id]:null,
+    dreamBuilding:id=>ready?wings[id]:null,
     dreamView(eye,aim) {
       if(eye===null){view=null;return;}
       assert([...eye,...aim].every(Number.isFinite));
@@ -100,7 +109,7 @@ function observe(wing,initial=false) {
       r.addEventListener("dispose",()=>resources.set(r,resources.get(r)+1));
     }
   });
-  assert.equal(panels.length,18);
+  assert.equal(panels.length,wing.count);
   assert(resources.size>panels.length,"the rig must own armour materials and geometry");
   function disposed() {
     assert.equal(root.parent,null);
@@ -111,7 +120,7 @@ function observe(wing,initial=false) {
 }
 function restored() {
   tracking(false);
-  assert(one.map.visible && two.map.visible && bar.hidden);
+  assert(Object.values(wings).every(w=>w.map.visible) && bar.hidden);
   assert.equal(K.scene.children.length+frames.size+timers.size+mapDisposals,0);
 }
 
@@ -134,6 +143,7 @@ advance(6000);
 assert(first.panels.every(n=>n.getWorldPosition(new K.Vector3()).y>100),"all 18 panels lift with the rig");
 advance(1000);
 assert.deepEqual([...view.aim],[one.map.position.x,1,one.map.position.z]);
+assert(ui.flightStage.textContent.includes("回看原址"));
 advance(1000);
 tracking(false);
 first.disposed();
@@ -191,6 +201,106 @@ assert(bar.hidden && one.map.visible && !two.map.visible && !K.scene.children.le
 flight.sync(null);
 restored();
 
+function checkFraming(id,t) {
+  const camera=new K.Camera(58,context.innerWidth/context.innerHeight,.045,4500);
+  camera.position.fromArray(view.eye);
+  camera.lookAt(...view.aim);
+  camera.updateMatrixWorld(true);
+  const p=new K.Vector3();
+  let edge=0;
+  K.scene.traverseVisible(mesh=>{
+    // Ground shockwaves stay at the launch site as the camera ascends.
+    if(!mesh.isMesh || mesh.name==="DreamFlightShockwave")return;
+    const pos=mesh.geometry.attributes.position;
+    for(let i=0;i<pos.count;i++) {
+      p.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld).project(camera);
+      assert(p.z<1 && p.z>-1);
+      edge=Math.max(edge,Math.abs(p.x),Math.abs(p.y));
+    }
+  });
+  assert(edge<1 && edge>.1,id+" at "+t+"ms projected edge "+edge);
+}
+// Exercise the real pivots, scales and headings of every catalog entry.
+for(const [id,block] of Object.entries(catalog)) {
+  sync(id,0);
+  const rig=observe(wings[id],true);
+  assert(ui.flightStage.textContent.startsWith(block.name));
+  checkFraming(id,0);
+  advance(6500);
+  checkFraming(id,6500);
+  flight.sync(null);
+  rig.disposed();
+  restored();
+}
+for(const id of ["tower","hall","gatehouse"])for(const [w,h] of [[1600,900],[375,820]]) {
+  context.innerWidth=w;
+  context.innerHeight=h;
+  sync(id,0);
+  const rig=observe(wings[id],true);
+  assert(ui.flightStage.textContent.startsWith(blocks[id].name));
+  const focus=flight.focus(id);
+  assert.equal(focus.y+focus.height/2,blocks[id].pivot[1]);
+  let last=0;
+  for(const t of [0,1800,3750,4800,6400,8000,10000,11200,12600,14000]) {
+    advance(t-last);
+    checkFraming(id,t);
+    last=t;
+  }
+  sync(id,16000);
+  assert(!wings[id].map.visible && !frames.size);
+  rig.disposed();
+  flight.sync(null);
+  restored();
+}
+assert.equal(flight.focus("constructor"),null);
+sync("missing",0);
+restored();
+
+// Failed builds must not erase the map or claim that takeoff succeeded.
+const warnings=[];
+context.console={warn:(...args)=>warnings.push(args)};
+const roots=wings.tower.roots;
+wings.tower.roots=[];
+sync("tower",0);
+tracking(false);
+assert(wings.tower.map.visible && !K.scene.children.length && !frames.size);
+assert(!bar.hidden && ui.flightStage.textContent.includes("未能加载"));
+assert.equal(ui.flightProgress.value,0);
+wings.tower.roots=roots;
+flight.sync(null);
+restored();
+const rigid=window.__dreamModel.rigid;
+let allocated=0,freed=0;
+window.__dreamModel.rigid=(...args)=>{
+  if(allocated===3)throw new Error("interrupted rig");
+  const part=rigid(...args);
+  allocated++;
+  for(const r of [part.geometry,part.material])r.addEventListener("dispose",()=>freed++);
+  return part;
+};
+sync("hall",3500);
+window.__dreamModel.rigid=rigid;
+assert.equal(freed,6);
+assert(wings.hall.map.visible && !frames.size);
+flight.sync(null);
+restored();
+const dreamView=window.__campusWorld.dreamView;
+sync("tower",3600);
+const interrupted=observe(wings.tower);
+window.__campusWorld.dreamView=eye=>{
+  if(eye)throw new Error("lost spectator camera");
+  dreamView(null);
+};
+advance(100);
+window.__campusWorld.dreamView=dreamView;
+interrupted.disposed();
+tracking(false);
+assert(wings.tower.map.visible && !frames.size && !bar.hidden);
+assert(ui.flightStage.textContent.includes("未能加载"));
+flight.sync(null);
+restored();
+assert.equal(warnings.length,3);
+
 reduced=true;
 sync("27",0);
 const quiet=observe(one,true);
@@ -199,4 +309,5 @@ window.__campusDream=false;
 advance(50);
 quiet.disposed();
 restored();
-console.log("Dream flight: reconstruction, lift, persistent vacancy, room changes, camera and disposal passed");
+console.log("Dream flight:",Object.keys(catalog).length,
+  "catalog frames, sparse shells, room changes, camera, recovery and disposal passed");

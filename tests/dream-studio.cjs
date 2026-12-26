@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const script = name => fs.readFileSync(path.join(__dirname,"../site", name+".js"),"utf8");
 const menu = script("game-menu"), editor = script("dream-studio"), inventory = script("dream-inventory");
+const buildings = JSON.parse(fs.readFileSync(path.join(__dirname,"../site/dream-buildings.json"),"utf8"));
 const frames = [], hud = [], dom = {};
 const cues = [], played = [];
 let audition, synced, models;
@@ -33,6 +34,7 @@ const document = {
 document.body.classList = {contains:()=>true};
 document.body.append = (...nodes)=>nodes.forEach(node=>dom[node.id]=node);
 const window = {
+  __dreamBuildings:buildings,
   __dreamPreview:{show:items=>{models=JSON.parse(JSON.stringify(items));}},
   __dreamVoice:{
     cue:key=>cues.push(key),
@@ -47,17 +49,18 @@ const window = {
 };
 const context = vm.createContext({
   window, document, TextEncoder, performance, clearInterval(){}, setInterval(){}, setTimeout(){}, clearTimeout(){},
-  Option:class { constructor(_, value) { this.value = value; } }
+  Option:class { constructor(label, value) { this.textContent = label; this.value = value; } }
 });
 vm.runInContext(menu,context);
 vm.runInContext(inventory,context);
 vm.runInContext(editor,context);
-const reply = (cmd, ...args) => socket.onmessage({data:JSON.stringify([cmd, 12, ...args])});
-function enter(model, owner=1) {
+const inRoom = (room, cmd, ...args) => socket.onmessage({data:JSON.stringify([cmd, room, ...args])});
+const reply = (cmd, ...args) => inRoom(12,cmd,...args);
+function enter(model, owner=1, room=12, instance="room") {
   socket.onmessage({data:JSON.stringify(["self",1])});
-  reply("room_info");
-  reply("room_members", "public", owner, []);
-  reply("ext_init", {instance:"room", revision:0}, {27:{name:"厚德楼①",floors:{1:5}}}, !!model, model);
+  inRoom(room,"room_info");
+  inRoom(room,"room_members", "public", owner, []);
+  inRoom(room,"ext_init", {instance, revision:0}, {27:{name:"厚德楼①",floors:{1:5}}}, !!model, model);
 }
 function press(key, fields={}) {
   let stopped = false;
@@ -383,18 +386,61 @@ reply("room_kicked");
 enter("");
 dom.extOpen.onclick();
 assert.equal(dom.extFlightControls.hidden,false);
+assert.deepEqual(dom.extWing.children.map(o=>[o.value,o.textContent]),
+  Object.entries(buildings).map(([id,b])=>[id,b.name]).sort((a,b)=>a[1].localeCompare(b[1],"zh-CN",{numeric:true})));
+assert.equal(dom.extWing.value,"28");
+assert.equal(dom.extBuilding.children.length,1,"indoor options stay independent of takeoff options");
 dom.extTakeoff.onclick();
-assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:"27"}]);
+assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:"28"}]);
 reply("ext_error","未能生成");
 dom.extWing.value="29";
 dom.extTakeoff.onclick();
 assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:"29"}]);
 reply("room_kicked");
+enter("");
+const libraryHit={...hit,building:"28"};
+window.__dreamHost.target=libraryHit;
+window.__roomStudio.show(true);
+assert.equal(dom.extMode.value,"chat");
+send("让这栋楼飞走");
+assert.deepEqual(last(),["ext_chat","room",0,{text:"让这栋楼飞走",target:libraryHit}]);
+reply("room_kicked");
 enter("deepseek-flash");
 dom.extOpen.onclick();
+assert.equal(dom.extWing.value,"28","new rooms start with the library");
 assert.equal(dom.extSuggestions.children.length,3);
 assert.match(dom.extSuggestions.children[1].textContent,/走来走去的粉红小猪/);
 press("Escape");
+for(const unsupported of [{},{object:"lamp"},{building:"unknown"},{building:"__proto__"},
+                          {building:"28",object:"lamp"},{building:"28",npc:0},{building:"28",terrain:"bridge"}]){
+  const before=frames.length;
+  window.__dreamHost.target={...hit,label:"图书馆",...unsupported};
+  window.__roomStudio.show(true);
+  assert(dom.extFlightControls.hidden && dom.extTakeoff.hidden);
+  assert.doesNotMatch(dom.extSuggestions.children[0].textContent,/机器人飞走/);
+  dom.extTakeoff.onclick();
+  dom.extExpand.onclick();
+  assert(dom.extFlightControls.hidden && dom.extTakeoff.hidden);
+  dom.extTakeoff.onclick();
+  assert.equal(frames.length,before,"unsupported hits must not fall back to the selected building");
+  press("Escape");
+}
+for(const [id,{name}] of Object.entries(buildings)){
+  window.__dreamHost.target={...hit,building:id};
+  window.__roomStudio.show(true);
+  assert(!dom.extTakeoff.hidden);
+  assert(dom.extTakeoff.textContent.includes(name));
+  assert(dom.extSuggestions.children[0].textContent.includes(name));
+  dom.extTakeoff.onclick();
+  assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:id}]);
+  reply("ext_preview",0,"flight-"+id,{}, {sdk:"2",title:name,rules:[{when:"room.start",actions:[
+    {type:"building.transform",building:id,form:"robot",motion:"takeoff"}]}]});
+  assert(dom.extFlightPlan.textContent.includes(name));
+  assert(dom.extSummary.children[0].textContent.includes(name));
+  dom.extClear.onclick();
+  reply("ext_cleared",0);
+  press("Escape");
+}
 window.__dreamHost.target={...hit,building:"29"};
 window.__roomStudio.show(true);
 assert(dom.extEditor.classList.contains("pointed"));
@@ -482,4 +528,84 @@ reply("ext_preview",1,"lamp",{keptOrigins:[[pig.id,"target"]]}, {sdk:"2",title:"
   {when:"room.start",actions:[{...pig,origin:"target"},{...sculpture,id:"灯",origin:"target",name:"莲花灯"}]}]});
 assert.match(dom.extObjectPlan.textContent,/粉红小猪.*沿用原始定位点\n莲花灯.*魔杖命中点/);
 assert.match(dom.extSummary.children[0].textContent,/沿用原始定位点/);
+
+// Leaving midway through a turn must not leak the old prompt, draft, error or timeout.
+const timers=[];
+context.setTimeout=(fn,ms)=>timers.push({fn,ms});
+const oldTag={instance:"room"}, freshTag={instance:"fresh"};
+const cleanEditor=()=>{
+  assert.equal(window.__roomStudio.busy,false);
+  assert.equal(dom.extText.value,"");
+  assert.equal(dom.extText.readOnly,false);
+  assert.equal(dom.extFeedback.textContent,"");
+  assert.equal(dom.extHistory.childElementCount,0);
+  assert.equal(dom.extScript.textContent,"");
+  assert(dom.extDraft.hidden && dom.extActivity.hidden);
+  assert.equal(window.__dreamHost.target,null);
+  assert.deepEqual(audition,[]);
+};
+dom.extText.value="上间房未发送的想法";
+window.__dreamHost.target={...hit,building:"29"};
+inRoom(18,"room_hint");
+cleanEditor();
+assert.equal(dom.extEditor.open,false);
+enter("deepseek-flash",1,18,"another");
+dom.extOpen.onclick();
+send("上间房草稿");
+inRoom(18,"ext_preview",0,"old",{},dream,[],{instance:"another"});
+assert.deepEqual(audition,[speech]);
+send("上间房修改中");
+const priorTimeout=timers.at(-1);
+assert.equal(priorTimeout.ms,90000);
+enter("deepseek-flash",1,12,"fresh");
+cleanEditor();
+dom.extOpen.onclick();
+send("本房新愿望");
+const stage=dom.extStage.textContent;
+const historySize=dom.extHistory.childElementCount;
+priorTimeout.fn();
+inRoom(18,"ext_reply",0,"上间房旧回复",[]);
+inRoom(18,"ext_error","上间房旧错误");
+// A reused room number can also have exactly the same revision.
+reply("ext_progress",0,"request",{players:1},oldTag);
+reply("ext_reply",0,"旧追问",["旧选项"],true,oldTag);
+reply("ext_reply",0,"旧讨论",[],oldTag);
+reply("ext_error","旧错误",oldTag);
+reply("ext_preview",0,"stale",{},dream,[],oldTag);
+reply("ext_state",state(1,1),["旧广播"],[speech]);
+assert(window.__roomStudio.busy);
+assert.equal(dom.extStage.textContent,stage);
+assert.equal(dom.extHistory.childElementCount,historySize);
+assert.equal(dom.extText.value,"本房新愿望");
+assert.equal(dom.extFeedback.textContent,"");
+assert(dom.extDraft.hidden && dom.extToast.hidden);
+reply("ext_progress",0,"request",{players:2},freshTag);
+assert.match(dom.extStage.textContent,/等待模型/);
+reply("ext_reply",0,"本房讨论",[],freshTag);
+assert.equal(dom.extActivity.hidden,true,"a trailer is not a clarification flag");
+assert.equal(dom.extHistory.children.at(-1).textContent,"本房讨论");
+send("哪栋楼？");
+reply("ext_reply",0,"请指定建筑",["图书馆"],true,freshTag);
+assert.match(dom.extStage.textContent,/等你确认/);
+send("图书馆");
+reply("ext_preview",0,"library",{}, {...takeoff,rules:[{when:"room.start",actions:[
+  {type:"building.transform",building:"28",form:"robot",motion:"takeoff"}]}]},[],freshTag);
+assert.match(dom.extFlightPlan.textContent,/图书馆.*16 秒/);
+assert.match(dom.extSummary.children[0].textContent,/图书馆.*机器人起飞/);
+dom.extClear.onclick();
+reply("ext_cleared",0,oldTag);
+assert(window.__roomStudio.busy && !dom.extDraft.hidden);
+reply("ext_cleared",0,freshTag);
+assert(!window.__roomStudio.busy && dom.extDraft.hidden);
+send("本轮失败后重新创作");
+reply("ext_error","本房失败",freshTag);
+assert.equal(dom.extFeedback.textContent,"本房失败");
+send("切换实例前的请求");
+reply("ext_init",{instance:"again",revision:0},{27:{name:"厚德楼①",floors:{1:5}}},true,"deepseek-flash");
+cleanEditor();
+send("转让房主前未完成的愿望");
+reply("room_members","public",2,[]);
+cleanEditor();
+reply("ext_error","旧会话错误",{instance:"again"});
+cleanEditor();
 console.log("Room studio: dialogue, voice, publication, rollback, local SDK 1, WorldSpec, owner inventory and patches passed");

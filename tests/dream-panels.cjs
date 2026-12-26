@@ -16,14 +16,15 @@ function section(start,end) {
   assert(from>=0 && to>from);
   return tour.slice(from,to);
 }
-const window={__campusDream:true,__campusWorld:{}};
+const catalog=JSON.parse(read("dream-buildings.json"));
+const window={__dreamBuildings:catalog,__campusDream:true,__campusWorld:{}};
 const K=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function y9("))+
   section('var Ul={type:"change"}',"var ec,T0,h2,Wr,Y=")+
   "var Os=()=>0;"+section("var pl=i=>/Window","/* zh1z-navigation */")+
   section("var dreamBuildings,dreamCamera;","function cl({solid:")+
   section("window.__campusWorld.dreamBuilding=","window.__campusWorld.dreamCaptureSource=")+
-  read("dream-panels.js")+`
-  return {Group:D2,Mesh:m2,Vector3:C,BufferGeo:E2,loader:new _i(),merge:$m,
+  read("dream-panels.js")+read("dream-model.js")+read("dream-mech.js")+`
+  return {Group:D2,Mesh:m2,Vector3:C,BufferGeo:E2,F32:f2,Shader:a1,loader:new _i(),merge:$m,
     bind:bindDreamBuildings,proxy:Qm,Scene:O5,Texture:W5};})();`,
   {window,self:{},console,TextDecoder,URL,Blob,ArrayBuffer,be(){},
     document:{createElement:()=>({getContext:()=>({
@@ -143,14 +144,98 @@ function verify(map,depth,id,pivot,yaw,rootCount,instanceCount,proxyCount,triang
   console.log(id,triangles,"→",faces,"triangles,",uploaded,"meshes, 18 panels,",ms.toFixed(1),"ms");
 }
 
+function verifyRig(block,roots,panels) {
+  const originals=new Map(),borrowed=new Set(),owned=new Map();
+  for(const root of roots)root.traverse(mesh=>{
+    if(!mesh.isMesh)return;
+    borrowed.add(mesh.geometry);
+    borrowed.add(mesh.material);
+    if(!originals.has(mesh.material))originals.set(mesh.material,[]);
+    originals.get(mesh.material).push(mesh.matrixWorld.clone());
+  });
+  const unexpected=()=>assert.fail(block.name+" disposed a map resource");
+  for(const r of borrowed)r.addEventListener("dispose",unexpected);
+  const rig=window.__dreamMech.build(K,panels,block.pivot,block.yaw,block.size);
+  const stage=new K.Scene();
+  stage.add(rig.root);
+  for(const t of [0,3.8,6.5,8,10.8,12,14.65,15.99]) {
+    const rise=rig.update(t);
+    assert(Number.isFinite(rise) && (t>11.12 ? rise>0 : rise===0),block.name);
+    stage.updateMatrixWorld(true);
+    rig.root.traverse(node=>{
+      assert(node.matrixWorld.elements.every(Number.isFinite),block.name+" invalid pose at "+t);
+      if(t!==0 || !node.isMesh)return;
+      if(originals.has(node.material)) {
+        const aligned=originals.get(node.material).some(matrix=>matrix.elements.every(
+          (v,i)=>Math.abs(v-node.matrixWorld.elements[i])<1e-8));
+        assert(aligned,block.name+" detached panel on frame zero");
+      }
+      for(const attr of Object.values(node.geometry.attributes))
+        assert(attr.array.every(Number.isFinite),block.name+" invalid vertex attribute");
+      for(const r of [node.geometry,node.material])if(!borrowed.has(r) && !owned.has(r)) {
+        owned.set(r,0);
+        r.addEventListener("dispose",()=>owned.set(r,owned.get(r)+1));
+      }
+    });
+    for(const {node} of panels.pieces) {
+      assert.equal(node.parent,rig.root);
+      if(t===0)assert(node.children.every(mesh=>originals.has(mesh.material)));
+      if(t>=14.65)assert(node.matrixWorld.elements[13]>100,block.name+" panel left behind");
+    }
+  }
+  rig.dispose();
+  assert.equal(stage.children.length,0);
+  assert(owned.size>panels.pieces.length && [...owned.values()].every(n=>n===1),block.name+" resource leak");
+  assert(panels.pieces.every(({node})=>!node.parent && !node.children.length));
+  for(const r of borrowed)r.removeEventListener("dispose",unexpected);
+}
+
 (async()=>{
   const {scene}=await K.loader.parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),"");
   // Keep surrounding shared structures in the scene when checking visibility.
-  scene.remove(...scene.children.filter(n=>!/厚德楼|图书馆|创美泉/.test(n.userData.name)));
+
   const renderer={getContext:()=>({getParameter:()=>256}),shadowMap:{}};
   K.merge(scene,renderer,[],[]);
   K.bind(scene,renderer);
+  // These GLB roots originally batched disconnected structures. Each triangle
+  // must survive exactly once, and shared landscaping stays on the ground.
+  for (const [label,counts] of [
+    ["梦想剧场 · 屋顶角楼",{"2191":750,"219":250}],
+    ["南门 · 门房与校名石",{southGate:596,westGate:500,shared:50}]
+  ]) for(const [key,count] of Object.entries(counts)){
+    const root=scene.children.find(n=>n.userData.name===label+"#"+key);
+    assert(root);
+    assert.equal(root.dreamWing?.id||"shared",key);
+    let triangles=0;
+    root.traverse(o=>{if(o.isMesh)triangles+=o.geometry.index.count/3;});
+    assert.equal(triangles,count);
+  }
   const depth=K.proxy(scene,new K.Scene());
+  const owners=new Map();
+  for(const [key,block] of Object.entries(catalog)){
+    const wing=window.__campusWorld.dreamBuilding(key);
+    if(!wing)throw Error(block.name+": missing "+block.roots.filter(r=>!scene.children.some(n=>n.userData.name===r)));
+    const {roots,setHidden}=wing;
+    assert.equal(roots.length,block.roots.length);
+    for(const root of roots){
+      assert(!owners.has(root));
+      owners.set(root,key);
+    }
+    setHidden(true);
+    for(const root of scene.children) {
+      const belongs=root.isInstancedMesh ? root.userData.name?.replace(/\s/g,"")===block.name :
+        block.roots.includes(root.userData.name);
+      assert.equal(root.visible,!belongs,block.name+" hid wrong root: "+root.userData.name);
+    }
+    for(const proxy of depth.children)
+      assert.equal(proxy.visible,!roots[0].dreamWing.parts.includes(proxy),block.name+" depth isolation");
+    const panels=window.__dreamPanels.build(K,roots,block.pivot,block.yaw);
+    assert(panels.pieces.length>0);
+    verifyRig(block,roots,panels);
+    console.log(key, block.name, roots.length, panels.pieces.length);
+    setHidden(false);
+    assert([...scene.children,...depth.children].every(n=>n.visible),block.name+" failed to restore");
+  }
   verify(scene,depth,"27",[-138.4875,12.25,-181.4554],.402791,3,6,2,84804);
   verify(scene,depth,"29",[-78.2824,12.25,-227.65],.402791+Math.PI/2,8,4,6,153292);
 })().catch(error=>{console.error(error);process.exitCode=1});

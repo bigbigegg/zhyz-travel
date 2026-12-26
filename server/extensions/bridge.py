@@ -121,8 +121,15 @@ def owner(hub, player, room):
             and room.owner_id == player.id and room.owner_guest == player.guest)
 
 
-async def reply(hub, player, kind, *values):
-    await hub._send_text(player.ws, json.dumps([kind, player.room_id, *values], ensure_ascii=False))
+async def reply(hub, player, kind, *values, instance=None):
+    # A tab can switch rooms without replacing its socket. Tag every private
+    # editor response so a delayed frame cannot complete another room's turn.
+    packet = [kind, player.room_id, *values]
+    if kind in ("ext_preview", "ext_reply", "ext_progress", "ext_error", "ext_cleared"):
+        rt = getattr(hub.rooms.get(player.room_id), "runtime", None)
+        if rt:
+            packet.append(dict(instance=instance or rt.instance))
+    await hub._send_text(player.ws, json.dumps(packet, ensure_ascii=False))
 
 
 async def joined(hub, room, player):
@@ -154,8 +161,8 @@ def wand_target(value, player, rt):
         if (type(building) is not str or building not in flight.BOUNDS
                 or not flight.contains(building, point, margin=.1)
                 or live and getattr(live.plan, "flying", None) == building):
-            raise ValueError("楼号与当前位置不符或该楼已起飞，请重新指向厚德楼①或②")
-        info.update(building=building, label=world.BUILDINGS[building]["name"])
+            raise ValueError("建筑与当前位置不符或已起飞，请重新指向建筑主体")
+        info.update(building=building, label=flight.name(building))
     if "object" in value:
         key = clean_text(value["object"], 24)
         item = getattr(live.state, "props", {}).get(key) if live else None
@@ -247,7 +254,7 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     plan = None
 
     def valid():
-        return (owner(hub, player, room) and rt.editor_epoch == epoch
+        return (owner(hub, player, room) and room.runtime is rt and rt.editor_epoch == epoch
                 and rt.revision == revision and not rt.change)
 
     def trace(stage, **metrics):
@@ -425,7 +432,8 @@ async def command(hub, player, data):
         rt = room.runtime
         if (len(data) != 4 or data[1] != rt.instance or type(data[2]) is not int
                 or data[2] != rt.revision or rt.change):
-            return await reply(hub, player, "ext_error", "版本已变化，请重新预览")
+            source = data[1] if len(data) > 1 and type(data[1]) is str and re.fullmatch("[0-9a-f]{24}", data[1]) else None
+            return await reply(hub, player, "ext_error", "版本已变化，请重新预览", instance=source)
         cmd, _, revision, value = data
         if cmd == "ext_clear" and value is None:
             rt.clear_editor()
@@ -552,7 +560,7 @@ async def tick(hub, room, dt=.1, *, defer_moves=False):
         except Exception:
             # No valid fallback, or it could not be restored. Retain all saved versions.
             rt.disable(members, discard_failed=True)
-            messages = ["扩展异常，已暂停其他规则。请所有人离开教学楼原址后再召回。" if rt.active else "扩展异常，已停用"]
+            messages = ["扩展异常，已暂停其他规则。请所有人离开建筑原址后再召回。" if rt.active else "扩展异常，已停用"]
         await combat.reset(hub, room)
     if not action and messages is None:
         return

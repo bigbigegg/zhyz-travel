@@ -467,6 +467,11 @@
   }
   const dreamModules = new Map();
   async function loadDream() {
+    if (!window.__dreamBuildings) {
+      const response = await fetch("/dream-buildings.json?v=" + encodeURIComponent(deploy.version || Date.now()));
+      if (!response.ok) throw new Error("建筑目录加载失败");
+      window.__dreamBuildings = await response.json();
+    }
     for (const file of ["dream-guide", "dream-wand", "dream-terrain", "dream-model", "dream-actors", "dream-props",
                         "dream-panels", "dream-mech", "dream-cameras", "dream-debug", "dream-preview", "dream-inventory",
                         "dream-studio", "dream-flight", "dream-world", "dream-host", "dream-voice"]) {

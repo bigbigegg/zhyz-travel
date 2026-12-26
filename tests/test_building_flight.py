@@ -26,27 +26,35 @@ class FlightTests(unittest.TestCase):
         self.empty = builder.validate(flight.recall(self.doc))[0]
 
     def test_rooftop_annex_and_indoor_spaces_covered(self):
-        for key, (cx, cz, width, depth) in flight.BOUNDS.items():
-            for floor in world.BUILDINGS[key]["floors"].values():
+        self.assertTrue(world.BUILDINGS.keys() <= flight.BLOCKS.keys())
+        for key, block in flight.BLOCKS.items():
+            for floor in world.BUILDINGS.get(key, {}).get("floors", {}).values():
                 for space in floor:
                     self.assertTrue(flight.contains(key, space["center"]))
+            cx, cy, cz = block["pivot"]
+            roof = cy + block["size"][1]/2
             with self.assertRaises(flight.Occupied):
-                flight.check_change(None, key, [player([cx, 24.47, cz])])
-            self.assertFalse(flight.contains(key, [cx, 30, cz]))
+                flight.check_change(None, key, [player([cx, roof, cz])])
+            self.assertFalse(flight.contains(key, [cx, roof+2, cz]))
+            self.assertFalse(flight.contains(key, [cx+200, cy, cz]))
+        for a,b in (("westGate", "southGate"), ("219", "2191"), ("28", "27")):
+            self.assertFalse(flight.contains(a, flight.BLOCKS[b]["pivot"]))
+            self.assertFalse(flight.contains(b, flight.BLOCKS[a]["pivot"]))
 
     def test_wand_checks_actual_block_type_and_distance(self):
-        actor = player(inside("27"))
-        for key in flight.BOUNDS:
-            hit = dict(point=inside(key), label="伪造标签", npc=None, terrain=None, building=key)
+        for key, block in flight.BLOCKS.items():
+            actor = player(block["pivot"])
+            hit = dict(point=block["pivot"], label="伪造标签", npc=None, terrain=None, building=key)
             target, _ = bridge.wand_target(hit, actor, self.rt)
             self.assertEqual(target["building"], key)
-            self.assertEqual(target["label"], world.BUILDINGS[key]["name"])
-            for bad in (dict(building=27), dict(building="40"), dict(building=None), dict(npc=1),
-                        dict(point=inside("29" if key == "27" else "27")), dict(point=[0, 0, 0])):
+            self.assertEqual(target["label"], block["name"])
+            for bad in (dict(building=27), dict(building="unknown"), dict(building=None), dict(npc=1),
+                        dict(point=[block["pivot"][0], 125, block["pivot"][2]])):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     bridge.wand_target(dict(hit, **bad), actor, self.rt)
             with self.assertRaisesRegex(ValueError, "附近"):
-                bridge.wand_target(hit, player((0, 0, 0)), self.rt)
+                bridge.wand_target(hit, player((600, 0, 600)), self.rt)
+        actor = player(inside("27"))
         self.rt.activate(self.plan, [])
         with self.assertRaisesRegex(ValueError, "已起飞"):
             bridge.wand_target(dict(hit, building="27", point=inside("27")), actor, self.rt)
@@ -56,7 +64,7 @@ class FlightTests(unittest.TestCase):
         for invalid in (dict(when="player.enter"), dict(repeat=True),
                         {"if": [dict(var="x", op="==", value=0)]},
                         dict(actions=[act, flight.action("29")]),
-                        dict(actions=[dict(act, building="40")]), dict(actions=[dict(act, building=27)]),
+                        dict(actions=[dict(act, building="not-in-catalog")]), dict(actions=[dict(act, building=27)]),
                         dict(actions=[dict(act, form="npc")]), dict(actions=[dict(act, motion="spin")]),
                         dict(actions=[dict(act, url="custom")]),
                         dict(actions=[dict(type="finish", text="结束"), act]),

@@ -155,9 +155,18 @@
       }
     }
     const at=(k,f)=>low[k]+(high[k]-low[k])*f;
-    // The second wing wraps around a courtyard. Splitting at half depth
-    // would leave two cells empty and the third with only a thin roof edge.
-    const planes=[[0,at(0,1/3),1],[0,at(0,2/3),1],[1,at(1,1/3),3],[1,at(1,2/3),3],[2,at(2,.66),9]];
+    // A courtyard may leave the central column empty at half depth. Split
+    // through its occupied portion while keeping enough of the side wings.
+    const x1=at(0,1/3),x2=at(0,2/3),y2=at(1,2/3);
+    let rear=Infinity,front=-Infinity;
+    for(const {points} of parts)for(let i=0;i<points.length;i+=3) {
+      if(points[i]<x1 || points[i]>x2 || points[i+1]>y2)continue;
+      const z=points[i+2];
+      if(z<rear)rear=z;
+      if(z>front)front=z;
+    }
+    const split=rear<front ? Math.max(at(2,.34),Math.min(at(2,.66),(rear+front)/2)) : at(2,.5);
+    const planes=[[0,x1,1],[0,x2,1],[1,at(1,1/3),3],[1,y2,3],[2,split,9]];
     try {
       for (const part of parts) splitMesh(K,part,planes,cells);
       cells.forEach(({node,min,max},id)=>{
@@ -169,6 +178,8 @@
         }
         pieces.push({node,center,size,ix:id%3,iy:Math.floor(id/3)%3,iz:Math.floor(id/9)});
       });
+      if(!pieces.length || !low.every(Number.isFinite) || !high.every(Number.isFinite))
+        throw new Error("No usable building geometry");
       return {pieces,dispose};
     } catch(error) {
       dispose();

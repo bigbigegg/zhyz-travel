@@ -15,7 +15,7 @@ const kit=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function
       const h=new Map(),l=new Map(),t=()=>h2;
       const u7={},e3={position:new C()},Qt=false,u5=0,rc=null,x2=c7,sc={},X0=false,
         L8=true,R2=false,ec=null,lookDev=null,c5=false,document={hidden:false},
-        quality={frame:()=>0,view(){}},Y=()=>({}),escapeLight=()=>{},Xg=()=>{};
+        quality={frame:()=>3,view(camera,fog,walking){camera.far=walking?165:4500;}},Y=()=>({}),escapeLight=()=>{},Xg=()=>{};
       ${section("window.__campusWorld.dreamBuilding=","window.__campusWorld.dreamCaptureSource=")}
       ${section("window.__campusWorld.pickDreamTarget=","window.__campusWorld.sightDistance=")}
       ${section("function n2(i=!1)","V1.addEventListener(")}
@@ -40,9 +40,11 @@ function root(data,x) {
   map.add(group);
   return group;
 }
-const one=root({osm:"255616033"},0),two=root({osm:"255616035"},10);
+window.__dreamBuildings={"27":{name:"厚德楼①",roots:["厚德楼 ①","厚德楼① · 架空停车区"]},
+  "29":{name:"厚德楼②",roots:["厚德楼 ②","屋顶"]}};
+const one=root({name:"厚德楼 ①",osm:"255616033"},0),two=root({name:"厚德楼 ②",osm:"255616035"},10);
 const garage=root({name:"厚德楼① · 架空停车区"},20),yard=root({name:"厚德楼 · 内院及铺地"},30);
-const roof=root({wing:"厚德楼 ②"},40);
+const roof=root({name:"屋顶",wing:"厚德楼 ②"},40);
 garage.visible=false;
 const fit=new kit.Instance(geometry,material,1);
 fit.userData={name:"厚德楼 ①"};
@@ -117,6 +119,7 @@ const origin=player.position.clone(), facing=player.quaternion.clone();
 assert(dreamView([10,1,5],[10,1,0]));
 render();
 assert.notEqual(frustumCamera,player);
+assert.equal(frustumCamera.far,4500,"cinematic camera must not clip the ascending robot at low FPS");
 assert.equal(pickDreamTarget(200,200).building,"29");
 player.aspect=1.5;
 render();
@@ -129,6 +132,7 @@ assert(!("building" in pickDreamTarget(200,200)),"leave the shared courtyard unt
 dreamView(null);
 render();
 assert.equal(frustumCamera,player);
+assert.equal(frustumCamera.far,165,"normal walking resumes its original view distance");
 window.__campusDream=false;
 assert.equal(dreamBuilding("27"),null);
 assert.equal(dreamView([10,1,5],[10,1,0]),false);

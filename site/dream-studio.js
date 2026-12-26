@@ -41,9 +41,7 @@
         </div>
         <div id="extFlightControls" hidden>
           <div class="extRow">
-            <select id="extWing" aria-label="起飞楼栋">
-              <option value="27">厚德楼①</option><option value="29">厚德楼②</option>
-            </select>
+            <select id="extWing" aria-label="起飞建筑"></select>
             <span id="extFlightLive" role="status" hidden></span>
             <button type="button" id="extTakeoff">预览整栋变形起飞</button>
             <button type="button" id="extRecall" hidden>预览召回</button>
@@ -56,7 +54,7 @@
             <select id="extBuilding" aria-label="目标建筑"></select>
             <select id="extFloor" aria-label="目标楼层"></select>
           </div>
-          <textarea id="extText" aria-label="输入创作想法" aria-describedby="extSharing" maxlength="262144" rows="3"></textarea>
+          <textarea id="extText" autocomplete="off" aria-label="输入创作想法" aria-describedby="extSharing" maxlength="262144" rows="3"></textarea>
           <div class="extRow">
             <select id="extMode" aria-label="创作方式">
               <option value="chat" id="extAI">AI 对话</option>
@@ -213,6 +211,7 @@
       border:1px solid #83ebdc42;background:linear-gradient(110deg,#113638,#112b46)}
     #extFlightControls .extRow{flex-wrap:wrap;justify-content:start;gap:7px}
     #extFlightControls :is(#extTakeoff,#extRecall){background:#1b5057;color:#b2ffed;border-color:#80ead676}
+    #extEditor #extWing{max-width:100%}
     #extFlightHelp{display:block;color:#bdd2df;margin-top:4px}
     #extFlightLive{color:var(--mint);font-size:13px;flex:1 1 170px}
     #extEditor.pointed #extFlightControls{background:none;border:none;margin-bottom:6px;padding:0}
@@ -309,13 +308,28 @@
     "在我面前生成一只会走来走去的粉红小猪。",
     "从我脚下建一条 30 米的玻璃斜坡，升高 9 米，末端连一座草地浮岛。"];
   const localPrompts = ["厚德楼①一层生成5只丧尸，探索3间办公室，每60秒一批", "改为每30秒刷新"];
-  const wings={"27":"厚德楼①","29":"厚德楼②"};
-  const pointedWing=()=>Object.hasOwn(wings,window.__dreamHost?.target?.building) ? window.__dreamHost.target.building : null;
+  // The flight catalogue also includes buildings without indoor exploration data.
+  const wings=new Map(Object.entries(window.__dreamBuildings || {}).map(([id,item])=>[id,item.name])
+    .sort((a,b)=>a[1].localeCompare(b[1],"zh-CN",{numeric:true})));
+  const wingName=id=>wings.get(id) || "建筑 "+id;
   const wingSelect=$("extWing");
+  wingSelect.replaceChildren(...Array.from(wings,([id,name])=>new Option(name,id)));
+  const defaultWing=wings.has("28") ? "28" : wingSelect.value;
+  wingSelect.value=defaultWing;
+  function pointedWing(){
+    const hit=window.__dreamHost?.target;
+    if(!hit || hit.object!=null || hit.npc!=null || hit.terrain!=null)return null;
+    return wings.has(hit.building) ? hit.building : null;
+  }
+  function launchTarget(){
+    // A non-building hit must never fall back to an unrelated dropdown selection.
+    if(window.__dreamHost?.target || panel.classList.contains("pointed"))return pointedWing();
+    return wings.has(wingSelect.value) ? wingSelect.value : null;
+  }
   let draftWing, flightTimer, flightEnd=0, flightSnapshot;
   function flightNotice(){
     const flight=state?.buildingFlight;
-    return !flight ? "" : wings[flight.building]+(performance.now()<flightEnd ?
+    return !flight ? "" : wingName(flight.building)+(performance.now()<flightEnd ?
       " · 正在变形起飞" : " · 已飞离，原址保留空地");
   }
   function syncFlight(){
@@ -333,18 +347,18 @@
   }
   function flightControls(){
     const live=available() && state.buildingFlight, target=pointedWing();
-    const launch=available() && !state.version && !draft;
+    const launch=available() && !state.version && !live && !draft && !!launchTarget();
     const compact=panel.classList.contains("pointed");
-    $("extFlightControls").hidden=(!live && !launch) || (compact && !target);
+    $("extFlightControls").hidden=(!live && !launch) || (compact && !launch);
     $("extFlightLive").hidden=!live;
     $("extFlightLive").textContent=live ? flightNotice() : "";
     $("extRecall").hidden=!live || !!draft && !draftWing;
-    $("extRecall").textContent=live ? "预览召回"+wings[live.building] : "";
+    $("extRecall").textContent=live ? "预览召回"+wingName(live.building) : "";
     wingSelect.hidden=!launch || !!target;
     $("extTakeoff").hidden=!launch;
-    $("extTakeoff").textContent=target ? "预览"+wings[target]+"变成机器人起飞" : "预览整栋变形起飞";
+    $("extTakeoff").textContent=target ? "预览"+wingName(target)+"变成机器人起飞" : "预览整栋变形起飞";
     $("extFlightHelp").textContent=live ? "召回前，请所有人离开原址空地。" :
-      "整栋楼变成机器人飞走，原址保持空地，直到召回。";
+      "每房同时限一栋。整栋变成机器人飞走，原址保持空地，直到召回。";
   }
   let socket, room, state, catalog, owner, draft, timer, pending, toastTimer;
   let modelName = "", ideas = opening;
@@ -354,6 +368,7 @@
   function expand() {
     panel.classList.remove("pointed");
     flightControls();
+    prompts();
     window.__dreamGuide?.hide();
     scroll.scrollTop = scroll.scrollHeight;
     text.focus();
@@ -364,6 +379,9 @@
     window.__dreamHost?.dismiss();
     window.__gameMenu.prepareStudio();
     if (!pending) { unread = ""; displayStatus(); }
+    // The exploration form has no wand target. Use local chat for a fresh building hit.
+    if (pointed === true && pointedWing() && !modelName && mode.value === "local" && !text.value && !pending)
+      mode.value = "chat";
     const quick = pointed === true && mode.value === "chat" && !pending && !clarifying && !failed && !direct();
     panel.classList.toggle("pointed", quick);
     if (quick) window.__dreamGuide?.show();
@@ -423,7 +441,7 @@
       mode.value === "local" ? ["首次进入时生成 5 名幸存者，全队探索 3 个房间。"] : [];
     const target=pointedWing();
     if(chat && target && !clarifying && !state?.buildingFlight && !draftWing)
-      choices=["让"+wings[target]+"整栋变成机器人飞走，原址保持空地，直到我召回。",...choices];
+      choices=["让"+wingName(target)+"整栋变成机器人飞走，原址保持空地，直到我召回。",...choices];
     for (const label of choices) {
       const option = document.createElement("button");
       option.textContent = label;
@@ -448,7 +466,7 @@
       chat && window.__dreamHost?.target ? "想让我对这里做什么？" : chat ? (draft ? "接着修改这份草稿，或先问问我的想法…" : "从一个想法开始，不必先选地点…") :
       script ? "粘贴世界、补丁或 SDK 1 / 2 的 JSON，生成预览后再确认发布…" : "描述幸存者人数与探索目标…";
     $("extSharing").textContent = chat && !modelName ?
-      "未接入模型。本地对话支持厚德楼变形起飞与召回、丧尸探索和修改刷新间隔，其他愿望可能无法识别。" : chat ?
+      "未接入模型。本地对话支持独立建筑起飞与召回、小猪散步、丧尸探索和修改刷新间隔。" : chat ?
       "发送后，模型会收到本轮输入、近期对话、脚本、地图目录、所在区域、魔杖所指物体与区域信息、对局状态。请勿输入隐私信息。" :
       (modelName ? "" : mode.value==="local" ? "切换到「小愿 · 本地对话」可以创建丧尸探索。" : "此连接未启用模型。") +
       "本次预览仅由游戏服务器处理。";
@@ -639,6 +657,7 @@
   }
   function finish(note, result = "") {
     clearTimeout(timer);
+    timer = null;
     clearInterval(ticker);
     if (pending && !panel.open) unread = result;
     pending = null;
@@ -656,13 +675,19 @@
     }
     finish(note);
   }
-  function reset() {
-    state = owner = room = null;
-    wingSelect.value="27";
-    modelName = "";
+  function resetEditor() {
+    panel.classList.remove("pointed");
+    wingSelect.value=defaultWing;
     clearChat();
     finish("");
+    clearTimeout(toastTimer);
+    toast.textContent = "";
     toast.hidden = true;
+  }
+  function reset() {
+    state = owner = room = null;
+    modelName = "";
+    resetEditor();
     render();
   }
   function send(cmd, value, question) {
@@ -681,7 +706,10 @@
     controls(true);
     feedback.textContent = "";
     // Chat can include one validation repair, with up to 40 seconds per request.
-    timer = setTimeout(() => fail("响应超时，请检查房间状态"), cmd === "ext_chat" ? 90000 : 45000);
+    const timeout = setTimeout(() => {
+      if (timer === timeout) fail("响应超时，请检查房间状态");
+    }, cmd === "ext_chat" ? 90000 : 45000);
+    timer = timeout;
   }
   function submit() {
     if (!available() || pending) return;
@@ -719,16 +747,16 @@
   $("extRain").onclick = () => send("ext_preview",{template:"rain-night"},"预览《雨夜突围》");
   $("extGuard").onclick = () => send("ext_preview",{template:"guard"},"预览「二饭堂门廊保安」");
   $("extTakeoff").onclick = () => {
-    if(!available() || state.version || draft || pending)return;
-    const building=pointedWing() || wingSelect.value;
-    if(!Object.hasOwn(wings,building))return;
+    if(!available() || state.version || state.buildingFlight || draft || pending)return;
+    const building=launchTarget();
+    if(!building)return;
     if(panel.classList.contains("pointed"))expand();
-    send("ext_preview",{template:"takeoff",building},"预览"+wings[building]+"整栋变成机器人起飞");
+    send("ext_preview",{template:"takeoff",building},"预览"+wingName(building)+"整栋变成机器人起飞");
   };
   $("extRecall").onclick = () => {
     if(!available() || !state.buildingFlight || draft && !draftWing || pending)return;
     if(panel.classList.contains("pointed"))expand();
-    send("ext_preview",{template:"recall"},"预览召回"+wings[state.buildingFlight.building]);
+    send("ext_preview",{template:"recall"},"预览召回"+wingName(state.buildingFlight.building));
   };
   $("extPublish").onclick = () => { if (draft) send("ext_publish", draft); };
   $("extRollback").onclick = () => send("ext_rollback", null);
@@ -746,7 +774,7 @@
     "enemy.contact":"接触扣血","quest.explore":"探索计数","clock.use":"计时","state.write":"写入本局数值",
     "ui.notify":"发送通知","environment.set":"切换环境"};
   function locationOf(item) {
-    if(item.type==="building.transform")return wings[item.building];
+    if(item.type==="building.transform")return wingName(item.building);
     if(item.type==="npc.spawn" && item.origin==="here")return "房主身前约 4 米";
     if(item.type==="npc.spawn" && item.origin==="target")return "魔杖命中点";
     if(item.type==="npc.spawn" && item.origin==="canteen2")return "二饭堂门廊";
@@ -849,9 +877,9 @@
     const flightPlan=$("extFlightPlan");
     flightPlan.hidden=!liveWing && !draftWing;
     flightPlan.textContent=[
-      liveWing && liveWing!==draftWing && "确认后召回"+wings[liveWing]+"，请所有人先离开原址空地。",
-      draftWing && draftWing!==liveWing && wings[draftWing]+"将整栋变为机器人起飞，跟拍约 16 秒。原址保持空地，直到召回。\n请所有人先离开楼内、楼顶和原址范围。",
-      liveWing && liveWing===draftWing && "保留"+wings[liveWing]+"的起飞状态，原址保持空地直到召回。"
+      liveWing && liveWing!==draftWing && "确认后召回"+wingName(liveWing)+"，请所有人先离开原址空地。",
+      draftWing && draftWing!==liveWing && wingName(draftWing)+"将整栋变为机器人起飞，跟拍约 16 秒。原址保持空地，直到召回。\n请所有人先离开楼内、楼顶和原址范围。",
+      liveWing && liveWing===draftWing && "保留"+wingName(liveWing)+"的起飞状态，原址保持空地直到召回。"
     ].filter(Boolean).join("\n");
     const actors = actions.filter(a=>a.type==="npc.spawn" && script.sdk==="2");
     const portraits = actors.filter(a=>a.appearance).map(a=>({
@@ -902,13 +930,23 @@
       $("extMigration").textContent += "周期按已走比例换算，不重刷首批。";
     }
   }
+  const editorReplies = new Set(["ext_progress","ext_preview","ext_reply","ext_error","ext_cleared"]);
   function receive(event) {
     if (typeof event.data !== "string" || !/^\["(?:room_|ext_|self)/.test(event.data)) return;
-    const [cmd, id, a, b, c, detail] = JSON.parse(event.data);
+    const message = JSON.parse(event.data);
+    const [cmd, id, a, b, c, detail] = message;
     if (cmd === "self") { selfId = id; return; }
+    // The lobby switches the shared socket before the new room_info arrives.
+    if ((cmd === "room_hint" || cmd === "room_created") && room != null && room !== id) return reset();
     if (cmd === "room_info") { reset(); room = id; return; }
     if (id !== room) return;
     if (cmd === "room_kicked") return reset();
+    if (editorReplies.has(cmd)) {
+      if (!available() || !pending) return;
+      // A room number and revision can be reused. Older servers omit this trailer.
+      const tag = message.at(-1);
+      if (tag && typeof tag === "object" && Object.hasOwn(tag,"instance") && tag.instance !== state.instance) return;
+    }
     if (cmd === "ext_health") { window.__roomDream?.health?.(a,b,c); return; }
     if (cmd === "ext_inventory") {
       if(available())inventory.receive(a,b,c,detail);
@@ -917,7 +955,7 @@
     if (cmd === "room_members") {
       const wasOwner = available();
       owner = b;
-      if (wasOwner && !available()) { clearChat(); finish(""); }
+      if (wasOwner && !available()) resetEditor();
       render();
     }
     if (cmd === "ext_init") {
@@ -929,10 +967,10 @@
       modelName = c ? (detail === "deepseek-flash" ? "DeepSeek V4.1 Flash" : detail || "外部模型") : "";
       $("extAI").textContent = modelName ? "AI 对话" : "小愿 · 本地对话";
       mode.value = modelName ? "chat" : "local";
-      clearChat();
+      resetEditor();
       render();
     }
-    if (cmd === "ext_error") fail(a);
+    if (cmd === "ext_error") return fail(a);
     if (a === state?.revision && available()) {
       if (cmd === "ext_progress" && pending === "ext_chat") progress(b, c);
       if (cmd === "ext_cleared" && pending === "ext_clear") {
@@ -993,7 +1031,7 @@
           clarifying = false;
           failed = recovery;
           if (pending !== "ext_publish") ideas = [];
-          else if (follow) ideas = ["召回"+wings[a.buildingFlight.building]];
+          else if (follow) ideas = ["召回"+wingName(a.buildingFlight.building)];
           line("note", a.version ? "当前房间已切换至 v" + a.version : "已停用玩法，可回滚恢复");
           if (!recovery && a.overhead?.length) {
             const {object, platform, lift} = a.overhead[0];
@@ -1019,9 +1057,14 @@
     }
   }
   function connect() {
-    socket = window.__campusNet.connect("extensions");
-    socket.onmessage = receive;
-    socket.onclose = () => { reset(); setTimeout(connect, 120); };
+    const handle = socket = window.__campusNet.connect("extensions");
+    handle.onmessage = event => { if (socket === handle) receive(event); };
+    handle.onclose = () => {
+      if (socket !== handle) return;
+      reset();
+      socket = selfId = null;
+      setTimeout(connect, 120);
+    };
   }
   connect();
 })();

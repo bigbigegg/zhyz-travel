@@ -99,6 +99,11 @@ def local(text, building, floor, current):
     return exploration(building, floor, count, goal)
 
 
+def flight_catalog():
+    """The flight whitelist is independent of floors available to indoor gameplay."""
+    return {key: flight.name(key) for key in flight.BLOCKS}
+
+
 def catalog():
     # Share floor limits and room types without sending coordinates or player state.
     catalog = world.catalog()
@@ -178,6 +183,15 @@ async def preview(request, current, *, local_client=False):
         fields(request, "text", "building", "floor", "model")
         text = clean_text(request["text"], 400)
         building, floor = request["building"], request["floor"]
+        # The basic editor's building/floor dropdown is for SDK 1 exploration.
+        # An explicit whole-building request does not require a classroom map.
+        if type(request["model"]) is bool:
+            from . import conversation
+            result = conversation.flight_response(re.sub(r"\s+", "", text), source(current), {}, local=True)
+            if result:
+                if result[2] is None:
+                    raise ValueError(result[0])
+                return validate(result[2])
         world.get_spaces(building, floor)
         if request["model"] is True:
             if current and current.script["sdk"] == "2":

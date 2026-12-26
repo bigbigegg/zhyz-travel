@@ -1,4 +1,4 @@
-// Local rig for the two teaching wings. All moving joints use metres, Y up and +Z forward.
+// Building-local rig. All moving joints use metres, Y up and +Z forward.
 // Each armour batch is authored here. Scripts can select a wing but cannot supply shaders.
 (() => {
   "use strict";
@@ -8,10 +8,23 @@
   const ivory="#F7EAD1", steel="#455673", graphite="#18253C", black="#081727",
     red="#DE4737", amber="#F4B14F", light="#3DF4FF", white="#E1FFFF";
 
-  function build(K,panels,pivot,yaw) {
-    const root=new K.Group(), armour=[], joints=[], sockets=new Map();
+  function build(K,panels,pivot,yaw,size) {
+    const armour=[];
+    function release() {
+      for(const mesh of armour){mesh.material.dispose();mesh.geometry.dispose();}
+      armour.length=0;
+    }
+    try {return assemble(K,panels,pivot,yaw,size,armour,release);}
+    catch(error){release();throw error;}
+  }
+
+  function assemble(K,panels,pivot,yaw,size,armour,release) {
+    const root=new K.Group(), sockets=new Map();
+    const [width,height,depth]=size;
+    const scale=Math.max(.55,Math.min(1.55,Math.sqrt(Math.hypot(...size)/70)));
+    const floor=pivot[1]-height/2;
     root.name="DreamFlight";
-    root.position.set(pivot[0],0,pivot[2]);
+    root.position.set(pivot[0],floor,pivot[2]);
     root.rotation.y=yaw;
     function joint(parent,x,y,z) {
       const bone=new K.Group();
@@ -169,26 +182,25 @@
     const fragments=panels.pieces.map(({node,center,size,ix,iy,iz})=>{
       const {target,span}=sockets.get(""+ix+iy+iz);
       root.add(node);
-      const end=span.map((v,i)=>v/Math.max(.1,size[i])), origin=node.quaternion.clone();
+      // Thin roof edges should remain trim, not stretch to fill a whole limb.
+      const end=span.map((v,i)=>scale*Math.min(4,v/Math.max(.1,size[i]))), origin=node.quaternion.clone();
       return {node,center,end,origin,target,side:ix-1,level:iy-1,face:iz*2-1,delay:(ix===1?0:.45)+.23*iy+.22*iz};
     });
     const rings=[];
     for(let i=0;i<3;i++) {
       const ring=joint(root,0,2.45+i*.4,0);
       rings.push(ring);
-      plate(ring,add=>{
-        add(i===1?amber:light,0,0,0,2,2,.16,0,90,"torus");
-      });
+      plate(ring,add=>add(i===1?amber:light,0,0,0,2,2,.16,0,90,"torus")).name="DreamFlightShockwave";
     }
     function update(t) {
       const open=ease(1.45,3.95,t), wake=ease(2.95,6.85,t);
       const flex=ease(6.4,8.2,t), charge=ease(9.1,10.75,t), thrust=ease(10.8,11.64,t);
       const squat=charge*(1-thrust), up=Math.max(0,t-11.12);
       const rise=16*up*up+3.1*up*up*up;
-      const lift=3.7+rise+2.2*sin(PI*flex)+.54*sin(t*2.8);
+      const lift=3.7+2.2*sin(PI*flex)+.54*sin(t*2.8);
       rig.visible=wake>0;
-      rig.scale.setScalar(Math.max(.01,wake));
-      rig.position.set(0,lift+28*(1-wake),-up*up*6);
+      rig.scale.setScalar(scale*Math.max(.01,wake));
+      rig.position.set(0,rise+scale*(lift+28*(1-wake)),-up*up*6);
       rig.rotation.y=(1-flex)*.28-.22*ease(8.3,9.2,t)+.37*thrust;
       hip.position.y=28-4*squat;
       chest.rotation.x=.19*squat-.12*thrust;
@@ -215,7 +227,8 @@
         const at=t-.17*i;
         const f=at<8?phase(.6,4.4,at):phase(10.36,12.85,at);
         r.visible=f>0 && f<1;
-        const radius=at<8?33*(1-f)+.05:47*f+.1;
+        r.position.y=scale*(2.45+i*.4);
+        const radius=at<8 ? .52*Math.hypot(width,depth)*(1-f)+.05 : 47*scale*f+.1;
         r.scale.set(radius,.15+.35*sin(PI*f),radius);
       }
       root.updateMatrixWorld(true);
@@ -223,9 +236,9 @@
         const k=ease(3.32+delay,6.84+delay,t), fan=open*(1-k);
         target.getWorldPosition(worldPos);
         root.worldToLocal(worldPos);
-        node.position.set(mix(center[0],worldPos.x,k)+side*fan*8.5,
-          mix(center[1]+pivot[1],worldPos.y,k)+fan*(16+level*3)+sin(k*PI)*5,
-          mix(center[2],worldPos.z,k)+face*fan*6.4);
+        node.position.set(mix(center[0],worldPos.x,k)+side*fan*scale*8.5,
+          mix(center[1]+height/2,worldPos.y,k)+scale*(fan*(16+level*3)+sin(k*PI)*5),
+          mix(center[2],worldPos.z,k)+face*fan*scale*6.4);
         target.getWorldQuaternion(q).premultiply(baseQ);
         node.quaternion.copy(origin).slerp(q,k);
         node.rotateZ(-side*.31*fan);
@@ -237,9 +250,9 @@
     function dispose() {
       root.removeFromParent();
       panels.dispose();
-      for(const mesh of armour){mesh.material.dispose();mesh.geometry.dispose();}
+      release();
     }
-    return {root,update,dispose};
+    return {root,scale,panels,update,dispose};
   }
   window.__dreamMech={build};
 })();

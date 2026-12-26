@@ -136,7 +136,7 @@ class PropPlacementTests(unittest.IsolatedAsyncioTestCase):
         await self.preview("做一盏莲花灯和一只星光风筝", A, reply(LAMP, dict(KITE, offset=[6, 0, 0])))
         saved = await self.commit()
         question = await self.preview("把它移到这里", B, reply(LAMP, KITE), event="ext_reply")
-        self.assertTrue(question[-1])
+        self.assertIs(question[5], True)
         self.assertIsNone(self.rt.draft)
         self.assertEqual(self.rt.snapshot()["props"], saved["props"])
 

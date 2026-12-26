@@ -2,10 +2,10 @@
 // Only these baked zh1z roots can be removed. The map file and the player pose never move.
 (() => {
   "use strict";
-  const blocks={
-    "27":{name:"厚德楼①",pivot:[-138.4875,12.25,-181.4554],yaw:.402791},
-    "29":{name:"厚德楼②",pivot:[-78.2824,12.25,-227.65],yaw:.402791+Math.PI/2}
-  };
+  function building(id) {
+    const blocks=window.__dreamBuildings;
+    return blocks && typeof id==="string" && Object.hasOwn(blocks,id) ? blocks[id] : null;
+  }
   const $=id=>document.getElementById(id);
   const style=document.createElement("style");
   style.textContent=`
@@ -38,7 +38,7 @@
     if(!on)window.__campusWorld?.dreamView?.(null);
     if(on)window.__campusDesktop?.release?.();
   }
-  button.onclick=()=>{if(active)follow(!active.tracking);button.blur();};
+  button.onclick=()=>{if(active && !active.done)follow(!active.tracking);button.blur();};
   // Walking or opening the studio always releases the cinematic view.
   window.addEventListener("keydown",e=>{
     if(active?.tracking && ["KeyW","KeyS","KeyA","KeyD","Space","Escape","F2"].includes(e.code)){
@@ -56,15 +56,51 @@
     active.wing?.setHidden(false);
     active=null;
   }
-  function camera(block,time,rise) {
-    const [x,,z]=block.pivot;
-    const turn=ease(0,9.8,time), backing=ease(10.2,14.3,time);
-    const angle=block.yaw-.38+.64*turn;
-    const distance=(84-10*turn+34*backing)*Math.max(1,1.13*innerHeight/innerWidth);
-    const chase=Math.max(0,time-11.12)**2*6;
-    const y=13+20*ease(1.4,5.8,time)+rise*(.93-.44*ease(13.1,14.8,time));
+  // Fit the actual moving panel corners to the 58° spectator camera. The
+  // room clock determines every pose, including the first frame on late join.
+  function camera(block,t,rise) {
+    const {scale,panels}=active.mech;
+    const [x,cy,z]=block.pivot,[width,height,depth]=block.size;
+    const floor=cy-height/2, overview=t>=14.65;
+    const turn=ease(0,9,t), ascent=ease(10.8,13.6,t);
+    const angle=overview ? .24-.19*ease(14.65,16,t) : -.42+.64*turn-.38*ascent;
+    const pitch=overview ? .97 : .58-.35*turn-.48*ascent;
+    const yaw=block.yaw+angle, sa=Math.sin(angle), ca=Math.cos(angle);
+    const sp=Math.sin(pitch), cp=Math.cos(pitch);
+    const aspect=innerWidth/Math.max(1,innerHeight), fit=1.16/Math.tan(29*Math.PI/180);
+    const chase=overview ? 0 : Math.max(0,t-11.12)**2*6;
+    const assembled=ease(2.3,7.4,t);
+    const y=overview ? Math.max(1,floor) :
+      cy*(1-assembled)+(floor+scale*33+rise)*assembled+scale*9*Math.sin(assembled*Math.PI);
     const px=x-Math.sin(block.yaw)*chase, pz=z-Math.cos(block.yaw)*chase;
-    const eye=[px+Math.sin(angle)*distance,48-17*turn+rise*.63,pz+Math.cos(angle)*distance];
+    let distance=10;
+    function fitPoint(u,v,w) {
+      const side=u*ca-w*sa, front=u*sa+w*ca;
+      const high=v*cp-front*sp, near=v*sp+front*cp;
+      distance=Math.max(distance,near+fit*Math.max(Math.abs(side)/aspect,Math.abs(high)));
+    }
+    if(overview) {
+      for(const a of [-1,1])for(const b of [-1,1])fitPoint(width*.5*a,0,depth*.5*b);
+    } else {
+      for(const {node,size} of panels.pieces) {
+        node.updateMatrix();
+        const m=node.matrix.elements;
+        for(let i=0;i<8;i++) {
+          const u=size[0]*(i&1 ? .5 : -.5), v=size[1]*(i&2 ? .5 : -.5), w=size[2]*(i&4 ? .5 : -.5);
+          fitPoint(m[0]*u+m[4]*v+m[8]*w+m[12],
+                   m[1]*u+m[5]*v+m[9]*w+m[13]+floor-y,
+                   m[2]*u+m[6]*v+m[10]*w+m[14]+chase);
+        }
+      }
+      // The independently authored limbs fill empty cells in sparse buildings.
+      const wake=ease(2.95,6.85,t)*scale;
+      const core=(floor+32*scale+rise-y)*ease(1.5,2.95,t);
+      const reach=36-8*ease(6.5,8,t), exhaust=20*ease(10.7,11.9,t);
+      for(const side of [-1,1])for(const face of [-1,1])for(const level of [-1,1])
+        fitPoint(side*reach*wake,core+(level*34-(level<0?exhaust:0))*wake,face*11*wake);
+      distance*=1+1.5*ease(12.75,14.65,t);
+    }
+    const eye=[px+Math.sin(yaw)*cp*distance,y+sp*distance,pz+Math.cos(yaw)*cp*distance];
     window.__campusWorld.dreamView(eye,[px,y,pz]);
   }
   function progress(t,stage) {
@@ -72,79 +108,92 @@
     if(label.textContent!==heading)label.textContent=heading;
     $("flightProgress").value=t;
   }
-  function landed(message) {
-    const showResult=active.showResult;
+  function finish(failed=false) {
     follow(false);
     active.mech?.dispose();
     active.mech=null;
-    active.gone=true;
+    active.done=true;
     button.hidden=true;
-    progress(16,message);
-    note.textContent="原址保持空地 · 房主可用小愿召回";
-    bar.hidden=!showResult;
+    if(failed) {
+      active.wing?.setHidden(false);
+      label.textContent=active.block.name+" · 动画未能加载";
+      note.textContent="本机保留原楼，请重新进入房间同步";
+    } else {
+      progress(16,"已飞离校园");
+      note.textContent="原址保持空地 · 房主可用小愿召回";
+    }
+    bar.hidden=!failed && !active.showResult;
     bar.classList.add("complete");
-    timer=setTimeout(()=>{bar.hidden=true;},3100);
+    if(!bar.hidden)timer=setTimeout(()=>{bar.hidden=true;},failed?6000:3100);
     window.__campusRequestRender?.();
   }
   function tick() {
-    if(!active || active.gone)return;
+    if(!active || active.done)return;
     if(!window.__campusDream)return clear();
     const {id,block,started}=active, world=window.__campusWorld, K=window.__campusMobKit;
     const t=Math.max(0,(performance.now()-started)*.001);
-    if(!active.wing) {
-      active.wing=world?.dreamBuilding?.(id);
-      if(!active.wing || !K) {
-        active.wing=null;
-        if(t>20)progress(0,"场景未加载，请重新进入");
+    let panels;
+    try {
+      const wing=active.wing ||= world?.dreamBuilding?.(id);
+      if(!wing || !K) {
+        if(performance.now()-active.waiting>20000)return finish(true);
         frame=requestAnimationFrame(tick);
         return;
       }
-      active.wing.setHidden(true);
-      if(t<16) {
-        let panels;
-        try {
-          panels=window.__dreamPanels.build(K,active.wing.roots,block.pivot,block.yaw);
-          active.mech=window.__dreamMech.build(K,panels,block.pivot,block.yaw);
-          K.scene.add(active.mech.root);
-        } catch(error) {
-          panels?.dispose();
-          console.warn("Dream flight rendering failed",error.name);
-          return landed("动画未能加载");
-        }
+      if(t>=16) {
+        if(!active.mech)wing.setHidden(true);
+        return finish();
       }
+      const first=!active.mech;
+      if(first) {
+        panels=window.__dreamPanels.build(K,wing.roots,block.pivot,block.yaw);
+        active.mech=window.__dreamMech.build(K,panels,block.pivot,block.yaw,block.size);
+      }
+      const rise=active.mech.update(t);
+      if(active.tracking)camera(block,t,rise);
+      if(first) {
+        // Hide the original only once an actual frame can replace it.
+        K.scene.add(active.mech.root);
+        wing.setHidden(true);
+      }
+    } catch(error) {
+      if(!active.mech)panels?.dispose();
+      console.warn("Dream flight rendering failed",error.name);
+      return finish(true);
     }
-    if(t>=16)return landed("已飞离校园");
-    const rise=active.mech.update(t);
-    if(active.tracking) {
-      if (t>14.65) {
-        const [x,,z]=block.pivot;
-        // Cut back to the former site, then restore the unchanged player camera.
-        world.dreamView([x+Math.sin(block.yaw)*44,63,z+Math.cos(block.yaw)*44],[x,1,z]);
-      } else camera(block,t,rise);
-    }
-    progress(t,t<1.5?"准备变形":t<4.5?"楼体展开":t<7.9?"机甲组装中":t<10.8?"引擎蓄能":t<12?"点火":"正在升空");
+    progress(t,t<1.5?"准备变形":t<4.5?"楼体展开":t<7.9?"机甲组装中":t<10.8?"引擎蓄能":
+      t<12?"点火":t<14.65?"正在升空":"回看原址");
     window.__campusRequestRender?.();
     frame=requestAnimationFrame(tick);
   }
   function sync(state) {
-    const flight=state?.buildingFlight;
-    if(!flight || !Object.hasOwn(blocks,flight.building))return clear();
-    const id=flight.building, started=performance.now()-flight.elapsedMs;
+    const flight=state?.buildingFlight, block=building(flight?.building);
+    if(!block || !Number.isFinite(flight.elapsedMs))return clear();
+    const id=flight.building, now=performance.now(), started=now-Math.max(0,flight.elapsedMs);
     if(active && active.room===state.instance && id===active.id) {
-      if(!active.gone)active.started=Math.min(active.started,started);
+      if(!active.done) {
+        active.started=Math.min(active.started,started);
+        if(flight.elapsedMs>=16000){cancelAnimationFrame(frame);tick();}
+      }
       return;
     }
     clear();
-    active={room:state.instance,id,block:blocks[id],started,showResult:flight.elapsedMs<16000};
+    active={room:state.instance,id,block,started,waiting:now,showResult:flight.elapsedMs<16000};
     bar.classList.remove("complete");
     bar.hidden=button.hidden=false;
+    $("flightProgress").value=Math.max(0,Math.min(flight.elapsedMs*.001,16));
+    label.textContent=block.name+" · 等待场景";
     follow(flight.elapsedMs<13000 && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
     tick();
   }
   function focus(id){
-    if(!Object.hasOwn(blocks,id))return null;
-    const {pivot:[x,,z],yaw}=blocks[id];
-    return {x,y:0,z,height:42,yaw:yaw*180/Math.PI,half:[34,21,23]};
+    const block=building(id);
+    if(!block)return null;
+    const {pivot:[x,cy,z],yaw,size:[w,h,d]}=block;
+    const a=Math.abs(Math.cos(yaw)), b=Math.abs(Math.sin(yaw));
+    const half=[(w*a+d*b)/2,h/2,(w*b+d*a)/2];
+    const height=Math.max(4,h*.8,half[0]*1.28,half[2]*1.28);
+    return {x,y:cy-height/2,z,height,yaw:yaw*180/Math.PI,half};
   }
   window.__dreamFlight={sync,focus,get tracking(){return !!active?.tracking;}};
 })();

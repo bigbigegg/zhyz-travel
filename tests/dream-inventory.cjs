@@ -12,13 +12,14 @@ function element(tag) {
 }
 const content=node=>[node.textContent,...node.children.map(content)].join(" ");
 const document={createElement:element,head:element("head"),getElementById:id=>dom[id] ||= element(id)};
-const window={},panel=element("dialog");
+const buildings = JSON.parse(fs.readFileSync(path.join(__dirname,"../site/dream-buildings.json"),"utf8"));
+const window={__dreamBuildings:buildings},panel=element("dialog");
 const navigator={clipboard:{writeText:async text=>{if(denied)throw Error("unavailable");copied.push(text);}}};
 vm.runInNewContext(code,{window,document,navigator,setTimeout,clearTimeout});
 const api=window.__dreamInventory.mount(panel,{
   chat:()=>chat,busy:()=>false,request:()=>++calls,fill:value=>inputs.push(value),
-  flightNotice:()=>"厚德楼① · 正在变形起飞",
-  locationOf:item=>item.type==="building.transform" ? "厚德楼①" : item.building ? "厚德楼① "+item.floor+" 层" :
+  flightNotice:()=>"图书馆 · 正在变形起飞",
+  locationOf:item=>item.type==="building.transform" ? buildings[item.building].name : item.building ? "厚德楼① "+item.floor+" 层" :
     item.origin==="here" ? "房主身前约 4 米" : item.origin==="target" ? "魔杖命中点" :
     item.origin==="canteen2" ? "二饭堂门廊" : "",
   describeRule:r=>r.when+(r.timer || "")+(r.if?.[0].quest || ""),
@@ -143,19 +144,21 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   api.sync({...actual,npcLocations:[]});
   assert.equal(api.npcNotice(),"");
   const flight={sdk:"2",title:"机甲",vars:{},rules:[{when:"room.start",actions:[
-    {type:"building.transform",building:"27",form:"robot",motion:"takeoff"},
+    {type:"building.transform",building:"28",form:"robot",motion:"takeoff"},
     {type:"object.create",id:"pig",name:"小猪",motion:"walk"}]}]};
-  const launch={version:1,revision:8,instance:"here",buildingFlight:{building:"27",elapsedMs:0,durationMs:16000}};
+  const launch={version:1,revision:8,instance:"here",buildingFlight:{building:"28",elapsedMs:0,durationMs:16000}};
   api.sync(launch);
   dom.extInventory.onclick();
   api.receive("here",8,flight);
   switchTo(1);
   assert.match(content(dom.invRows),/building.transform/);
   assert.doesNotMatch(content(dom.invRows),/undefined|已标注室内空间/);
-  assert.match(dom.invAllowed.textContent,/厚德楼①.*空地.*召回/);
-  assert.match(dom.invActive.textContent,/厚德楼①.*正在变形起飞/);
+  assert(dom.invAllowed.textContent.includes(Object.keys(buildings).length+" 栋独立建筑"));
+  assert.match(dom.invAllowed.textContent,/独立建筑.*空地.*召回/);
+  assert.match(dom.invLimits.textContent,/每房同时限一栋/);
+  assert.match(dom.invActive.textContent,/图书馆.*正在变形起飞/);
   switchTo(4);
-  assert.match(content(dom.invRows),/厚德楼①.*机器人起飞.*召回.*小猪.*来回走动/s);
+  assert.match(content(dom.invRows),/图书馆.*机器人起飞.*召回.*小猪.*来回走动/s);
   assert.doesNotMatch(dom.invActive.textContent,/小猪/,"a declared walk alone is not a live object");
   api.sync({...launch,props:[{id:"pig",name:"小猪",walk:{elapsedMs:220}}]});
   assert.match(dom.invActive.textContent,/小猪.*来回走动/);

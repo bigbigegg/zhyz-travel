@@ -473,10 +473,10 @@ def compile_script(script):
                 _text(action["text"], 80, variables)
             if kind == "building.transform":
                 if flying or event != "room.start" or rule.get("if") or rule.get("repeat"):
-                    raise ValueError("只能在无条件且不重复的 room.start 中让一栋教学楼起飞")
+                    raise ValueError("只能在无条件且不重复的 room.start 中让一栋建筑起飞")
                 flying = action["building"]
                 if action != flight.action(flying):
-                    raise ValueError("教学楼仅支持变为机器人并起飞")
+                    raise ValueError("建筑仅支持变为机器人并起飞")
             elif kind == "voice.say":
                 voices += 1
                 if voices > 8:
@@ -958,7 +958,7 @@ def simulate(plan, *, anchor=_UNPLACED, target=_UNPLACED, placements=None):
     now = 0
     dispatch(plan, state, [("room.start", None, None, None, None), ("player.enter", None, None, None, None)], now)
     if plan.flying and state.flight_started is None:
-        raise ValueError("请在玩法结束前执行教学楼起飞动作")
+        raise ValueError("请在玩法结束前执行建筑起飞动作")
     if plan.near:
         dispatch(plan, state, [near_event(key) for key in plan.near], now)
     for (building, floor), spaces in plan.locations.items():
