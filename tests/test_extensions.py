@@ -560,6 +560,142 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([item[k] for k in "xyz"], target["point"])
             self.assertEqual(item["height"], 6)
 
+    @staticmethod
+    def sculpture(key, name, shape, *, origin="target"):
+        part = dict(shape=shape, at=[0, 1, 0], size=[2, 2, 2], color="#97CCFF", finish="glow")
+        return dict(type="object.create", kind="model", id=key, name=name, origin=origin, height=3, parts=[part])
+
+    async def test_two_wand_placements_shape_reload_rollback_and_late_join(self):
+        await self.move(self.host, [0, 0, 0])
+        a = dict(label="广场", point=[6, 1, 8], npc=None, terrain=None)
+        b = dict(label="草地", point=[-12, 0, 3], npc=None, terrain=None)
+        moon = self.sculpture("摆件1", "月亮", "sphere")
+        gate = self.sculpture("摆件2", "星门", "torus")
+        crystal = self.sculpture("摆件1", "水晶", "diamond")
+
+        def response(*actions):
+            script = dict(sdk="2", title="星空", vars={}, rules=[dict(when="room.start", actions=list(actions))])
+            return dict(answer="请预览造型。", suggestions=[], script=script, show=[a["id"] for a in actions])
+
+        async def create(text, target, preserve):
+            draft = await self.chat(text, target)
+            self.assertIs(draft[4]["preserve"], preserve)
+            self.rt.next_change = 0
+            await self.send("ext_publish", draft[3])
+            await self.tick()
+            return (await self.last("ext_state"))[2]
+
+        replies = [response(moon), response(dict(moon, parts="keep"), gate),
+                   response(crystal, dict(gate, parts="keep"))]
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=replies) as model:
+            first = await create("在这里做一轮月亮", a, False)
+            second = await create("在这里再加一座星门", b, False)
+            original, other = second["props"]
+            self.assertEqual(original, first["props"][0])
+            self.assertEqual([[o[k] for k in "xyz"] for o in second["props"]], [a["point"], b["point"]])
+            self.assertEqual(other["id"], gate["id"])
+            hit = dict(a, object=moon["id"], point=[6, 2, 8])
+            updated = await create("把月亮变成水晶", hit, True)
+            self.assertEqual(model.await_count, 3)
+            self.assertEqual(updated["props"], [dict(original, name="水晶", parts=crystal["parts"]), other])
+
+        peer = await self.connect()
+        self.assertEqual(await self.join(peer, self.rid), updated)
+        self.rt.next_change = 0
+        await self.send("ext_rollback")
+        await self.tick()
+        restored = (await self.last("ext_state"))[2]
+        self.assertEqual((restored["revision"], restored["version"]), (4, 2))
+        self.assertEqual(restored["props"], second["props"])
+        self.assertEqual((await self.last("ext_state", peer))[2], restored)
+
+    async def test_large_multi_model_preview_can_be_exported_and_reimported(self):
+        actions = []
+        for i in range(8):
+            obj = self.sculpture(f"摆件{i}", f"灯柱{i}", "cylinder", origin="fountain")
+            obj["offset"] = [i * 3, 0, 0]
+            obj["parts"] = [dict(obj["parts"][0], at=[0, j, 0], size=[1, 1, 1]) for j in range(24)]
+            actions.append(obj)
+        script = dict(sdk="2", title="灯阵", vars={}, rules=[dict(when="room.start", actions=actions)])
+
+        async def upload(value):
+            # Match the browser's compact UTF-8 JSON rather than ASCII-escaped test defaults.
+            frame = ["ext_preview", self.rt.instance, self.rt.revision, dict(script=value)]
+            raw = json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
+            self.assertTrue(8 * 1024 < len(raw.encode()) < 48 * 1024)
+            self.rt.next_preview = 0
+            await self.host.send_str(raw)
+            return await self.last("ext_preview")
+
+        exported = await upload(script)
+        await self.send("ext_clear")
+        await self.last("ext_cleared")
+        imported = await upload(exported[5])
+        self.assertNotEqual(imported[3], exported[3])
+        self.assertEqual(imported[5], script)
+        await self.send("ext_publish", imported[3])
+        await self.tick()
+        props = (await self.last("ext_state"))[2]["props"]
+        self.assertEqual([p["parts"] for p in props], [a["parts"] for a in actions])
+        self.assertEqual([p["name"] for p in props], [a["name"] for a in actions])
+
+    async def test_manual_script_over_48_kib_is_rejected_without_closing_socket(self):
+        action = dict(type="ui.broadcast", text="灯" * 75)
+        rule = dict(when="room.start", actions=[action] * 8)
+        script = dict(sdk="2", title="舞台", vars={}, rules=[rule] * 24)
+        builder.validate(script)  # In bounds for the DSL itself. The UTF-8 import budget is stricter.
+        compact = json.dumps(script, ensure_ascii=False, separators=(",", ":"))
+        self.assertLess(len(compact), 48 * 1024)
+        self.assertGreater(len(compact.encode()), 48 * 1024)
+        with self.assertRaisesRegex(ValueError, "48 KiB"):
+            await builder.preview(dict(script=script), None)
+        frame = ["ext_preview", self.rt.instance, self.rt.revision, dict(script=script)]
+        raw = json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
+        self.assertLess(len(raw.encode()), 52 * 1024)
+        await self.host.send_str(raw)
+        self.assertIn("48 KiB", (await self.last("ext_error"))[2])
+        self.assertIsNone(self.rt.draft)
+        await self.host.send_json(["ping", 42])
+        self.assertEqual(await self.last("pong"), ["pong", 42])
+
+    async def test_proximity_voice_is_transient_and_not_replayed_to_late_joiners(self):
+        peer = await self.connect()
+        await self.join(peer, self.rid)
+        await self.move(self.host, [0, 0, 0])
+        obj = self.sculpture("摆件1", "月亮", "sphere", origin="here")
+        line = dict(type="voice.say", name="月亮", voice="young", text="沿着月光走吧。")
+        near = dict(when="object.near", object=obj["id"], distance=3)
+        script = dict(sdk="2", title="月下", vars={"来访": 0}, rules=[
+            dict(when="room.start", actions=[obj]),
+            dict(near, actions=[line]),
+            dict(near, repeat=True, actions=[dict(type="add", var="来访", value=1),
+                                            dict(type="ui.broadcast", text="来访{来访}次")])])
+        initial = await self.publish(dict(script=script))
+        announcement = await self.last("ext_state", peer)
+        self.assertEqual(announcement[2], initial)
+        self.assertNotIn(line["text"], json.dumps(announcement, ensure_ascii=False))
+        center = [initial["props"][0][k] for k in "xyz"]
+        await self.move(self.host, center)
+        event = await self.last("ext_state")
+        self.assertEqual(event, ["ext_state", self.rid, dict(initial, vars={"来访": 1}), ["来访1次"], [line]])
+        self.assertEqual(await self.last("ext_state", peer), event)
+
+        late = await self.connect()
+        await late.send_json(["join", "同学", 2, self.rid])
+        joined = await self.read_until(late, "gas_state")
+        self.assertEqual(next(e[2] for e in joined if e[0] == "ext_init"), event[2])
+        self.assertNotIn(line["text"], json.dumps(joined, ensure_ascii=False))
+        # Stay inside, exit, then re-enter. The counter advances, but the line is spent.
+        await self.move(self.host, center)
+        await self.move(self.host, [0, 0, 0])
+        await self.move(self.host, center)
+        for ws in (self.host, peer, late):
+            again = await self.last("ext_state", ws)
+            self.assertEqual(again[2]["vars"], {"来访": 2})
+            self.assertEqual(again[3], ["来访2次"])
+            self.assertIn(again[4:], ([], [[]]))
+
     async def test_wand_chat_draft_followup_publish_and_clear(self):
         """Use the actual model HTTP adapter with local DeepSeek-compatible responses."""
         peer = await self.connect()
@@ -623,6 +759,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
                 await self.send("ext_clear")
                 await self.last("ext_cleared")
                 self.assertFalse(self.rt.dialogue)
+                self.assertIs(type(live.pop("voiceEnabled")), bool)  # Per-connection capability.
                 self.assertEqual(self.rt.snapshot(), live)
                 await self.chat("脚下是什么？", dict(target, terrain="云梯"), event="ext_reply")
                 after = json.loads(requests[3]["messages"][1]["content"])
@@ -742,4 +879,69 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(model.await_count, 3)
             self.assertEqual(list(self.rt.dialogue), history)
             self.assertEqual(self.rt.draft[1], draft[3])
+            self.assertIs(type(live.pop("voiceEnabled")), bool)
             self.assertEqual(self.rt.snapshot(), live)
+
+    @staticmethod
+    def scene_request(*actions):
+        return dict(script=dict(sdk="2", title="摆件", vars={},
+                                rules=[dict(when="room.start", actions=list(actions))]))
+
+    async def test_existing_here_prop_does_not_pin_new_terrain(self):
+        prop = self.sculpture("月亮", "月亮", "sphere", origin="here")
+        deck = dict(type="terrain.create", id="桥", shape="bridge", material="stone",
+                    origin="here", direction="forward", length=10, width=3, rise=0)
+        await self.move(self.host, [0, 0, 0])
+        first = await self.publish(self.scene_request(prop))
+        await self.move(self.host, [80, 0, 0])
+        added = await self.publish(self.scene_request(prop, deck))
+        self.assertEqual(added["props"], first["props"])
+        self.assertEqual(added["terrain"][0]["x"], 80)
+        await self.move(self.host, [120, 0, 0])
+        edited = await self.publish(self.scene_request(prop, dict(deck, width=6)))
+        self.assertEqual(edited["terrain"][0]["x"], 80)
+        self.assertEqual(edited["terrain"][0]["width"], 6)
+
+    async def test_restored_draft_id_preflights_at_live_position(self):
+        prop = self.sculpture("月亮", "月亮", "sphere", origin="here")
+        await self.move(self.host, [0, 625, 0])
+        await self.publish(self.scene_request(prop))
+        await self.move(self.host, [80, 0, 0])
+        before = self.rt.snapshot()
+        for obj in (dict(prop, id="太阳"), dict(prop, height=40)):
+            self.rt.next_preview = 0
+            await self.send("ext_preview", self.scene_request(obj))
+            draft = await self.last("ext_preview")
+        self.assertTrue(draft[4]["preserve"])
+        self.rt.next_change = 0
+        await self.send("ext_publish", draft[3])
+        self.assertIn("超出", (await self.last("ext_error"))[2])
+        self.assertIsNone(self.rt.change)
+        self.assertEqual(self.rt.snapshot(), before)
+        self.assertEqual(self.rt.draft[1], draft[3])
+
+    async def test_failed_switch_and_recovery_keep_last_good_history(self):
+        prop = self.sculpture("月亮", "月亮", "sphere", origin="here")
+        await self.move(self.host, [0, 0, 0])
+        first = await self.publish(self.scene_request(prop))
+        await self.publish(self.scene_request(dict(prop, height=6)))
+        before = self.rt.snapshot()
+        saved = self.rt.history[-1]
+        self.rt.next_change = 0
+        await self.send("ext_rollback")
+        with patch.object(bridge.logic, "refresh_props", side_effect=ValueError("refresh")):
+            await self.tick()
+        self.assertIn("切换失败", (await self.last("ext_error"))[2])
+        self.assertEqual(self.rt.snapshot(), before)
+        self.assertIs(self.rt.history[-1], saved)
+        self.assertEqual(list(saved.state.props.values()), first["props"])
+        with patch.object(self.rt, "tick", side_effect=RuntimeError("runtime")), \
+                patch.object(self.rt, "_locate", side_effect=ValueError("restore")):
+            await self.tick()
+        disabled = await self.last("ext_state")
+        self.assertEqual(disabled[2]["version"], 0)
+        self.assertIs(self.rt.history[-1], saved)
+        self.rt.next_change = 0
+        await self.send("ext_rollback")
+        await self.tick()
+        self.assertEqual((await self.last("ext_state"))[2]["props"], first["props"])

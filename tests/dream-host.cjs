@@ -7,26 +7,28 @@ const script = fs.readFileSync(path.join(__dirname, "../site/dream-host.js"), "u
 const canvas = {matches: selector => selector === "#stage canvas"};
 
 function setup({locked = false, hit = true} = {}) {
-  const picks = [], shows = [], handlers = {}, dom = {};
+  const picks = [], shows = [], cues = [], handlers = {}, dom = {};
+  let timer;
   const on = (name, fn) => (handlers[name] ??= []).push(fn);
   const element = id => dom[id] ??= {
-    insertAdjacentHTML(){}, querySelector: selector => element(id + selector)
+    hidden:true, insertAdjacentHTML(){}, querySelector: selector => element(id + selector)
   };
   const document = {
-    head:{append(){}}, createElement:element, getElementById:element,
+    head:{append(){}}, body:{classList:{contains:key=>key==="walking"}}, createElement:element, getElementById:element,
     querySelector:()=>null, addEventListener:on
   };
   const window = {
-    addEventListener:on, __campusDream:true, __campusDesktop:{locked:()=>locked},
+    addEventListener:on, __campusDream:true, __campusDesktop:{locked:()=>locked,release(){}},
+    __dreamVoice:{cue:key=>cues.push(key)},
     __dreamGuide:{hide(){}, dispose(){}, show(){}}, __dreamWand:{setActive(){}, point(){}},
-    __campusWorld:{pickDreamTarget(x, y) {
+    __campusWorld:{getPlayer:()=>({}),pickDreamTarget(x, y) {
       picks.push([x,y]);
       return hit ? {point:[1,2,3], label:"内院", terrain:null, npc:null} : null;
     }},
     __roomStudio:{show: contextual => shows.push(contextual)}
   };
   vm.runInNewContext(script, {window, document, innerWidth:1280, innerHeight:720,
-    setInterval(){}, clearInterval(){}}, {filename:"dream-host.js"});
+    setInterval(fn){return timer=fn;}, clearInterval(fn){if(timer===fn)timer=null;}}, {filename:"dream-host.js"});
   const host = window.__dreamHost;
   host.sync("owner-room");
   function emit(type, timeStamp, fields = {}) {
@@ -44,9 +46,21 @@ function setup({locked = false, hit = true} = {}) {
     assert.deepEqual(shows, coords && hit ? [true] : []);
     assert.equal(host.target?.label, coords && hit ? "内院" : undefined);
   }
-  return {tap, emit, expect, host};
+  return {tap, emit, expect, host, cues, tick:()=>timer?.()};
 }
 
+{
+  const {host, cues, tick} = setup();
+  tick();
+  host.sync("owner-room");
+  tick();
+  assert.deepEqual(cues, ["welcome"]);
+  host.dismiss();
+  host.sync("another-room");
+  host.sync(null);
+  tick(); // Leaving before the next greeting must cancel it.
+  assert.deepEqual(cues, ["welcome", null]);
+}
 {
   const {tap, emit, expect} = setup();
   tap(0);
@@ -135,4 +149,4 @@ for (const reset of ["pointercancel", "blur", "pointerlockchange", "room"]) {
   tap(100);
   expect([100,120]);
 }
-console.log("Dream host: double taps, gesture cancellation, pointer lock and Q selection passed");
+console.log("Dream host: welcome, double taps, gesture cancellation, pointer lock and Q selection passed");

@@ -1,0 +1,20 @@
+{
+  "format": "dream.patch/v1",
+  "worldId": "indoor_outbreak",
+  "baseVersion": 1,
+  "operations": [
+    {
+      "op": "replace",
+      "module": "outbreak",
+      "section": "schedulers",
+      "id": "wave",
+      "value": {
+        "type": "interval",
+        "seconds": 30,
+        "clock": "occupiedRoom",
+        "missed": "coalesce",
+        "migration": "keepPhase"
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import builder, logic, provider, world
+from . import builder, combat, logic, provider, speech, world
 from .runtime import clean_text, fields
 
 LOG = logging.getLogger("campus")
@@ -38,7 +38,11 @@ def _expected(plan):
             if action["type"] == "terrain.create":
                 terrain.add(action["id"])
             elif action["type"] == "object.create":
-                props[action["id"]] = dict(height=action["height"], bubbles=action["bubbles"])
+                item = dict(height=action["height"], bubbles=action.get("bubbles", False))
+                if action["kind"] == "model":
+                    item.update(kind="model", parts=sum(p.get("radial", 1) for p in action["parts"]),
+                                motion=action.get("motion", "none"))
+                props[action["id"]] = item
     return dict(npcs=plan.count, terrain=len(terrain), props=len(props), objects=list(props.values()))
 
 
@@ -115,9 +119,11 @@ async def reply(hub, player, kind, *values):
 
 async def joined(hub, room, player):
     rt = room.runtime
+    rt.resume()
     rt.enqueue("player.enter", player.id)
     config = provider.configured(player.local_client)
-    await reply(hub, player, "ext_init", rt.snapshot(), world.catalog(), bool(config),
+    await reply(hub, player, "ext_init", dict(rt.snapshot(), voiceEnabled=speech.configured(player.local_client)),
+                world.catalog(), bool(config),
                 config.model if config else "")
 
 
@@ -138,8 +144,10 @@ def wand_target(value, player, rt):
     if "object" in value:
         key = clean_text(value["object"], 24)
         item = getattr(live.state, "props", {}).get(key) if live else None
-        if (not item or math.hypot(point[0] - item["x"], point[2] - item["z"]) > item["height"] * .75 + .1
-                or not -.1 <= point[1] - item["y"] <= item["height"] + .1):
+        radius = 2 if item and item["kind"] == "model" else .75
+        rise = 1.15 if item and item.get("motion") in ("float", "floatSpin") else 1
+        if (not item or math.hypot(point[0] - item["x"], point[2] - item["z"]) > item["height"] * radius + .1
+                or not -.1 <= point[1] - item["y"] <= item["height"] * rise + .1):
             raise ValueError("选中的物体已改变，请重新指向")
         info.update(object=key, kind=item["kind"])
     if value["terrain"] is not None:
@@ -171,6 +179,20 @@ def wand_target(value, player, rt):
     return info, (*point, yaw)
 
 
+def _placements(plan, previous, *, target=None, anchor=None):
+    """Bind each object once. Coordinates stay server-side, outside model-generated scripts."""
+    placements = {}
+    if isinstance(plan, logic.Plan):
+        for action in plan.actions.values():
+            if action["type"] != "object.create":
+                continue
+            key = action["id"], action["origin"]
+            point = previous.get(key, target if key[1] == "target" else anchor)
+            if point is not None:
+                placements[key] = point
+    return placements
+
+
 async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     rt = room.runtime
     started = time.monotonic()
@@ -178,9 +200,11 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     repaired = False
     current = rt.active.plan if rt.active else None
     draft = rt.draft if rt.draft and rt.draft[0] == player.id else None
-    base = draft[2] if chat and draft else current
+    base = draft[2] if draft and (chat or isinstance(request, dict) and "script" in request) else current
     answer, suggestions = "", []
     target = draft[3] if draft else getattr(rt.active.state, "target", None) if rt.active else None
+    previous = draft[4] if draft else getattr(rt.active.state, "placements", {}) if rt.active else {}
+    old_target = target
     plan = None
 
     def valid():
@@ -208,14 +232,16 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
             fields(request, "text", "target") if pointed else fields(request, "text")
             text = clean_text(request["text"], 1000)
             config = provider.configured(player.local_client)
-            if not config:
-                phase = "configuration"
-                raise ValueError("当前连接未启用模型服务")
             scene = dict(here=world.describe_position(player.position()), players=len(hub._room_players(room.id)),
                          phase=room.mode_state.get("phase"), wave=room.mode_state.get("wave"),
-                         editingDraft=bool(draft))
+                         editingDraft=bool(draft), voiceEnabled=speech.configured(player.local_client))
             scene["live"] = {k: v for k, v in rt.snapshot().items()
-                             if k not in ("entry", "entries", "instance", "choiceId", "terrain", "props")}
+                             if k not in ("entry", "entries", "approach", "instance", "choiceId", "terrain", "props")}
+            if isinstance(current, logic.Plan) and current.near:
+                scene["live"]["activatedNear"] = [
+                    dict(object=r["object"], distance=r["distance"])
+                    for i, r in enumerate(current.script["rules"])
+                    if r["when"] == "object.near" and i in rt.active.state.fired]
             if pointed:
                 phase = "target"
                 scene["target"], hit = wand_target(request["target"], player, rt)
@@ -240,14 +266,22 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                     await reply(hub, player, "ext_progress", revision, stage, context)
 
             answer, suggestions, script, clarify = await conversation.respond(
-                config, text, history, base.script if base else None, scene, builder.validate,
+                config, text, history, builder.source(base), scene, builder.validate,
                 with_intent=True, progress=progress)
             if script is not None:
                 plan, report = builder.validate(script)
         else:
             phase = "provider" if source == "model" else "validation"
-            plan, report = await builder.preview(request, current, local_client=player.local_client)
+            plan, report = await builder.preview(request, base, local_client=player.local_client)
         if plan is not None:
+            placements = _placements(plan, previous, target=target)
+            # Pointing elsewhere to add a sculpture must not drag an existing
+            # walkway along with it. Terrain segments still share their own start.
+            if (old_target and any(k[1] == "target" for k in placements.keys() - previous.keys())
+                    and isinstance(base, logic.Plan)
+                    and any(a["type"] == "terrain.create" and a["origin"] == "target"
+                            for a in base.actions.values())):
+                target = old_target
             if not isinstance(plan, logic.Plan) or not plan.uses_target:
                 target = None
             elif target is None:
@@ -265,12 +299,14 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                         return await reply(hub, player, "ext_reply", revision, answer, suggestions,
                                            *([True] if clarify else []))
                 token = secrets.token_hex(12)
-                rt.draft = (player.id, token, plan, target)
+                rt.draft = (player.id, token, plan, target, placements)
                 rt.draft_turn = rt.turn
                 summary = plan.summary()
+                if getattr(plan, "world", None):
+                    summary.update(compiled=plan.script)
                 summary.update(preserve=rt.compatible(plan, target), answer=answer, suggestions=suggestions)
                 trace("preview", actions=summary["permissions"], expected=_expected(plan), preserve=summary["preserve"])
-                await reply(hub, player, "ext_preview", revision, token, summary, plan.script, report)
+                await reply(hub, player, "ext_preview", revision, token, summary, builder.source(plan), report)
             else:
                 trace("discarded")
     except Exception as exc:
@@ -286,6 +322,14 @@ async def command(hub, player, data):
     # All control messages carry the room incarnation and revision the editor saw.
     async with hub.lock:
         room = hub.rooms.get(player.room_id)
+        if data[0] == "ext_inventory":
+            if owner(hub, player, room):
+                rt = room.runtime
+                if (len(data) == 4 and type(data[2]) is int and data[1:] == [rt.instance, rt.revision, None]):
+                    plan = rt.active.plan if rt.active else None
+                    await reply(hub, player, "ext_inventory", rt.instance, rt.revision,
+                                builder.source(plan), plan.script if getattr(plan, "world", None) else None)
+            return
         if data[0] == "ext_render":
             if owner(hub, player, room):
                 _render_report(room, data)
@@ -322,71 +366,123 @@ async def command(hub, player, data):
             return await reply(hub, player, "ext_error", "请等待当前创作完成")
         if time.monotonic() < rt.next_change:
             return await reply(hub, player, "ext_error", "请稍后再操作")
-        anchor = target = None
+        anchor = target = placements = None
         if cmd == "ext_publish" and rt.draft and rt.draft[:2] == (player.id, value):
-            plan, target = rt.draft[2:]
-            if isinstance(plan, logic.Plan) and (plan.here_ids or plan.uses_target):
+            plan, target, placements = rt.draft[2:]
+            if isinstance(plan, logic.Plan):
                 pos = player.position()
-                if pos is None:
+                if pos is None and (plan.here_ids or plan.uses_target):
                     _debug(room, "failed", turn=rt.draft_turn, failure="anchor")
                     return await reply(hub, player, "ext_error", "请先进入校园，确定你的起点")
-                anchor = (*pos, player.yaw / 1000)
-                # Editing a bridge from its far end must not teleport the entire bridge.
-                if rt.active and isinstance(rt.active.plan, logic.Plan) and plan.here_ids & rt.active.plan.here_ids:
-                    anchor = rt.active.state.anchor
+                if rt.compatible(plan, target):
+                    # Preflight the exact locations refresh_props will reuse, even
+                    # if an intermediate draft dropped and then restored an ID.
+                    live = rt.active.state
+                    anchor, target, placements = live.anchor, live.target, live.placements
+                elif pos is not None:
+                    anchor = (*pos, player.yaw / 1000)
+                    placements = _placements(plan, placements, anchor=anchor, target=target)
+                    # Props use independent placements. Only an existing terrain
+                    # root can pin the shared terrain origin to its old position.
+                    if (rt.active and isinstance(rt.active.plan, logic.Plan)
+                            and plan.here_terrain_ids & rt.active.plan.here_terrain_ids):
+                        anchor = rt.active.state.anchor
                 try:
-                    logic.simulate(plan, anchor=anchor, target=target)
+                    logic.simulate(plan, anchor=anchor, target=target, placements=placements)
                 except ValueError as exc:
                     _debug(room, "failed", turn=rt.draft_turn, failure="simulation")
                     return await reply(hub, player, "ext_error", str(exc))
+        elif (cmd == "ext_replay" and value is None and rt.active and not rt.draft
+              and isinstance(rt.active.plan, logic.Plan)
+              and (rt.active.state.finished or rt.active.state.quest_status == "complete")):
+            plan = None
         elif ((cmd == "ext_disable" and rt.active) or (cmd == "ext_rollback" and rt.history)) and value is None:
             plan = None
         else:
             return await reply(hub, player, "ext_error", "操作无效或预览已过期")
-        rt.change = (player, cmd, plan, anchor, target)
+        rt.change = (player, cmd, plan, anchor, target, placements)
         rt.next_change = time.monotonic() + .5
 
 
-async def tick(hub, room):
+async def _drain_moves(hub, player):
+    try:
+        while player.dream_frame:
+            room, revision, packet = player.dream_frame
+            player.dream_frame = None
+            if (player.joined and hub.clients.get(player.ws) is player and hub.rooms.get(player.room_id) is room
+                    and room.runtime.revision == revision and hub._ai_access(player.admin_session_key)):
+                await hub._send_bytes(player.ws, packet)
+    finally:
+        player.sending_dream_frame = False
+
+
+def queue_moves(hub, room, player, packet):
+    # At most one in-flight write and one replaceable frame per connection.
+    # A slow receiver must not hold the hub lock or stall the next room update.
+    player.dream_frame = (room, room.runtime.revision, packet)
+    if not player.sending_dream_frame:
+        player.sending_dream_frame = True
+        background(hub, _drain_moves(hub, player))
+
+
+async def tick(hub, room, dt=.1, *, defer_moves=False):
     rt = room.runtime
     if not rt.change and not rt.active:
         return
     members = hub._room_players(room.id)
     action = None
+    previous = rt.active
     if rt.change:
-        player, cmd, plan, anchor, target = rt.change
+        player, cmd, plan, anchor, target, placements = rt.change
         rt.change = None
         if owner(hub, player, room):
-            action = cmd
-            if cmd == "ext_publish":
-                rt.release_turn = rt.draft_turn
-                rt.activate(plan, members, anchor, target)
-            else:
-                rt.turn += 1
-                rt.release_turn = rt.turn
-                if cmd == "ext_disable":
+            try:
+                if cmd == "ext_publish":
+                    rt.activate(plan, members, anchor, target, placements)
+                elif cmd == "ext_replay":
+                    rt.replay(members)
+                elif cmd == "ext_disable":
                     rt.disable()
                 else:
                     rt.rollback(members)
+            except Exception:
+                _debug(room, "failed", failure="switch")
+                await reply(hub, player, "ext_error", "版本切换失败，已保留当前玩法")
+            else:
+                action = cmd
+                if cmd != "ext_publish":
+                    rt.turn += 1
+                rt.release_turn = rt.draft_turn if cmd == "ext_publish" else rt.turn
     try:
+        if action and combat.active(room) and (not rt.active or not previous or previous.run != rt.active.run):
+            await combat.reset(hub, room)
         messages = rt.tick()
+        packet = await combat.tick(hub, room, rt, time.monotonic(), dt, defer_moves=defer_moves)
+        if packet:
+            for member in members:
+                queue_moves(hub, room, member, packet)
     except Exception:
         _debug(room, "failed", turn=rt.release_turn, failure="runtime")
         action = "auto_rollback"
-        if rt.history:
+        try:
             rt.rollback(members, recover=True)
             messages = ["扩展异常，已恢复上一版本"]
-        else:
-            rt.disable()
-            rt.history.clear()
+        except Exception:
+            # No valid fallback, or it could not be restored. Retain all saved versions.
+            rt.disable(discard_failed=True)
             messages = ["扩展异常，已停用"]
+        await combat.reset(hub, room)
     if not action and messages is None:
         return
     snapshot = rt.snapshot()
+    if "enemies" in snapshot:
+        _debug(room, "encounter", turn=rt.release_turn, alive=snapshot["enemies"],
+               waves=snapshot["waves"], visited=len(snapshot.get("visited", ())),
+               quest=snapshot.get("questStatus"), timers=len(snapshot["timers"]))
     if action:
         background(hub, archive(rt.instance, rt.revision, room.id, action,
                                 json.dumps(snapshot, ensure_ascii=False),
-                                json.dumps(rt.active.plan.script if rt.active else None, ensure_ascii=False)))
+                                json.dumps(builder.source(rt.active.plan) if rt.active else None, ensure_ascii=False)))
     entities = rt.entities()
     if action:
         _debug(room, action.removeprefix("ext_"), turn=rt.release_turn,
@@ -399,5 +495,12 @@ async def tick(hub, room):
         if packet:
             for member in members:
                 await hub._send_bytes(member.ws, packet)
+    # A line belongs to this tick only. Joins and release snapshots never replay it.
+    extra = [rt.voices] if rt.voices else []
+    if action == "auto_rollback":
+        extra = [[], action]
+    views = {}
     for member in members:
-        await reply(hub, member, "ext_state", snapshot, messages or [])
+        if member.local_client not in views:
+            views[member.local_client] = dict(snapshot, voiceEnabled=speech.configured(member.local_client))
+        await reply(hub, member, "ext_state", views[member.local_client], messages or [], *extra)

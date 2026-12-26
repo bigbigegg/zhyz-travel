@@ -16,6 +16,8 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
     #stage canvas.mouse-follow{cursor:none!important}
     #characterActions #mouseLook{white-space:nowrap;color:#bcebe8;font-size:12px}
     #characterActions #mouseLook[aria-pressed=true]{background:#235969;color:white}
+    body.mode-dream #characterActions #mouseLook{white-space:pre;line-height:1.35;padding-block:4px}
+    body.mode-dream.touchMode #mouseLook{display:none!important}
     #weaponDial{position:fixed;left:min(73%,calc(100% - 134px));top:50%;z-index:55;pointer-events:none;
       width:clamp(180px,36vh,248px);aspect-ratio:1;border-radius:50%;opacity:0;visibility:hidden;
       color:white;transform:translate(-50%,-50%) scale(.9);transition:opacity .13s,transform .14s,visibility .14s;
@@ -95,8 +97,18 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
     const item = weapon() === "sword" ? (remaining > 0 ? slash+" " + remaining + "s" : "右键"+slash) :
       window.__defense?.active ? (window.__defense.gun === 4 ? "松开左键投掷" : "右键精瞄") : names[weapons.indexOf(weapon())];
     const lookKey = window.__keyLabel?.("KeyL") || "L";
-    button.textContent = active ? item + " · Esc 释放" : "鼠标视角 " + lookKey;
-    button.title = "鼠标环视（" + lookKey + "） · 滚轮换武器 · Shift + 滚轮缩放";
+    if (window.__campusDream) {
+      const owner = window.__roomStudio?.available?.();
+      const action = active ? "Esc 释放" : lookKey + " 锁定";
+      const aimKey = window.__keyLabel?.("KeyQ") || "Q";
+      button.textContent = owner ? (active ? "仅限中心准星 · " + action + "\n双击或 " + aimKey + " 指物" :
+        "自由指向 · " + action + "\n拖动环视 · 双击指物") : "鼠标视角 · " + action;
+      button.title = active ? "点击或按 Esc 恢复自由指向" : "点击或按 " + lookKey + " 锁定鼠标环视";
+      window.__dreamHost?.lookChanged?.(active, aimKey);
+    } else {
+      button.textContent = active ? item + " · Esc 释放" : "鼠标视角 " + lookKey;
+      button.title = "鼠标环视（" + lookKey + "） · 滚轮换武器 · Shift + 滚轮缩放";
+    }
     if (remaining > 0 && active) readyTimer = setTimeout(refresh, 1000);
     for (const [id,kind] of [["firecracker-live","firecracker"],["sword-live","sword"]]) {
       document.getElementById(id)?.classList.toggle("hand-active",weapon() === kind);
@@ -185,7 +197,7 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
       e.preventDefault();
       e.stopImmediatePropagation();
       release();
-    } else if (e.code === "KeyL" || (!tried && ["KeyW","KeyA","KeyS","KeyD"].includes(e.code))) {
+    } else if (e.code === "KeyL" || (!window.__campusDream && !tried && ["KeyW","KeyA","KeyS","KeyD"].includes(e.code))) {
       capture();
     }
   }, true);
@@ -280,7 +292,10 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
     cycle(sign);
   }, {capture:true, passive:false});
   window.__campusDesktop = {
-    locked, release, refresh, capture,
+    locked, release, refresh,
+    // Closing menus, chat and the map normally re-captures the cursor. Keep
+    // the wand free until the user explicitly chooses L or the look button.
+    capture() { if (!window.__campusDream) capture(); },
     click() {
       if (!available() || window.__campusDream) return;
       capture();

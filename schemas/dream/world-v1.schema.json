@@ -1,0 +1,1358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dream.invalid/spec/world-v1.schema.json",
+  "title": "Dream World Engine · WorldSpec v1 / WorldPatch v1",
+  "description": "首期室内探索与感染者模块。标识采用模块名.集合名.本地名。引擎还须校验引用、地图、权限、资源总量和迁移。校验后编译为 SDK 2 计划。",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/world"
+    },
+    {
+      "$ref": "#/$defs/patch"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,23}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "capability": {
+      "type": "string",
+      "enum": [
+        "map.read",
+        "enemy.spawn",
+        "enemy.chase",
+        "enemy.contact",
+        "quest.explore",
+        "clock.use",
+        "state.write",
+        "ui.notify",
+        "environment.set"
+      ]
+    },
+    "spatial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "building",
+        "floor"
+      ],
+      "properties": {
+        "type": {
+          "const": "indoor.floor"
+        },
+        "building": {
+          "type": "string",
+          "pattern": "^[0-9]{1,6}$"
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        }
+      }
+    },
+    "behavior": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "navigation",
+        "target",
+        "damage",
+        "cooldownSeconds",
+        "speedMps"
+      ],
+      "properties": {
+        "type": {
+          "const": "infected.guard"
+        },
+        "navigation": {
+          "const": "sameZone"
+        },
+        "target": {
+          "const": "nearestAlive"
+        },
+        "damage": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "cooldownSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "speedMps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "behavior",
+        "maxAlive",
+        "lifetimeSeconds"
+      ],
+      "properties": {
+        "type": {
+          "const": "infected"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "behavior": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}\\.behaviors\\.[a-z][a-z0-9_]{0,23}$"
+        },
+        "maxAlive": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "lifetimeSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        }
+      }
+    },
+    "quest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "label",
+        "space",
+        "goal",
+        "scope",
+        "countEntry"
+      ],
+      "properties": {
+        "type": {
+          "const": "explore.distinctZones"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}\\.spatial\\.[a-z][a-z0-9_]{0,23}$"
+        },
+        "goal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "scope": {
+          "const": "room"
+        },
+        "countEntry": {
+          "type": "boolean"
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "scope",
+        "initial"
+      ],
+      "properties": {
+        "type": {
+          "const": "integer"
+        },
+        "scope": {
+          "const": "room"
+        },
+        "initial": {
+          "type": "integer",
+          "minimum": -999999,
+          "maximum": 999999
+        }
+      }
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "space"
+          ],
+          "properties": {
+            "type": {
+              "const": "building.enter"
+            },
+            "space": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.spatial\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "space",
+            "zone"
+          ],
+          "properties": {
+            "type": {
+              "const": "zone.enter"
+            },
+            "space": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.spatial\\.[a-z][a-z0-9_]{0,23}$"
+            },
+            "zone": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "timer"
+          ],
+          "properties": {
+            "type": {
+              "const": "timer.due"
+            },
+            "timer": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.schedulers\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "quest"
+          ],
+          "properties": {
+            "type": {
+              "const": "quest.complete"
+            },
+            "quest": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.quests\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "room.start"
+            }
+          }
+        }
+      ]
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "quest",
+            "equals"
+          ],
+          "properties": {
+            "type": {
+              "const": "quest.status"
+            },
+            "quest": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.quests\\.[a-z][a-z0-9_]{0,23}$"
+            },
+            "equals": {
+              "type": "string",
+              "enum": [
+                "inactive",
+                "active",
+                "complete"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "state",
+            "op",
+            "value"
+          ],
+          "properties": {
+            "type": {
+              "const": "integer.compare"
+            },
+            "state": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.states\\.[a-z][a-z0-9_]{0,23}$"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "==",
+                "!=",
+                ">",
+                ">=",
+                "<",
+                "<="
+              ]
+            },
+            "value": {
+              "type": "integer",
+              "minimum": -999999,
+              "maximum": 999999
+            }
+          }
+        }
+      ]
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "entity",
+            "space",
+            "count",
+            "placement",
+            "overflow",
+            "successCounter"
+          ],
+          "properties": {
+            "type": {
+              "const": "wave.spawn"
+            },
+            "entity": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.entities\\.[a-z][a-z0-9_]{0,23}$"
+            },
+            "space": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.spatial\\.[a-z][a-z0-9_]{0,23}$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "placement": {
+              "const": "spreadAcrossZones"
+            },
+            "overflow": {
+              "const": "skipBatch"
+            },
+            "successCounter": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.states\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "entity"
+          ],
+          "properties": {
+            "type": {
+              "const": "entity.clear"
+            },
+            "entity": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.entities\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "quest"
+          ],
+          "properties": {
+            "type": {
+              "const": "quest.start"
+            },
+            "quest": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.quests\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "timer"
+          ],
+          "properties": {
+            "type": {
+              "const": "timer.start"
+            },
+            "timer": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.schedulers\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "timer"
+          ],
+          "properties": {
+            "type": {
+              "const": "timer.cancel"
+            },
+            "timer": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.schedulers\\.[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "state",
+            "delta"
+          ],
+          "properties": {
+            "type": {
+              "const": "integer.add"
+            },
+            "state": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}\\.states\\.[a-z][a-z0-9_]{0,23}$"
+            },
+            "delta": {
+              "type": "integer",
+              "minimum": -999999,
+              "maximum": 999999
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "ui.broadcast"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "light",
+            "weather"
+          ],
+          "properties": {
+            "type": {
+              "const": "atmosphere"
+            },
+            "light": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "night",
+                "sunset",
+                "dream"
+              ]
+            },
+            "weather": {
+              "type": "string",
+              "enum": [
+                "clear",
+                "stars",
+                "snow",
+                "rain",
+                "fireflies"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "scheduler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "seconds",
+        "clock",
+        "missed",
+        "migration"
+      ],
+      "properties": {
+        "type": {
+          "const": "interval"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "clock": {
+          "const": "occupiedRoom"
+        },
+        "missed": {
+          "const": "coalesce"
+        },
+        "migration": {
+          "const": "keepPhase"
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "conditions",
+        "actions",
+        "fire",
+        "priority"
+      ],
+      "properties": {
+        "event": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}\\.events\\.[a-z][a-z0-9_]{0,23}$"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}\\.conditions\\.[a-z][a-z0-9_]{0,23}$"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}\\.actions\\.[a-z][a-z0-9_]{0,23}$"
+          },
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "fire": {
+          "type": "string",
+          "enum": [
+            "once",
+            "repeat"
+          ]
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "version",
+        "dependsOn",
+        "spatial",
+        "entities",
+        "behaviors",
+        "events",
+        "conditions",
+        "actions",
+        "schedulers",
+        "rules",
+        "quests",
+        "states"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "minItems": 0,
+          "maxItems": 7,
+          "uniqueItems": true
+        },
+        "template": {
+          "$ref": "#/$defs/template"
+        },
+        "spatial": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 12,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/spatial"
+          }
+        },
+        "entities": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 30,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/entity"
+          }
+        },
+        "behaviors": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 30,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/behavior"
+          }
+        },
+        "events": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 24,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/event"
+          }
+        },
+        "conditions": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 192,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/condition"
+          }
+        },
+        "actions": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 192,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "schedulers": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 8,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/scheduler"
+          }
+        },
+        "rules": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 24,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/rule"
+          }
+        },
+        "quests": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/quest"
+          }
+        },
+        "states": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 16,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    "world": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "worldId",
+        "version",
+        "metadata",
+        "permissions",
+        "resourceLimits",
+        "modules"
+      ],
+      "properties": {
+        "format": {
+          "const": "dream.world/v1"
+        },
+        "worldId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "description",
+            "campus",
+            "mapRevision"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 180,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            },
+            "campus": {
+              "const": "zhyz"
+            },
+            "mapRevision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "request"
+          ],
+          "properties": {
+            "request": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/capability"
+              },
+              "minItems": 0,
+              "maxItems": 9,
+              "uniqueItems": true
+            }
+          }
+        },
+        "resourceLimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxActiveEnemies",
+            "maxTimers",
+            "maxRules",
+            "maxVariables",
+            "maxActionsPerTick"
+          ],
+          "properties": {
+            "maxActiveEnemies": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "maxTimers": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "maxRules": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "maxVariables": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "maxActionsPerTick": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 384
+            }
+          }
+        },
+        "modules": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 8,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/module"
+          }
+        }
+      }
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "spatial"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/spatial"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "entities"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/entity"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "behaviors"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/behavior"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "events"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/event"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "conditions"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/condition"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "actions"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/action"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "schedulers"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/scheduler"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "rules"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/rule"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "quests"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/quest"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "const": "states"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "value": {
+              "$ref": "#/$defs/state"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "section",
+            "id"
+          ],
+          "properties": {
+            "op": {
+              "const": "delete"
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "spatial",
+                "entities",
+                "behaviors",
+                "events",
+                "conditions",
+                "actions",
+                "schedulers",
+                "rules",
+                "quests",
+                "states"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "module",
+            "enabled"
+          ],
+          "properties": {
+            "op": {
+              "const": "toggle"
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,23}$"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    },
+    "patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "worldId",
+        "baseVersion",
+        "operations"
+      ],
+      "properties": {
+        "format": {
+          "const": "dream.patch/v1"
+        },
+        "worldId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}$"
+        },
+        "baseVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operation"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

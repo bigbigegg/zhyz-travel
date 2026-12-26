@@ -47,6 +47,13 @@ def _read_key(path):
     return key
 
 
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("模型响应含重复 JSON 字段")
+    return obj
+
+
 async def complete(config, messages):
     payload = dict(model=config.model, max_tokens=4200, messages=messages)
     if config.key_file is not None:
@@ -56,7 +63,7 @@ async def complete(config, messages):
     else:
         key = os.getenv("WORLD_AGENT_KEY")
     if config.url == DEEPSEEK_URL and config.model == FLASH:
-        payload.update(thinking={"type": "disabled"}, response_format={"type": "json_object"},
+        payload.update(max_tokens=8192, thinking={"type": "disabled"}, response_format={"type": "json_object"},
                        temperature=0.1, stream=False)
     headers = {"Authorization": "Bearer " + key} if key else {}
     try:
@@ -72,10 +79,10 @@ async def complete(config, messages):
                     raw.extend(chunk)
                     if len(raw) > 65536:
                         raise ValueError()
-        choice = json.loads(raw)["choices"][0]
+        choice = json.loads(raw, object_pairs_hook=_unique_fields)["choices"][0]
         if choice.get("finish_reason") not in (None, "stop"):
             raise ModelError("模型未完整生成脚本，请简化描述后重试")
-        script = json.loads(choice["message"]["content"])
+        script = json.loads(choice["message"]["content"], object_pairs_hook=_unique_fields)
     except ModelError:
         raise
     except asyncio.TimeoutError:

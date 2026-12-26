@@ -1,4 +1,5 @@
-// Room decorations use world metres. The opaque sculpture is the only pickable mesh.
+// Room decorations use world metres. Model and sculpture meshes are pickable;
+// particle billboards never intercept the wand.
 (() => {
   "use strict";
   const props=new Map(), tau=2*Math.PI;
@@ -144,10 +145,20 @@
     return mesh;
   }
 
+  function pose(item,seconds) {
+    const {mesh,baseY,height,yaw,motion}=item;
+    const lift=motion==="float" || motion==="floatSpin";
+    const turn=motion==="spin" || motion==="floatSpin";
+    mesh.position.y=baseY+(lift ? height*.075*(1-Math.cos(seconds*1.8)) : 0);
+    mesh.rotation.y=yaw+(turn ? seconds*tau/10 : 0);
+  }
   function animate(now) {
     if(now-lastDraw>=33) {
       lastDraw=now;
-      for(const {effect} of props.values())if(effect)effect.material.uniforms.time.value=now*.001;
+      for(const item of props.values()) {
+        if(item.effect)item.effect.material.uniforms.time.value=now*.001;
+        if(item.motion!=="none")pose(item,now*.001);
+      }
       window.__campusRequestRender?.();
     }
     frame=window.requestAnimationFrame(animate);
@@ -160,31 +171,52 @@
   function sync(array=[]) {
     const kit=window.__campusMobKit;
     const incoming=new Map();
+    let budget=192;
     for(const item of array) {
-      if(kit && item.kind==="poop" && item.height>0 &&
-         [item.x,item.y,item.z,item.height].every(Number.isFinite))incoming.set(item.id,item);
+      if(!kit || !item || item.height<=0 || ![item.x,item.y,item.z,item.height].every(Number.isFinite))continue;
+      let key=item.kind;
+      if(item.kind==="model") {
+        const cost=window.__dreamModel?.cost(item.parts);
+        if(!cost || cost>budget || item.height<.2 || item.height>40 ||
+           !Number.isFinite(item.yaw??0) || !["none","float","spin","floatSpin"].includes(item.motion??"none"))continue;
+        budget-=cost;
+        key=JSON.stringify(item.parts);
+      } else if(item.kind!=="poop")continue;
+      incoming.set(item.id,{...item,key});
     }
     let changed=false, animated=false;
-    for(const [id,{mesh,effect,height}] of props) {
-      if(height===incoming.get(id)?.height && mesh.parent===kit.scene)continue;
+    for(const [id,{mesh,glass,effect,height,key}] of props) {
+      const next=incoming.get(id);
+      if(next && next.key===key && height===next.height && mesh.parent===kit.scene)continue;
       if(effect)release(effect);
+      if(glass)release(glass);
       release(mesh);
       props.delete(id);
       changed=true;
     }
-    for(const [id,{height,x,y,z,bubbles}] of incoming) {
+    for(const [id,data] of incoming) {
+      const {height,x,y,z,bubbles,key}=data;
       let item=props.get(id);
       if(!item) {
-        const mesh=sculpture(kit,height);
+        const {mesh,glass}=data.kind==="model" ? window.__dreamModel.build(kit,data) : {mesh:sculpture(kit,height)};
         mesh.name="DreamProp-"+id;
         kit.scene.add(mesh);
-        item={mesh,height};
+        item={mesh,height,glass,key,motion:"none"};
         props.set(id,item);
         changed=true;
       }
       const {mesh,effect}=item, p=mesh.position;
-      if(x!==p.x || y!==p.y || z!==p.z) {
+      mesh.userData ||= {};
+      mesh.userData.dreamLabel=data.name || id;
+      if(item.glass)item.glass.userData.dreamLabel=mesh.userData.dreamLabel;
+      const motion=data.kind==="model" ? data.motion??"none" : "none";
+      const yaw=data.kind==="model" ? (data.yaw??0)*tau/360 : 0;
+      if(x!==p.x || y!==item.baseY || z!==p.z || yaw!==item.yaw || motion!==item.motion) {
         p.set(x,y,z);
+        item.baseY=y;
+        item.yaw=yaw;
+        item.motion=motion;
+        if(data.kind==="model")pose(item,lastDraw*.001);
         changed=true;
       }
       if(!!effect!==!!bubbles) {
@@ -193,7 +225,7 @@
         if(item.effect)mesh.add(item.effect);
         changed=true;
       }
-      animated ||= !!bubbles;
+      animated ||= !!bubbles || motion!=="none";
     }
     if(animated && frame==null)frame=window.requestAnimationFrame(animate);
     if(!animated && frame!=null) {

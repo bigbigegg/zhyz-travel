@@ -1,0 +1,119 @@
+{
+  "sdk": "2",
+  "title": "雨夜突围",
+  "vars": {
+    "waves": 0
+  },
+  "rules": [
+    {
+      "id": "finish",
+      "when": "quest.complete",
+      "repeat": false,
+      "actions": [
+        {
+          "type": "timer.cancel",
+          "timer": "wave"
+        },
+        {
+          "type": "wave.clear",
+          "group": "infected"
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "三间办公室都已探索完成，增援停止。"
+        }
+      ]
+    },
+    {
+      "id": "arrival",
+      "when": "building.enter",
+      "repeat": false,
+      "actions": [
+        {
+          "type": "quest.start",
+          "text": "探索三个不同的办公室",
+          "count": 3,
+          "countEntry": true,
+          "building": "27",
+          "floor": 1
+        },
+        {
+          "type": "wave.spawn",
+          "group": "infected",
+          "count": 5,
+          "name": "感染者",
+          "maxAlive": 10,
+          "lifetimeSeconds": 110,
+          "damage": 5,
+          "cooldownSeconds": 2,
+          "speedMps": 1.5,
+          "counter": "waves",
+          "building": "27",
+          "floor": 1
+        },
+        {
+          "type": "timer.interval",
+          "timer": "wave",
+          "seconds": 60
+        }
+      ],
+      "building": "27",
+      "floor": 1
+    },
+    {
+      "id": "reinforce",
+      "when": "timer",
+      "repeat": true,
+      "actions": [
+        {
+          "type": "wave.spawn",
+          "group": "infected",
+          "count": 5,
+          "name": "感染者",
+          "maxAlive": 10,
+          "lifetimeSeconds": 110,
+          "damage": 5,
+          "cooldownSeconds": 2,
+          "speedMps": 1.5,
+          "counter": "waves",
+          "building": "27",
+          "floor": 1
+        }
+      ],
+      "timer": "wave",
+      "if": [
+        {
+          "quest": "active"
+        }
+      ]
+    },
+    {
+      "when": "building.enter",
+      "building": "27",
+      "floor": 1,
+      "actions": [
+        {
+          "type": "atmosphere",
+          "light": "night",
+          "weather": "rain"
+        },
+        {
+          "type": "voice.say",
+          "name": "旁白",
+          "voice": "elder",
+          "text": "雨下大了，别回头。"
+        }
+      ]
+    },
+    {
+      "when": "quest.complete",
+      "actions": [
+        {
+          "type": "atmosphere",
+          "light": "normal",
+          "weather": "fireflies"
+        }
+      ]
+    }
+  ]
+}

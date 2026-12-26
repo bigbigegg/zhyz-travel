@@ -98,3 +98,118 @@ assert.equal(sync([]),0);
 assert.equal(scene.children.length,0);
 assert.equal(frames.size,0);
 console.log("Dream props: metre bounds, closed spiral, bubbles, sync, resize and disposal passed");
+
+// Use the actual bundled Three.js scene graph for the model and wand tests.
+const read=file=>fs.readFileSync(path.join(__dirname,"../site",file),"utf8");
+const tour=read("tour-3c5557f5aaed.js");
+const kit=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function y9("))+`
+  return {scene:new O5(),Raycaster:L3,Vector3:C,Mesh:m2,Shader:a1,F32:f2,BufferGeo:E2};})();`);
+window.__campusMobKit=kit;
+vm.runInNewContext(read("dream-model.js"),{window});
+const part={shape:"box",color:"#66ccff",at:[0,0,0],size:[1,2,1]};
+const model={kind:"model",id:"星环",height:4,x:0,y:0,z:0,parts:[part]};
+const close=(a,b)=>assert(Math.abs(a-b)<1e-5,a+" differs from "+b);
+const V=kit.Vector3;
+function bounds(mesh) {
+  mesh.geometry.computeBoundingBox();
+  return mesh.geometry.boundingBox;
+}
+function ray(x,y) {
+  kit.scene.updateMatrixWorld();
+  return new kit.Raycaster(new V(x,y,30),new V(0,0,-1)).intersectObjects(kit.scene.children,true);
+}
+function checkTriangles(mesh) {
+  const {attributes:{position,normal,paint},index}=mesh.geometry;
+  assert(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite));
+  assert.equal(paint.count,normal.count);
+  assert.equal(position.count,normal.count);
+  const point=i=>new V().fromBufferAttribute(position,i);
+  const direction=i=>new V().fromBufferAttribute(normal,i);
+  for(let i=0;i<index.count;i+=3) {
+    const [a,b,c]=index.array.subarray(i,i+3);
+    const cross=point(b).sub(point(a)).cross(point(c).sub(point(a)));
+    assert(cross.lengthSq()>0,"no zero-area triangles");
+    for(const k of [a,b,c]) {
+      const n=direction(k);
+      close(n.length(),1);
+      assert(cross.dot(n)>0,"surface faces outwards");
+    }
+  }
+}
+for(const shape of ["box","sphere","torus","cone","cylinder","diamond"]) {
+  assert.equal(sync([{...model,parts:[{...part,shape}]}]),1);
+  const [mesh]=kit.scene.children;
+  const {min,max}=bounds(mesh);
+  close(min.y,0);close(max.y,4);
+  close(min.x,-1);close(max.x,1);close(min.z,-1);close(max.z,1);
+  assert.equal(mesh.name,"DreamProp-星环");
+  checkTriangles(mesh);
+  if(shape==="torus") {
+    assert.equal(ray(0,2).length,0,"the central hole is really open");
+    assert.equal(ray(.75,2)[0].object,mesh);
+  } else assert.equal(ray(0,1.6)[0].object,mesh);
+}
+const mixed={...model,parts:[
+  {...part,finish:"metal",rotate:[0,0,90],at:[0,-3,0]},
+  {...part,finish:"glass",shape:"sphere",size:[1,1,1],at:[0,0,0]},
+  {...part,finish:"glow",shape:"diamond",size:[.5,.5,.5],at:[0,-1,2],radial:4}
+]};
+sync([mixed]);
+const [base]=kit.scene.children, [glass]=base.children;
+assert.equal(kit.scene.children.length,1);
+assert.equal(base.children.length,1);
+assert(!base.material.transparent && glass.material.transparent && !glass.material.depthWrite);
+assert.equal(glass.name,base.name);
+assert.equal(ray(0,3.6)[0].object,glass);
+close(bounds(base).min.y,0);
+close(bounds(glass).max.y,4);
+close(bounds(base).min.x,-2.25);
+close(bounds(base).max.z,2.25);
+assert.equal(base.geometry.attributes.paint.count,96+4*24);
+checkTriangles(base);
+checkTriangles(glass);
+const updates=renders;
+sync([JSON.parse(JSON.stringify(mixed))]);
+assert.equal(renders,updates);
+const moving={...mixed,x:6,y:3,z:2,yaw:90,motion:"floatSpin",bubbles:true};
+sync([moving]);
+assert.equal(kit.scene.children[0],base,"animation and movement reuse geometry");
+assert.equal(frames.size,1);
+const tick=frames.get(frame);
+frames.clear();
+tick(2500);
+close(base.rotation.y,Math.PI);
+assert(base.position.y>=3 && base.position.y<=3.6);
+close(base.position.y,3+.3*(1-Math.cos(2.5*1.8)));
+close(base.children[1].material.uniforms.time.value,2.5);
+sync([{...moving,motion:"none",bubbles:false}]);
+close(base.position.y,3);
+close(base.rotation.y,Math.PI/2);
+assert.equal(frames.size,0);
+let frees=0;
+for(const m of [base,glass])for(const asset of [m.geometry,m.material])
+  asset.addEventListener("dispose",()=>frees++);
+sync([{...model,parts:[{...part,shape:"cylinder",finish:"glass",size:[100,.2,100]}]}]);
+assert.equal(frees,4);
+const [wide]=kit.scene.children;
+assert(wide.material.transparent && !wide.children.length);
+close(bounds(wide).max.y,4);
+close(bounds(wide).max.x,8);
+checkTriangles(wide);
+const rotated={...model,height:.2,parts:[{...part,finish:"glass",rotate:[32,61,-17],at:[1,-9,2]}]};
+sync([rotated]);
+close(bounds(kit.scene.children[0]).max.y,.2);
+checkTriangles(kit.scene.children[0]);
+const max={...model,parts:Array.from({length:4},()=>({...part,radial:16}))};
+assert.equal(sync([1,2,3,4].map(i=>({...max,id:"test"+i}))),3);
+for(const invalid of [[{...part,radial:17}],Array(33).fill(part),[...max.parts,part],[],
+   [{...part,shape:"script"}],[{...part,color:"invalid"}],[{...part,at:[1,NaN,2]}]]) {
+  assert.equal(sync([{...model,parts:invalid}]),0);
+}
+sync([model]);
+sync([{...statue,id:model.id,bubbles:false}]);
+assert(kit.scene.children[0].geometry.attributes.fold,"changing kind replaces the mesh");
+sync([]);
+assert.equal(kit.scene.children.length,0);
+assert.equal(frames.size,0);
+console.log("Dream model: six solids, winding, fitting, ray hits, batching, animation and limits passed");

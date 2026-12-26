@@ -42,10 +42,10 @@ from typing import Any
 
 if __package__:
     from . import stairs, defense, online_history, horde, casual
-    from .extensions import bridge, captures, runtime
+    from .extensions import bridge, captures, combat, runtime, voice
 else:
     import stairs, defense, online_history, horde, casual
-    from extensions import bridge, captures, runtime
+    from extensions import bridge, captures, combat, runtime, voice
 
 from aiohttp import WSMsgType, web
 
@@ -758,6 +758,8 @@ class Player:
     spray_last_broadcast: float = 0.0
     spray_pending: tuple[list[float], list[float]] | None = None
     spray_broadcast_task: asyncio.Task | None = None
+    dream_frame: tuple | None = None
+    sending_dream_frame: bool = False
     coin_player_id: str = ""
     car_mode: bool = False
     gas_active: bool = False
@@ -937,6 +939,8 @@ class HostedMode(GameMode):
 
     async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
         if room.runtime:
+            player.dream_frame = None
+            await combat.leave(room, player)
             room.runtime.enqueue("player.leave", player.id)
             if room.owner_id == player.id:
                 room.runtime.clear_editor()
@@ -944,6 +948,8 @@ class HostedMode(GameMode):
             room.owner_id = None
             room.owner_deadline = time.monotonic() + DEFENSE_OWNER_GRACE_S
         if not hub._room_players(room.id):
+            if room.runtime:
+                room.runtime.pause()
             room.empty_since = time.monotonic()
             room.last_members = None
 
@@ -3335,7 +3341,7 @@ class CampusHub:
                             if room.empty_since is not None:
                                 continue
                             try:
-                                await bridge.tick(self, room)
+                                await bridge.tick(self, room, step, defer_moves=True)
                             except Exception:
                                 LOG.exception("Extension sync failed for %s", room.id)
                         packet = await mode.tick(self, room, now, step)
@@ -3944,7 +3950,12 @@ class CampusHub:
         return await self.handle_live(request, unified=True)
 
     async def handle_live(self, request: web.Request, unified: bool = False) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8192, autoping=False)
+        origin = request.headers.get("Origin")
+        same_site = not origin or origin.lower() in ("http://" + request.host.lower(), "https://" + request.host.lower())
+        admin_key = self._admin_session_key(request) if same_site else ""
+        # Only an authenticated editor can reimport expanded multipart drafts.
+        limit = 52 * 1024 if unified and self._ai_access(admin_key) else 8192
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=limit, autoping=False)
         guest = _defense_guest(request, ws)
         await ws.prepare(request)
 
@@ -3958,9 +3969,7 @@ class CampusHub:
             if unified:
                 self.fun_listeners.add(ws)
             player = Player(ws=ws, id=self._new_id(), guest=guest, local_client=bridge.local_client(request))
-            origin = request.headers.get("Origin")
-            if not origin or origin.lower() in ("http://" + request.host.lower(), "https://" + request.host.lower()):
-                player.admin_session_key = self._admin_session_key(request)
+            player.admin_session_key = admin_key
             self.clients[ws] = player
             await self._send_text(ws, compact_json(["self", player.id]))
         log("live connected (pending) id=%s from=%s", player.id, request.remote)
@@ -4012,6 +4021,8 @@ class CampusHub:
         if not isinstance(data, list) or not data or not isinstance(data[0], str):
             return
         command = data[0]
+        if len(raw) >= 2048 and command != "ext_preview" and len(raw.encode("utf-8")) >= 8192:
+            return
         if player.joined and self._room_of(player).runtime and not self._ai_access(player.admin_session_key):
             async with self.lock:
                 await self._check_ai_member_locked(player)
@@ -4483,8 +4494,8 @@ class CampusHub:
                 return
             hpval = max(0, min(100, hpval))
             async with self.lock:
-                if self._room_of(player).mode_state.get("escape"):
-                    return  # Timed survival has server-authoritative damage and respawns.
+                if self._room_of(player).mode_state.get("escape") or combat.active(room_ctx):
+                    return  # Timed survival and dream encounters have authoritative damage.
                 if player.hp > 0 and not hpval:
                     if room_ctx.mode_id == DefenseMode.id:
                         player.mode_stats["deaths"] = player.mode_stats.get("deaths", 0) + 1
@@ -4535,7 +4546,7 @@ class CampusHub:
                 player.yaw = yaw
                 player.air = air
                 if changed:
-                    if room_ctx.runtime and player.hp > 0:
+                    if room_ctx.runtime and (combat.alive(room_ctx, player) if combat.active(room_ctx) else player.hp > 0):
                         room_ctx.runtime.enqueue("player.move", player.id, player.position())
                     await self.broadcast_movement(player)
                 if player.gas_active:
@@ -5862,7 +5873,11 @@ def make_app() -> web.Application:
     async def upload_capture(request):
         return await captures.upload(hub, request)
 
+    async def dream_voice(request):
+        return await voice.serve(hub, request)
+
     app.router.add_post("/api/admin/dream-capture/{room}/{instance}/{revision}", upload_capture)
+    app.router.add_post("/api/admin/dream-voice/{room}/{instance}/{revision}", dream_voice)
     app.router.add_post("/api/admin/login", hub.api_admin_login)
     app.router.add_post("/api/admin/change-password", hub.api_admin_change_password)
     app.router.add_post("/api/admin/logout", hub.api_admin_logout)

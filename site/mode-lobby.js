@@ -467,7 +467,7 @@
   }
   const dreamModules = new Map();
   async function loadDream() {
-    for (const file of ["dream-guide", "dream-wand", "dream-terrain", "dream-props", "dream-cameras", "dream-debug", "dream-studio", "dream-world", "dream-host"]) {
+    for (const file of ["dream-guide", "dream-wand", "dream-terrain", "dream-model", "dream-props", "dream-cameras", "dream-debug", "dream-preview", "dream-inventory", "dream-studio", "dream-world", "dream-host", "dream-voice"]) {
       if (!dreamModules.has(file)) {
         dreamModules.set(file, new Promise((resolve, reject) => {
           const script = document.createElement("script");

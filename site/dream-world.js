@@ -11,6 +11,19 @@
     #dreamTask{top:108px;left:20px;padding:10px 14px;width:min(286px,28vw);overflow-wrap:anywhere}
     #dreamTask b{display:block;font-size:14px;color:#96f4de}#dreamTask span{display:block;margin-top:4px}
     #dreamTask small{color:#ffda92;font-size:12px;font-variant-numeric:tabular-nums}
+    #dreamHUD :is(#dreamNext,#dreamApproach){margin-top:6px;padding:5px 9px;border:1px solid #94dacb55;color:#adf6e4;
+      border-radius:7px;background:#143c46;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+    #dreamHUD #dreamApproach:hover{background:#20656e}
+    #dreamTask #dreamTrack{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}
+    #dreamTrack progress{accent-color:#88edcf;min-width:28px;flex:1;height:8px}
+    #dreamLife{font-size:12px;line-height:1.5;color:#d8e7f3;margin-top:6px;font-variant-numeric:tabular-nums}
+    #dreamLife i{display:block;border-radius:4px;background:#ffffff26;margin-top:3px;height:4px;overflow:hidden}
+    #dreamLife em{display:block;height:100%;background:#88edcf;transition:width .15s}
+    body.mode-dream:has(#dreamLife:not([hidden])) #campus-hp{display:none}
+    #dreamWound{inset:0;box-shadow:inset 0 0 95px #fa4f397a;display:grid;place-items:center;
+      color:white;text-shadow:0 2px 12px black;font-size:19px}
+    #dreamWound[data-down]{background:#160c19a3}
+    @media(max-width:690px),(max-height:500px){#dreamTask{top:66px;left:10px;width:min(235px,43vw);padding:7px 10px;font-size:12px}}
     #dreamPin{color:#ffe5b0;transform:translate(-50%,-50%);padding:5px 10px}
     #dreamChoices{left:50%;bottom:20%;transform:translateX(-50%);padding:9px 13px;width:max-content;
       max-width:70vw;text-align:center;color:#d0e9f4}
@@ -20,11 +33,64 @@
   `;
   document.head.append(style);
   $("dreamHUD").insertAdjacentHTML("beforeend",`
-    <div id="dreamTask" hidden><b></b><span></span><small></small></div>
+    <div id="dreamTask" hidden><b></b><span></span>
+      <div id="dreamTrack" hidden><label for="dreamProgress"></label><progress id="dreamProgress"></progress></div>
+      <small></small>
+      <div id="dreamLife" hidden><strong></strong><i><em></em></i></div>
+      <button id="dreamApproach" hidden>前往任务楼层的门外 ›</button>
+      <button id="dreamNext" hidden aria-label="切换造物导航"></button></div>
+    <div id="dreamWound" hidden role="status"></div>
     <div id="dreamPin" hidden></div>
     <div id="dreamChoices" hidden>全队共同决定 · 按数字键选择，最先选择生效<section></section></div>`);
   const task=$("dreamTask"), pin=$("dreamPin"), choices=$("dreamChoices");
-  let state, channel, received, oldNight, weather, particles, frame, interval;
+  let state, channel, received, oldNight, weather, particles, frame, interval, focusId;
+  const nextProp=$("dreamNext");
+  const approach=$("dreamApproach"), track=$("dreamTrack"), life=$("dreamLife"), wound=$("dreamWound");
+  let woundTimer, hp=null;
+  function drawLife(){
+    life.hidden=hp==null || !state?.maxEnemies || state.finished;
+    if(life.hidden)return;
+    life.querySelector("strong").textContent="生命 "+hp+" / 100　·　感染者 "+state.enemies+
+      (state.waves ? "　·　第 "+state.waves+" 波" : "");
+    const bar=life.querySelector("em");
+    bar.style.width=hp+"%";
+    bar.style.background=hp<35?"#ff837d":hp<65?"#ffda92":"#88edcf";
+  }
+  function health(value,revive=0,damage=0){
+    hp=value;
+    drawLife();
+    clearTimeout(woundTimer);
+    wound.toggleAttribute("data-down",!!revive);
+    wound.hidden=!revive && !damage;
+    wound.textContent=revive ? "你倒下了 · "+revive+" 秒后复活" : damage ? "生命 −"+damage : "";
+    if(!revive && damage)woundTimer=setTimeout(()=>wound.hidden=true,560);
+  }
+  approach.onclick=()=>{
+    const world=window.__campusWorld;
+    if(!state?.approach || state.questStatus!=="inactive" || !world?.isWalking?.())return;
+    const [x,y,z,yaw]=state.approach;
+    if(world.teleportPlayer(x,z,y,yaw)){
+      world.getActorRoot?.()?.position.set(x,y,z);
+      world.syncMovement?.();
+      window.__campusRequestRender?.();
+      approach.hidden=true;
+      approach.blur();
+    }
+  };
+  const focused=()=>state?.props?.find(p=>p.id===focusId) || state?.props?.[0];
+  function describeFocus() {
+    const prop=focused(), count=state.props?.length || 0;
+    task.querySelector("span").textContent=state.objective || (prop ?
+      (prop.name || prop.kind==="model" ? (prop.name || prop.id)+" · 高 "+prop.height+" 米" : prop.height+" 米高的"+(prop.bubbles?"冒泡":"")+"便便") : "");
+    nextProp.hidden=count<2 || !!state.entry;
+    if(!nextProp.hidden)nextProp.textContent=(state.props.indexOf(prop)+1)+"/"+count+"　切换造物 ›";
+  }
+  nextProp.onclick=()=>{
+    if(!state?.props?.length)return;
+    focusId=state.props[(state.props.indexOf(focused())+1)%state.props.length].id;
+    describeFocus();
+    update();
+  };
 
   // One depth-tested draw call, with billboard particles wrapped around the camera
   // in world coordinates. Walls occlude distant flakes as the player moves.
@@ -118,21 +184,26 @@
     const world=window.__campusWorld, p=world?.getPlayer()?.position;
     if(!state || document.hidden)return;
     const info=[];
-    const prop=state.props?.[0];
-    const entry=state.entry || (prop && [prop.x,prop.y,prop.z]);
+    const prop=focused();
+    let entry=state.entry || (prop && [prop.x,prop.y,prop.z]);
+    if(p && state.questStatus && state.entries?.length) {
+      const gap=q=>Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2]);
+      entry=state.entries.reduce((a,b)=>gap(a)<gap(b)?a:b);
+    }
     if(entry && p && (!state.finished || prop)) {
       const [x,y,z]=entry, dx=x-p[0], dz=z-p[2];
       const target=world.project(x,y+(!state.entry && prop ? prop.height+.45 : 1.2),z), dist=Math.ceil(Math.hypot(dx,y-p[1],dz))+" m";
       info.push((Math.abs(dx)>Math.abs(dz)?(dx>0?"东":"西"):(dz>0?"南":"北"))+" "+dist);
       if(target?.visible && target.x>42 && target.x<innerWidth-42 && target.y>72 && target.y<innerHeight-92) {
         pin.hidden=false;
-        pin.textContent="◇ "+dist;
+        pin.textContent=(state.questStatus?"◇ 入口 ":"◇ ")+dist;
         pin.style.left=target.x+"px"; pin.style.top=target.y+"px";
       }
     }
     const elapsed=Math.floor((performance.now()-received)/1000);
     for(const [name,seconds] of Object.entries(state.timers).sort((a,b)=>a[1]-b[1]).slice(0,2)){
-      info.push(name+" "+Math.max(0,seconds-elapsed)+" 秒");
+      const timer=state.waveTimers?.length===1 && state.waveTimers[0]===name ? "增援" : name;
+      info.push(timer+" "+Math.max(0,seconds-elapsed)+" 秒");
     }
     task.querySelector("small").textContent=info.join(" · ");
   }
@@ -147,11 +218,19 @@
     const option=state.options[Number(e.code.slice(-1))-5];
     if(option){e.preventDefault();e.stopImmediatePropagation();choose(option);}
   },true);
-  window.__roomDream={sync(next,socket) {
+  window.__roomDream={health,sync(next,socket) {
     const incoming=next?.sdk==="2" ? next : null;
     if(incoming===state)return;
     channel=socket;
+    if(incoming?.instance!==state?.instance)focusId=null;
+    if(incoming?.props?.length && state?.revision!==incoming.revision) {
+      const previous=new Map((state?.props || []).map(p=>[p.id,p]));
+      const changed=incoming.props.find(p=>JSON.stringify(p)!==JSON.stringify(previous.get(p.id)));
+      if(changed)focusId=changed.id;
+    }
     state=incoming;
+    if(!state?.maxEnemies)health(null);
+    else drawLife();
     received=performance.now();
     clearInterval(interval);
     window.__dreamTerrain?.sync(state?.terrain || []);
@@ -159,10 +238,18 @@
     atmosphere(state);
     task.hidden=pin.hidden=choices.hidden=true;
     if(!state)return;
-    task.hidden=!state.objective && !state.props?.length && !Object.keys(state.timers).length;
+    task.hidden=!state.objective && !state.maxEnemies && !state.props?.length && !Object.keys(state.timers).length;
+    approach.hidden=!state.approach || state.questStatus!=="inactive";
+    track.hidden=!state.questStatus;
+    if(!track.hidden) {
+      const n=state.visited.length;
+      track.querySelector("label").textContent="全队探索 "+n+" / "+state.goal;
+      $("dreamProgress").max=state.goal;
+      $("dreamProgress").value=n;
+    }
     task.querySelector("b").textContent=(state.finished?"已结束 · ":"")+state.title;
-    const prop=state.props?.[0];
-    task.querySelector("span").textContent=state.objective || (prop ? prop.height+" 米高的"+(prop.bubbles?"冒泡":"")+"便便" : "");
+    const prop=focused();
+    describeFocus();
     choices.hidden=!state.options.length;
     choices.querySelector("section").replaceChildren(...state.options.map((option,i)=>{
       const button=document.createElement("button"), key=document.createElement("kbd");

@@ -77,6 +77,13 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["thinking"], {"type": "disabled"})
             self.assertEqual(payload["response_format"], {"type": "json_object"})
             self.assertEqual(payload["model"], "deepseek-flash")
+            async def duplicate(limit):
+                text = '{"script":{"count":5,"count":10}}'
+                yield json.dumps(dict(choices=[dict(message=dict(content=text))])).encode()
+
+            response.content.iter_chunked = duplicate
+            with self.assertRaisesRegex(ValueError, "响应格式错误"):
+                await builder.preview(req, None, local_client=True)
             for code, error in [(401, "鉴权失败"), (402, "余额不足"), (429, "请求频繁"), (302, "不可用")]:
                 response.status = code
                 with self.assertRaisesRegex(ValueError, error):

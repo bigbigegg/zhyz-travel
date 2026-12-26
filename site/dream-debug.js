@@ -32,6 +32,29 @@
 
   function focusPoint(prev, next) {
     const prop = changed(prev.props, next.props);
+    if (prop?.kind==="model" && window.__dreamModel?.radius) {
+      // Both shots use the new subject's framing (the deleted model on removal).
+      // Fit its neighbours first. An oversized predecessor may be cropped, even
+      // when it reused the same id. Bound width as well as height for flat models.
+      const top=p=>p.y+p.height*(p.motion?.startsWith("float") ? 1.15 : 1);
+      const size=(width,height,depth)=>Math.max(height,width*.64,depth*.76);
+      const radius=window.__dreamModel.radius(prop);
+      let x0=prop.x-radius,x1=prop.x+radius,z0=prop.z-radius,z1=prop.z+radius,y0=prop.y,y1=top(prop);
+      const maxSize=2*size(x1-x0,y1-y0,z1-z0);
+      for(const p of [...(next.props||[]),...(prev.props||[])]) {
+        if(p===prop || p.kind!=="model" || p.height>prop.height*(p.id===prop.id ? 2 : 1.5) ||
+           Math.hypot(p.x-prop.x,p.z-prop.z,p.y-prop.y)>prop.height)continue;
+        const r=window.__dreamModel.radius(p);
+        const left=Math.min(x0,p.x-r), right=Math.max(x1,p.x+r);
+        const back=Math.min(z0,p.z-r), front=Math.max(z1,p.z+r);
+        const low=Math.min(y0,p.y), high=Math.max(y1,top(p));
+        if(size(right-left,high-low,front-back)>maxSize)continue;
+        x0=left; x1=right; z0=back; z1=front; y0=low; y1=high;
+      }
+      const height=size(x1-x0,y1-y0,z1-z0);
+      return {x:(x1+x0)/2,y:(y1+y0-height)/2,z:(z1+z0)/2,height,yaw:prop.yaw,
+              half:[(x1-x0)/2,(y1-y0)/2,(z1-z0)/2]};
+    }
     if (prop) return prop;
     const deck = changed(prev.terrain, next.terrain);
     if (deck) return {x:deck.x+deck.dx*deck.length/2, y:deck.y, z:deck.z+deck.dz*deck.length/2,
@@ -68,7 +91,7 @@
     clear();
     const controller = job = new AbortController();
     const enabled = $("extCapture").checked;
-    const focus = focusPoint(prev, next);
+    const focus = enabled && focusPoint(prev, next);
     const status = $("extViewStatus");
     const before = enabled && window.__dreamCameras.capture(focus);
     status.textContent = enabled ? "正在生成三视角对照图…" : "本次未拍摄";

@@ -23,7 +23,7 @@ kit.scene.add(map,npc,other,group("Dream guide"),group("Dream Wand"),group("unre
   group("DreamWeather"),group("DreamTerrain-b"),prop);
 const original=kit.scene.children.slice(), origin=kit.camera.position.clone();
 const focus={x:31,y:2,z:-27,height:5}, saved={};
-const views=[], seen=[], rows=[];
+const views=[], seen=[], rows=[], cameras=[];
 let target=saved, face=2, mip=3, disposed=0, failAt=-1;
 const renderer={
   shadowMap:{autoUpdate:true,needsUpdate:true},
@@ -40,6 +40,7 @@ const renderer={
     assert.equal(target.texture.colorSpace,kit.SRGB);
     assert(camera.layers.isEnabled(1));
     camera.updateMatrixWorld();
+    cameras.push(camera.clone());
     views.push([...camera.position.toArray(),...camera.up.toArray()]);
     for(const dy of [0,focus.height]) {
       const pt=new kit.Vector3(focus.x,focus.y+dy,focus.z).project(camera);
@@ -112,14 +113,35 @@ function restored(count) {
     assert(photos.every(blob=>blob.type==="image/jpeg" && blob.size===3000));
   }
   assert.deepEqual(rows,Array(6).fill([31,11]));
+  // A non-square envelope at an oblique heading exercises all three depth
+  // contributions to the near plane, with a different depth on each view.
+  const half=[2,2.5,1], yaw=30;
+  assert.equal((await capture({...focus,half,yaw})).length,3);
+  restored(3);
+  const centre=new kit.Vector3(focus.x,focus.y+focus.height/2,focus.z);
+  const [forward,right,overhead]=cameras.slice(-3);
+  const offset=camera=>camera.position.clone().sub(centre).setY(0).normalize();
+  const a=yaw*Math.PI/180;
+  assert(offset(forward).distanceTo(new kit.Vector3(Math.sin(a),0,Math.cos(a)))<1e-8);
+  assert(offset(right).distanceTo(new kit.Vector3(Math.cos(a),0,-Math.sin(a)))<1e-8);
+  assert.deepEqual([...overhead.up.toArray()],[0,0,-1]);
+  for(const camera of [forward,right,overhead]) {
+    let nearest=Infinity;
+    for(const x of [-half[0],half[0]])for(const y of [-half[1],half[1]])for(const z of [-half[2],half[2]]) {
+      const corner=new kit.Vector3(x,y,z).add(centre);
+      nearest=Math.min(nearest,-corner.clone().applyMatrix4(camera.matrixWorldInverse).z);
+      assert(corner.project(camera).toArray().every(v=>Math.abs(v)<1),"all corners survive clipping");
+    }
+    assert(Math.abs(nearest-camera.near-focus.height*.08)<1e-8,"clip foreground just before the nearest corner");
+  }
   failAt=views.length+2;
   assert.equal((await capture(focus)).length,0);
-  restored(3);
+  restored(4);
   assert.equal((await capture({...focus,y:NaN})).length,0);
   window.__campusWorld.dreamCaptureSource=()=>({renderer,roots:[map]});
   assert.equal((await capture(focus)).length,0,"never capture without a private actor list");
   window.__campusDream=false;
   assert.equal((await capture(focus)).length,0);
   assert.equal(views.length,failAt);
-  console.log("Dream cameras: three immediate views, privacy, JPEG bounds and render recovery passed");
+  console.log("Dream cameras: three immediate views, yaw, near clipping, privacy, JPEG bounds and render recovery passed");
 })().catch(err=>{console.error(err);process.exitCode=1;});

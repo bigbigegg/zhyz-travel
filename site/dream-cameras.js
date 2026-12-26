@@ -23,7 +23,7 @@
     return scene;
   }
 
-  function renderViews(kit, source, {x,y,z,height:size}) {
+  function renderViews(kit, source, {x,y,z,height:size,half,yaw=0}) {
     const {renderer,roots}=source, privateRoots=new Set(source.privateRoots);
     const scene=viewScene(kit,roots,privateRoots);
     const h=Number.isFinite(size) && size>0 ? Math.max(.45,size) : 5;
@@ -46,12 +46,20 @@
       });
       shadow.autoUpdate=shadow.needsUpdate=false;
       renderer.setRenderTarget(target);
-      // Front (+Z), side (+X), overhead (north at top). The player's heading
-      // and the current contents of the scene never change the framing.
-      for(const [dx,dy,dz] of [[0,.86,2.05],[2.05,.86,0],[0,2.36,0]]) {
+      // Front and side follow the creation's initial heading. North stays up overhead.
+      const a=yaw*Math.PI/180, f=2.05*Math.cos(a), s=2.05*Math.sin(a);
+      for(const [dx,dy,dz] of [[s,.86,f],[f,.86,-s],[0,2.36,0]]) {
         camera.position.set(x+dx*h,y+dy*h,z+dz*h);
         if(!dx && !dz)camera.up.set(0,0,-1);
         camera.lookAt(x,y+h*.5,z);
+        if(half) {
+          // Exclude foreground campus surfaces (e.g. tree canopies) between
+          // the camera and the nearest edge of the before/after envelope.
+          const distance=Math.hypot(dx,dy-.5,dz);
+          const depth=(Math.abs(dx)*half[0]+(dy-.5)*half[1]+Math.abs(dz)*half[2])/distance;
+          camera.near=Math.max(.04,distance*h-depth-h*.08);
+          camera.updateProjectionMatrix();
+        }
         renderer.clear();
         renderer.render(scene,camera);
         const pixels=new Uint8Array(stride*height);

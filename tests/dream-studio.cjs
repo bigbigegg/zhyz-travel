@@ -4,12 +4,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const script = name => fs.readFileSync(path.join(__dirname,"../site", name+".js"),"utf8");
-const menu = script("game-menu"), editor = script("dream-studio");
+const menu = script("game-menu"), editor = script("dream-studio"), inventory = script("dream-inventory");
 const frames = [], hud = [], dom = {};
+const cues = [], played = [];
+let audition, synced;
+const expectCues = (...expected) => assert.deepEqual(cues.splice(0), expected);
+const speech = {type:"voice.say",name:"守灯人",voice:"elder",text:"天就要亮了。"};
 const socket = {send(raw) { frames.push(JSON.parse(raw)); return true; }};
 function element() {
   return {
-    classList:{toggle(){},remove(){},contains(){return false;}},
+    classList:{add(){},toggle(){},remove(){},contains(){return false;}},
     hidden:false, open:false, children:[], value:"", textContent:"", style:{},
     get childElementCount() { return this.children.length; },
     append(...items) { this.children.push(...items); },
@@ -19,7 +23,7 @@ function element() {
     querySelector:element, querySelectorAll(){return [dom.extGenerate,dom.extPublish];}
   };
 }
-for (const [, id] of (menu+editor).matchAll(/id="(\w+)"/g)) dom[id] = element();
+for (const [, id] of (menu+editor+inventory).matchAll(/id="(\w+)"/g)) dom[id] = element();
 for (const key of ["df","dfRoom","dfRoomName","dfLocator"]) dom[key] = element();
 const document = {
   head:element(),body:element(),getElementById:id=>dom[id],createElement:element,querySelector:()=>null,addEventListener(){}
@@ -27,6 +31,12 @@ const document = {
 document.body.classList = {contains:()=>true};
 document.body.append = (...nodes)=>nodes.forEach(node=>dom[node.id]=node);
 const window = {
+  __dreamVoice:{
+    cue:key=>cues.push(key),
+    sync:(room,state)=>{synced=state && [room,state.revision];},
+    preview:lines=>{audition=Array.from(lines,line=>({...line}));},
+    play:lines=>played.push([synced,Array.from(lines,line=>({...line}))])
+  },
   __dreamHost:{sync(id){this.id=id;},clear(){this.target=null;},dismiss(){}},
   addEventListener(){},__campusWorld:{}, __campusNet:{connect:() => socket},
   __campusDream:true, __defenseMenu:{prepare(){},resetConfirm(){}},
@@ -37,6 +47,7 @@ const context = vm.createContext({
   Option:class { constructor(_, value) { this.value = value; } }
 });
 vm.runInContext(menu,context);
+vm.runInContext(inventory,context);
 vm.runInContext(editor,context);
 const reply = (cmd, ...args) => socket.onmessage({data:JSON.stringify([cmd, 12, ...args])});
 function enter(model, owner=1) {
@@ -66,6 +77,7 @@ assert.equal(dom.extModelName.textContent,"DeepSeek V4.1 Flash");
 assert.match(dom.extSharing.textContent,/近期对话/);
 assert.equal(dom.extPlace.hidden,true);
 press("F2");
+expectCues("listen");
 assert.equal(dom.extEditor.open,true);
 assert.equal(dom.dfMenu.open,false);
 dom.extSuggestions.children[0].onclick();
@@ -89,6 +101,7 @@ assert.match(dom.extHintText.textContent,/等待模型/);
 reply("ext_progress",0,"received",null);
 assert.match(dom.extHintText.textContent,/校验/);
 reply("ext_reply",0,"要倒计时吗？",["要，十秒。","不用。"],true);
+expectCues("wish","clarify");
 assert.match(dom.extHintText.textContent,/未完成.*确认/);
 assert.equal(dom.extHintTime.textContent,"");
 assert.match(questionTrace.children[0].textContent,/概要.*等待确认/);
@@ -107,9 +120,13 @@ assert.match(dom.extStage.textContent,/重新校验/);
 const dream = {sdk:"2",title:"梦回一中",vars:{星光:0},rules:[
   {when:"room.start",actions:[{type:"atmosphere",light:"dream",weather:"stars"},
     {type:"timer.start",timer:"夜",seconds:10}]},
-  {when:"timer",timer:"夜",actions:[{type:"choices",options:[{id:"wake",text:"天亮"}]}]},
+  {when:"timer",timer:"夜",actions:[speech,{type:"choices",options:[{id:"wake",text:"天亮"}]}]},
   {when:"player.choice",choice:"wake",if:[{var:"星光",op:"==",value:0}],actions:[{type:"finish",text:"天亮了"}]}]};
 reply("ext_preview",0,"draft",{answer:"准备好了！",suggestions:[],count:0},dream);
+expectCues("wish","draft");
+assert.deepEqual(audition,[speech]);
+assert.match(dom.extStats.textContent,/1 句台词/);
+assert.equal(played.length,0);
 assert.equal(dom.extDraft.hidden,false);
 assert.match(dom.extHintText.textContent,/未发布/);
 assert.match(draftTrace.children[0].textContent,/未发布/);
@@ -119,6 +136,8 @@ send("如果不选呢？");
 reply("ext_reply",0,"会一直等到有人选择。",[]);
 send("把时间延长一点");
 reply("ext_error","稍后重试");
+expectCues("wish","wish","failure");
+assert.deepEqual(audition,[speech]);
 assert.match(dom.extStage.textContent,/未完成/);
 assert.equal(dom.extText.value,"把时间延长一点");
 assert.equal(dom.extDraft.hidden,false);
@@ -127,6 +146,8 @@ assert.match(dom.extStage.textContent,/正在发布/);
 assert.match(draftTrace.children[0].textContent,/正在发布/);
 assert.deepEqual(last(),["ext_publish","room",0,"draft"]);
 reply("ext_state",{instance:"room",revision:1,version:1,sdk:"2",title:"梦回一中"},[]);
+expectCues("publish");
+assert.deepEqual(audition,[]);
 assert.equal(dom.extActivity.hidden,true);
 assert.match(draftTrace.children[0].textContent,/已发布至 v1/);
 assert.equal(dom.extHintText.textContent,"找小愿");
@@ -142,15 +163,44 @@ assert.match(dom.extHistory.children.at(-2).textContent,/指向 · 内院/);
 assert.equal(last()[2],1);
 reply("ext_preview",1,"updated",{answer:"已改",suggestions:[],count:0,preserve:false},
   {sdk:"2",title:"桥",rules:[{when:"room.start",actions:[{type:"terrain.create",shape:"bridge",
-    id:"星桥",origin:"target",material:"glass",direction:"east",length:10,width:3,rise:0}]}]});
+    id:"星桥",origin:"target",material:"glass",direction:"east",length:10,width:3,rise:0},speech]}]});
+assert.deepEqual(audition,[speech]);
 assert.match(dom.extSummary.children[0].textContent,/魔杖所指处向东建玻璃桥/);
 dom.extClear.onclick();
 assert.deepEqual(last(),["ext_clear","room",1,null]);
 reply("ext_cleared",1);
+expectCues("wish","draft");
+assert.deepEqual(audition,[]);
 assert.equal(window.__dreamHost.target,null);
 assert.equal(dom.extHistory.childElementCount,0);
 assert.equal(dom.extDraft.hidden,true);
 assert.match(dom.extCurrent.textContent,/梦回一中/);
+
+// Role lines take priority over a success cue, after syncing the new version.
+const state = (revision,version) => ({instance:"room",revision,version,previous:1,sdk:"2",title:"梦回一中"});
+function voicedDraft(revision) {
+  send("让守灯人开口");
+  reply("ext_preview",revision,"voice",{count:0},{...dream,rules:[{when:"room.start",actions:[speech]}]});
+  dom.extPublish.onclick();
+  expectCues("wish","draft");
+}
+voicedDraft(1);
+reply("ext_state",state(2,2),[],[speech]);
+expectCues();
+assert.deepEqual(played,[[[12,2],[speech]]]);
+assert.deepEqual(audition,[]);
+dom.extRollback.onclick();
+assert.deepEqual(last(),["ext_rollback","room",2,null]);
+reply("ext_state",{...state(3,1),props:[{id:"UFO",name:"银色飞碟"}],
+  overhead:[{object:"UFO",platform:"草地浮岛",lift:12}]},[]);
+expectCues("rollback");
+assert.match(dom.extHistory.children.at(-1).textContent,/银色飞碟.*草地浮岛.*12 米/);
+voicedDraft(3);
+reply("ext_state",state(5,1),["扩展异常，已恢复上一版本"],[],"auto_rollback");
+expectCues("failure");
+assert.match(dom.extFeedback.textContent,/扩展异常/);
+assert.deepEqual(audition,[]);
+assert.equal(played.length,1);
 
 enter("deepseek-flash");
 const before = frames.length;
@@ -172,6 +222,96 @@ reply("ext_preview",0,"manual",{count:5,suggestions:[]},
   {sdk:"1",building:"27",floor:1,rules:[{when:"building.enter",actions:[{type:"npc.spawn",count:5}]}]});
 assert.match(dom.extTitle.textContent,/厚德楼/);
 reply("room_kicked");
+assert.deepEqual(audition,[]);
+assert.equal(synced,null);
 assert.equal(dom.extHistory.childElementCount,0);
 assert.equal(hud.at(-1),null);
-console.log("Room studio: F2/Esc, dialogue, SDK 2 draft retention, publication, reset and local SDK 1 passed");
+
+// World previews keep the original document for round trips. The compiled
+// script drives the same summaries and audition controls as SDK 2.
+enter("");
+press("F2");
+const health=[];
+window.__roomDream.health=(...args)=>health.push(args);
+socket.onmessage({data:JSON.stringify(["ext_health",99,90,0,10])});
+reply("ext_health",95,0,5);
+assert.deepEqual(health,[[95,0,5]]);
+assert.match(dom.extAI.textContent,/本地对话/);
+dom.extMode.value="chat";
+dom.extMode.onchange();
+assert.match(dom.extSharing.textContent,/未接入模型/);
+dom.extSuggestions.children[0].onclick();
+assert.match(dom.extText.value,/丧尸/);
+press("Enter");
+assert.equal(last()[0],"ext_chat");
+reply("ext_reply",0,"本地对话",[]);
+dom.extOutbreak.onclick();
+assert.deepEqual(last(),["ext_preview","room",0,{template:"outbreak"}]);
+const doc={format:"dream.world/v1",version:1,worldId:"outbreak",modules:{},metadata:{title:"厚德楼"},
+  permissions:{request:["map.read","enemy.contact"]}};
+const compiled={sdk:"2",title:"厚德楼",vars:{wave:0},rules:[
+  {when:"building.enter",building:"27",floor:1,actions:[
+    {type:"quest.start",building:"27",floor:1,count:3,text:"探索办公室",countEntry:true},
+    {type:"timer.interval",timer:"wave",seconds:60}]},
+  {when:"timer",timer:"wave",repeat:true,if:[{quest:"active"}],actions:[
+    {type:"wave.spawn",group:"infected",name:"感染者",count:5,maxAlive:10,damage:5,
+      lifetimeSeconds:110,cooldownSeconds:2,speedMps:1.5,building:"27",floor:1}]},
+  {when:"quest.complete",actions:[{type:"wave.clear",group:"infected"},{type:"timer.cancel",timer:"wave"}]}
+]};
+reply("ext_preview",0,"outbreak",{compiled},doc);
+assert.equal(last()[0],"ext_preview");
+assert.deepEqual(JSON.parse(dom.extScript.textContent),doc);
+assert.match(dom.extPermissions.textContent,/读取室内地图.*接触扣血/);
+assert.match(dom.extSummary.children[0].textContent,/厚德楼①.*探索 3 .*计入.*\n.*每 60 秒/);
+assert.match(dom.extSummary.children[1].textContent,/探索进行中\n.*感染者.*扣 5 血/);
+assert.match(dom.extSummary.children[2].textContent,/清除感染者/);
+dom.extInspect.onclick();
+assert.match(dom.invVersion.textContent,/未发布草稿/);
+press("Escape");
+assert.equal(dom.extEditor.open,true);
+dom.extPublish.onclick();
+assert.deepEqual(last(),["ext_publish","room",0,"outbreak"]);
+reply("ext_state",{...state(1,1),worldVersion:1,periods:{wave:60}},[]);
+dom.extInventory.onclick();
+assert.deepEqual(last(),["ext_inventory","room",1,null]);
+reply("ext_inventory","room",1,doc,compiled);
+assert.match(dom.invVersion.textContent,/当前房间 v1.*世界 v1/);
+dom.invImport.onclick();
+assert.equal(dom.extMode.value,"script");
+const patch={format:"dream.patch/v1",worldId:"outbreak",baseVersion:1,operations:[]};
+dom.extText.value=JSON.stringify(patch);
+press("Enter");
+assert.equal(last()[0],"ext_inventory");
+press("Enter",{ctrlKey:true});
+assert.deepEqual(last(),["ext_preview","room",1,{script:JSON.stringify(patch)}]);
+compiled.rules[0].actions[1].seconds=30;
+reply("ext_preview",1,"patch",{compiled,preserve:true},{...doc,version:2});
+assert.match(dom.extMigration.textContent,/替换当前玩法 v1.*保留当前玩法进度.*按已走比例/);
+dom.extInspect.onclick();
+dom.invImport.onclick();
+const repeated='{"format":"dream.world/v1","worldId":"a b","worldId":"c"}';
+send(repeated);
+assert.equal(last()[3].script,repeated,"preserve duplicate keys for the strict server parser");
+reply("ext_error","世界文档存在重复字段");
+assert.equal(dom.extDraft.hidden,false);
+dom.extInspect.onclick();
+reply("room_members","public",2,[]);
+assert.equal(dom.extEditor.open,false);
+reply("ext_inventory","room",1,doc,compiled);
+assert.equal(dom.invVersion.textContent,"");
+const count=frames.length;
+dom.extInventory.onclick();
+dom.extOutbreak.onclick();
+dom.extRain.onclick();
+assert.equal(frames.length,count);
+enter("deepseek-flash");
+dom.extRain.onclick();
+assert.deepEqual(last(),["ext_preview","room",0,{template:"rain-night"}]);
+reply("ext_error","校验失败");
+reply("ext_state",{...state(1,1),sdk:"2",questStatus:"complete",goal:3,visited:[1,2,3]},[]);
+assert.equal(dom.extReplay.hidden,false);
+dom.extReplay.onclick();
+assert.deepEqual(last(),["ext_replay","room",1,null]);
+reply("ext_state",{...state(2,2),sdk:"2",questStatus:"active",goal:3,visited:[1]},[]);
+assert.equal(dom.extReplay.hidden,true);
+console.log("Room studio: dialogue, voice, publication, rollback, local SDK 1, WorldSpec, owner inventory and patches passed");

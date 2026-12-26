@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+import math
 import secrets
 import time
 
@@ -167,6 +168,7 @@ class Release:
     plan: Plan
     state: State
     paused: float = 0.
+    run: int = 0
 
 
 class RoomRuntime:
@@ -176,6 +178,9 @@ class RoomRuntime:
         # Diagnostics use room-local counters, never draft tokens or player IDs.
         self.turn = self.draft_turn = self.release_turn = 0
         self.render_revision = 0
+        self.voices = []
+        self.spoken = set()
+        self.voice_requests = deque()
         self.active = None
         self.history = deque(maxlen=10)
         self.draft = None
@@ -190,12 +195,42 @@ class RoomRuntime:
         self.change = None
         self.moves = {}
         self.inside = {}
+        self.positions = {}
+        self.nearby = {}
+        self.check_near = False
         self.pending = set()
         self.new_release = False
+        self.paused_at = None
+
+    def pause(self):
+        if self.paused_at is None and self.active and self.active.plan.script["sdk"] == "2":
+            self.paused_at = time.monotonic()
+
+    @staticmethod
+    def _shift(state, elapsed):
+        from . import encounters
+        state.timers = {k: end + elapsed for k, end in state.timers.items()}
+        encounters.shift(state, elapsed)
+
+    def resume(self):
+        if self.paused_at is not None:
+            if self.active:
+                self._shift(self.active.state, time.monotonic() - self.paused_at)
+            self.paused_at = None
+
+    def resume_player(self, player):
+        """Rebuild membership on revival without counting movement made while down."""
+        if not self.active or (pos := player.position()) is None:
+            return
+        plan, state = self.active.plan, self.active.state
+        self.inside[player.id] = self._locate(plan, pos, None)
+        self.positions[player.id] = state.positions[player.id] = pos
+        if plan.near:
+            self.nearby[player.id] = self._near(plan, state, pos)
 
     def enqueue(self, event, pid, pos=None):
         if event == "player.move":
-            if not self.active:
+            if not self.active or pos is None:
                 return
             self.moves[pid] = pos
         else:
@@ -209,6 +244,8 @@ class RoomRuntime:
             if event in ("player.leave", "player.death"):
                 self.moves.pop(pid, None)
                 self.inside.pop(pid, None)
+                self.positions.pop(pid, None)
+                self.nearby.pop(pid, None)
             if self.active:
                 self.pending.add(event)
 
@@ -221,18 +258,32 @@ class RoomRuntime:
                 state.fired.discard("quest.complete")
         return state
 
-    def activate(self, plan, players, anchor=None, target=None):
+    def activate(self, plan, players, anchor=None, target=None, placements=None):
         resume = False
         if plan.script["sdk"] == "2":
             from . import logic
             resume = self.compatible(plan, target)
             if resume:
                 state = self.active.state.copy()
+                logic.migrate(self.active.plan, plan, state, time.monotonic())
             else:
-                state = logic.State(anchor=anchor or (0, 0, 0, 0), target=target if plan.uses_target else None)
+                state = logic.State(anchor=anchor or (0, 0, 0, 0), target=target if plan.uses_target else None,
+                                    placements=dict(placements or {}))
         else:
             state = self._migrate(plan)
-        self._switch(Release(self.revision + 1, plan, state), players, resume=resume)
+        run = self.active.run if resume else self.revision + 1
+        self._switch(Release(self.revision + 1, plan, state, run=run), players, resume=resume)
+
+    def replay(self, players):
+        """Replay a completed SDK 2 game, preserving authored object placements."""
+        from . import logic
+        if (not self.active or not isinstance(self.active.plan, logic.Plan)
+                or not (self.active.state.finished or self.active.state.quest_status == "complete")):
+            raise ValueError("当前玩法尚未完成")
+        old = self.active.state
+        fresh = logic.State(anchor=old.anchor, target=old.target, placements=old.placements.copy())
+        version = self.revision + 1
+        self._switch(Release(version, self.active.plan, fresh, run=version), players)
 
     def clear_editor(self):
         self.editor_epoch += 1
@@ -252,11 +303,31 @@ class RoomRuntime:
         if any(o["id"] == value.get("option") for o in self.active.state.options):
             self.choice = (pid, value["option"])
 
-    def _switch(self, release, players, *, resume=False, restore=False):
-        if self.active:
+    def _switch(self, release, players, *, resume=False, rollback=False):
+        # Prepare the new membership before committing a revision or consuming history.
+        restore = rollback and release.plan.script["sdk"] == "2"
+        moves, inside, positions, nearby = {}, {}, {}, {}
+        if release and not resume:
+            for p in players:
+                if (p.hp <= 0 and not getattr(release.plan, "max_enemies", 0)) or (pos := p.position()) is None:
+                    continue
+                if restore:
+                    # Restore progress without fabricating a second entry or rearming timers.
+                    inside[p.id] = self._locate(release.plan, pos, None)
+                    if release.plan.near or release.plan.max_enemies:
+                        positions[p.id] = pos
+                    if release.plan.near:
+                        nearby[p.id] = self._near(release.plan, release.state, pos)
+                else:
+                    moves[p.id] = pos
+        if rollback:
+            self.history.pop()
+        elif self.active:
             self.active.paused = time.monotonic()
             self.history.append(self.active)
         self.revision += 1
+        self.voices.clear()
+        self.spoken.clear()
         self.active = release
         self.draft = None
         self.choice = None
@@ -264,40 +335,44 @@ class RoomRuntime:
         self.new_release = bool(release)
         if resume:
             return
-        self.moves.clear()
+        self.moves, self.inside = moves, inside
+        self.positions, self.nearby = positions, nearby
         self.pending.clear()
-        self.inside.clear()
-        if release:
-            if not restore:
-                self.pending.update(("room.start", "player.enter"))
-            for p in players:
-                if p.hp > 0 and p.position() is not None:
-                    if restore:
-                        # Restore progress without fabricating a second entry or rearming timers.
-                        self.inside[p.id] = self._locate(release.plan, p.position(), None)
-                    else:
-                        self.moves[p.id] = p.position()
+        self.check_near = False
+        if release and not restore:
+            self.pending.update(("room.start", "player.enter"))
 
     def rollback(self, players, *, recover=False):
         if not self.history:
             raise ValueError("没有可回滚的版本")
-        target = self.history.pop()
+        target = self.history[-1]
         # Manual compatible edits keep progress made since publication.
         # Fault recovery always uses the last known good state.
         sdk2 = target.plan.script["sdk"] == "2"
-        resume = not recover and self.compatible(target.plan, getattr(target.state, "target", None))
+        resume = (not recover and self.compatible(target.plan, getattr(target.state, "target", None))
+                  and (not sdk2 or target.run == self.active.run))
+        state = target.state
         if resume:
-            target.state = self.active.state.copy() if sdk2 else self._migrate(target.plan)
+            state = self.active.state.copy() if sdk2 else self._migrate(target.plan)
+            if sdk2:
+                from . import logic
+                logic.migrate(self.active.plan, target.plan, state, time.monotonic())
         elif sdk2:
+            state = target.state.copy()
             elapsed = time.monotonic() - target.paused
-            target.state.timers = {k: end + elapsed for k, end in target.state.timers.items()}
-        self.active = None
-        self._switch(target, players, resume=resume and sdk2, restore=sdk2)
+            self._shift(state, elapsed)
+        self._switch(Release(target.version, target.plan, state, run=target.run), players,
+                     resume=resume and sdk2, rollback=True)
 
-    def disable(self):
+    def disable(self, *, discard_failed=False):
+        if discard_failed:
+            self.active = None  # Do not push the broken release onto the rollback stack.
         self._switch(None, ())
 
     def tick(self):
+        self.voices = []
+        if self.paused_at is not None:
+            return None
         if self.active and self.active.plan.script["sdk"] == "2":
             return self._logic_tick()
         if not self.active or not (self.pending or self.moves or self.new_release):
@@ -332,6 +407,24 @@ class RoomRuntime:
         return messages if changed else None
 
     @staticmethod
+    def _near(plan, state, pos):
+        return {(key, distance) for key, distance in plan.near
+                if (item := state.props.get(key))
+                and math.dist(pos, (item["x"], item["y"], item["z"])) <= distance}
+
+    def _approaches(self, plan, state):
+        # Detect crossings per player, coalescing simultaneous entries for the
+        # same room rule. Standing still or rotating in place cannot re-fire it.
+        self.positions.update(self.moves)
+        entered = set()
+        for pid, pos in (self.positions if self.check_near else self.moves).items():
+            current = self._near(plan, state, pos)
+            entered.update(current.difference(self.nearby.get(pid, ())))
+            self.nearby[pid] = current
+        self.check_near = False
+        return [("object.near", None, None, None, key) for key in plan.near if key in entered]
+
+    @staticmethod
     def _locate(plan, pos, before):
         for location, spaces in plan.locations.items():
             previous = before[2] if before and before[:2] == location else None
@@ -341,11 +434,12 @@ class RoomRuntime:
         return None
 
     def _logic_tick(self):
-        from . import logic
+        from . import encounters, logic
         plan, old = self.active.plan, self.active.state
         now = time.monotonic()
-        if not (self.new_release or self.pending or self.moves or self.choice
-                or any(end <= now for end in old.timers.values())):
+        due = any(end <= now for end in old.timers.values()) or any(
+            e["expires_at"] <= now for e in old.enemies.values())
+        if not (self.new_release or self.pending or self.moves or self.choice or self.check_near or due):
             return None
         start = time.thread_time()
         events = [(e, None, None, None, None) for e in EVENTS if e in self.pending]
@@ -365,19 +459,35 @@ class RoomRuntime:
                         events.append(("building.enter", *current, None))
                     events.append(("zone.enter", *current, None))
                 self.inside[pid] = current
+        if plan.near:
+            events.extend(self._approaches(plan, old))
+        elif plan.max_enemies:
+            self.positions.update(self.moves)
         self.moves.clear()
-        if not events and not self.new_release and not any(end <= now for end in old.timers.values()):
+        if not events and not self.new_release and not due:
             return None
-        state = old.copy()
-        messages = logic.dispatch(plan, state, events, now)
+        state = old.copy(for_tick=True)
+        if plan.max_enemies:
+            state.positions = self.positions.copy()
+            encounters.expire(state, now)
+        voices = []
+        messages = logic.dispatch(plan, state, events, now, voices=voices)
+        if plan.near and state.props != old.props:
+            # A spawn can cover a stationary player. Recheck on the following
+            # tick, never recursively dispatch chains of proximity rules.
+            self.check_near = not any(e[0] == "object.near" for e in events)
+            for keys in self.nearby.values():
+                keys.difference_update({key for key in keys if key[0] not in state.props})
         if time.thread_time() - start > .005:
             raise RuntimeError("扩展计算超时")
         if state.options != old.options:
             self.choice_id += 1
         changed = self.new_release or state != old or messages or any(e[0] == "player.choice" for e in events)
         self.active.state = state
+        self.voices = voices
+        self.spoken.update((v["name"], v["voice"], v["text"]) for v in voices)
         self.new_release = False
-        return messages if changed else None
+        return messages if changed or voices else None
 
     def entities(self):
         if self.active and self.active.plan.script["sdk"] == "2":
@@ -398,7 +508,8 @@ class RoomRuntime:
             state = live.state
             if live.plan.script["sdk"] == "2":
                 from . import logic
-                out.update(logic.snapshot(live.plan, state, time.monotonic()), choiceId=self.choice_id)
+                now = self.paused_at if self.paused_at is not None else time.monotonic()
+                out.update(logic.snapshot(live.plan, state, now), choiceId=self.choice_id)
                 return out
             out.update(live.plan.summary(), started=state.started, spawned=state.spawned,
                        visited=sorted(state.visited), entries=[s["entry"] for s in live.plan.spaces])

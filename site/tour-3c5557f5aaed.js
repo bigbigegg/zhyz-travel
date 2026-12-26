@@ -4203,7 +4203,7 @@ window.__campusWorld.pickDreamTarget=(sx,sy)=>{
     const terrain=obj.name.startsWith("DreamTerrain-")?obj.name.slice(13):null;
     const part=obj.geometry.userData.dreamRanges?.find(([limit])=>hit.faceIndex*3<limit)?.[1];
     const label=(npc?l.get(npc).name:terrain||part||obj.userData.name||obj.name||"校园表面");
-    if(prop)return {point,terrain:null,npc:null,object:prop,label:"便便 · "+prop};
+    if(prop)return {point,terrain:null,npc:null,object:prop,label:"造物 · "+(obj.userData.dreamLabel||prop)};
     return {point,terrain,npc,label:String(label).replace(/\s+/g," ").slice(0,60)};
   }
   return null;

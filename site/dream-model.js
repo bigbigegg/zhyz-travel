@@ -1,0 +1,218 @@
+// Compile the six allowed unit solids into one indexed batch per opacity class.
+// The material program is fixed; room data supplies only numbers and RGB colours.
+(() => {
+  "use strict";
+  const tau=Math.PI*2, rad=tau/360, {sin,cos}=Math;
+  const templates=new Map();
+  const shapes=["box","sphere","cone","cylinder","torus","diamond"];
+  const finishes=["matte","metal","glow","glass"];
+  const triple=a=>Array.isArray(a) && a.length===3 && a.every(Number.isFinite);
+
+  function cost(parts) {
+    if(!Array.isArray(parts) || !parts.length || parts.length>32)return 0;
+    let count=0;
+    for(const p of parts) {
+      if(!p || !shapes.includes(p.shape) || !triple(p.at) || !triple(p.size) ||
+         p.size.some(v=>v<=0) || typeof p.color!=="string" || !/^#[0-9a-f]{6}$/i.test(p.color) ||
+         (p.rotate!=null && !triple(p.rotate)) || !finishes.includes(p.finish??"matte"))return 0;
+      const n=p.radial??1;
+      if(!Number.isInteger(n) || n<1 || n>16)return 0;
+      count+=n;
+    }
+    return count<=64 ? count : 0;
+  }
+
+  // Centred on the origin with full unit extents along each axis. Winding is
+  // outward. Split vertices at sharp edges so normals stay crisp under scaling.
+  function template(shape) {
+    if(templates.has(shape))return templates.get(shape);
+    const vertices=[], indices=[];
+    function point(x,y,z,nx,ny,nz) {
+      vertices.push(x,y,z,nx,ny,nz);
+      return vertices.length/6-1;
+    }
+    function quad(a,b,c,d) {
+      indices.push(a,b,c,a,c,d);
+    }
+    function strip(a,b,n) {
+      for(let i=0;i<n;i++) {
+        const j=(i+1)%n;
+        quad(a+i,a+j,b+j,b+i);
+      }
+    }
+    if(shape==="box") {
+      // A narrow rounded bevel catches light while preserving the six flat faces.
+      const grid=[-.5,-.46,.46,.5];
+      for(let axis=0;axis<3;axis++)for(const sign of [-1,1]) {
+        for(let j=0;j<4;j++)for(let i=0;i<4;i++) {
+          const q=[];
+          q[axis]=sign*.5;
+          q[(axis+1)%3]=sign*grid[i];
+          q[(axis+2)%3]=grid[j];
+          const inner=q.map(v=>Math.min(.46,Math.max(-.46,v)));
+          const n=q.map((v,k)=>v-inner[k]), len=Math.hypot(...n);
+          const k=point(...inner.map((v,i)=>v+.04*n[i]/len),...n);
+          if(i && j)quad(k-5,k-4,k,k-1);
+        }
+      }
+    } else if(shape==="diamond") {
+      for(const sign of [-1,1])for(let i=0;i<4;i++) {
+        const a=i*tau/4,b=(i+sign)*tau/4;
+        const n=[sin(a)+sin(b),sign,cos(a)+cos(b)];
+        indices.push(point(0,.5*sign,0,...n),point(.5*sin(a),0,.5*cos(a),...n),
+                     point(.5*sin(b),0,.5*cos(b),...n));
+      }
+    } else if(shape==="torus") {
+      // XY ring. The hole is 44% of the diameter; size.z sets tube depth.
+      const n=32,m=12;
+      for(let j=0;j<m;j++)for(let i=0;i<n;i++) {
+        const a=tau*i/n,b=tau*j/m,r=.36+.14*cos(b);
+        point(r*cos(a),r*sin(a),.5*sin(b),cos(a)*cos(b),sin(a)*cos(b),.28*sin(b));
+      }
+      for(let j=0;j<m;j++)strip(j*n,((j+1)%m)*n,n);
+    } else {
+      const sphere=shape==="sphere", cone=shape==="cone";
+      const n=24, rings=sphere?11:cone?1:2;
+      for(let j=0;j<rings;j++) {
+        const a=Math.PI*((j+1)/12-.5), r=sphere ? .5*cos(a) : .5, y=sphere ? .5*sin(a) : j-.5;
+        for(let i=0;i<n;i++) {
+          const x=r*sin(tau*i/n),z=r*cos(tau*i/n);
+          point(x,y,z,x,sphere ? y : cone ? .25 : 0,z);
+        }
+        if(j)strip((j-1)*n,j*n,n);
+      }
+      for(const sign of [-1,1]) {
+        const tip=cone && sign>0, cap=!sphere && !tip;
+        const center=tip ? null : point(0,.5*sign,0,0,sign,0);
+        let base=sign<0 ? 0 : (rings-1)*n;
+        if(cap) {
+          base=center+1;
+          for(let i=0;i<n;i++)point(.5*sin(tau*i/n),.5*sign,.5*cos(tau*i/n),0,sign,0);
+        }
+        for(let i=0;i<n;i++) {
+          const a=tau*(i+.5)/n;
+          const pole=tip ? point(0,.5,0,sin(a),.5,cos(a)) : center;
+          indices.push(pole,base+i,base+(i+sign+n)%n);
+        }
+      }
+    }
+    const result={vertices,indices};
+    templates.set(shape,result);
+    return result;
+  }
+
+  function batch() {
+    return {positions:[],normals:[],paints:[],indices:[]};
+  }
+
+  function append(out,part,bounds) {
+    const {vertices,indices}=template(part.shape);
+    const [w,h,d]=part.size, [x,y,z]=part.at;
+    const rgb=parseInt(part.color.slice(1),16);
+    const color=[16,8,0].map(shift=>Math.pow(((rgb>>shift)&255)/255,2.2));
+    const finish=finishes.indexOf(part.finish??"matte");
+    const [rx,ry,rz]=(part.rotate??[0,0,0]).map(a=>a*rad);
+    const sx=sin(rx),cx=cos(rx),sy=sin(ry),cy=cos(ry),sz=sin(rz),cz=cos(rz);
+    // Three.js XYZ Euler rotation, followed by a radial turn about the model's Y.
+    const xx=cy*cz, xy=-cy*sz, xz=sy;
+    const yx=cx*sz+sx*sy*cz, yy=cx*cz-sx*sy*sz, yz=-sx*cy;
+    const zx=sx*sz-cx*sy*cz, zy=sx*cz+cx*sy*sz, zz=cx*cy;
+    const copies=part.radial??1;
+    for(let k=0;k<copies;k++) {
+      const c=cos(tau*k/copies),s=sin(tau*k/copies);
+      const ax=c*xx+s*zx, ay=c*xy+s*zy, az=c*xz+s*zz;
+      const bx=c*zx-s*xx, by=c*zy-s*xy, bz=c*zz-s*xz;
+      const offset=out ? out.positions.length/3 : 0;
+      for(let i=0;i<vertices.length;i+=6) {
+        const u=w*vertices[i],v=h*vertices[i+1],t=d*vertices[i+2];
+        const X=c*x+s*z+ax*u+ay*v+az*t, Y=y+yx*u+yy*v+yz*t, Z=c*z-s*x+bx*u+by*v+bz*t;
+        bounds.low=Math.min(bounds.low,Y);
+        bounds.high=Math.max(bounds.high,Y);
+        bounds.radius2=Math.max(bounds.radius2,X*X+Z*Z);
+        if(!out)continue;
+        out.positions.push(X,Y,Z);
+        const a=vertices[i+3]/w,b=vertices[i+4]/h,f=vertices[i+5]/d;
+        out.normals.push(ax*a+ay*b+az*f,yx*a+yy*b+yz*f,bx*a+by*b+bz*f);
+        out.paints.push(color[0],color[1],color[2],finish);
+      }
+      if(out)for(const index of indices)out.indices.push(offset+index);
+    }
+  }
+
+  const vertexShader=`
+    attribute vec4 paint;
+    varying vec4 tint;
+    varying vec3 n,eye;
+    void main(){
+      tint=paint;
+      n=normalMatrix*normal;
+      vec4 p=modelViewMatrix*vec4(position,1.);
+      eye=-p.xyz;
+      gl_Position=projectionMatrix*p;
+    }`;
+  const fragmentShader=`
+    varying vec4 tint;
+    varying vec3 n,eye;
+    void main(){
+      vec3 N=normalize(n), V=normalize(eye);
+      vec3 L=normalize(vec3(-.42,.84,.52)), H=normalize(L+V);
+      float lit=clamp(.42+.58*dot(N,L),0.,1.);
+      float spec=max(0.,dot(N,H)), edge=pow(1.-clamp(dot(N,V),0.,1.),3.);
+      vec3 base=tint.rgb, white=vec3(1.,.97,.9), sky=vec3(.56,.77,1.);
+      vec3 c=base*mix(.31*sky,white,lit)+white*.11*pow(spec,16.)+sky*.11*edge;
+      float alpha=1.;
+      if(tint.a>2.5){
+        c=base*(.58+.36*lit)+sky*edge*.8+white*pow(spec,96.);
+        alpha=.34+.57*edge+.24*pow(spec,48.);
+      }else if(tint.a>1.5){
+        c=base*1.56+vec3(.12+.14*lit)+edge*.3;
+      }else if(tint.a>.5){
+        vec3 R=reflect(-V,N);
+        float band=smoothstep(-.14,.02,R.y)*(1.-smoothstep(.05,.55,R.y));
+        c=base*(.32+.43*lit+.46*R.y*R.y+band)+sky*edge*.56;
+        c+=white*(.22*band+pow(spec,72.)+.27*pow(spec,12.));
+      }
+      gl_FragColor=vec4(c,alpha);
+      #include <colorspace_fragment>
+    }`;
+
+  function mesh(kit,out,bounds,item,glass) {
+    const {positions:p,normals:n,paints,indices}=out;
+    const vertical=item.height/(bounds.high-bounds.low);
+    const horizontal=Math.min(vertical,2*item.height/Math.sqrt(bounds.radius2));
+    for(let i=0;i<p.length;i+=3) {
+      p[i]*=horizontal;
+      p[i+1]=(p[i+1]-bounds.low)*vertical;
+      p[i+2]*=horizontal;
+      n[i+1]*=horizontal/vertical;
+      const inv=1/Math.hypot(n[i],n[i+1],n[i+2]);
+      n[i]*=inv; n[i+1]*=inv; n[i+2]*=inv;
+    }
+    const geometry=new kit.BufferGeo();
+    geometry.setAttribute("position",new kit.F32(p,3));
+    geometry.setAttribute("normal",new kit.F32(n,3));
+    geometry.setAttribute("paint",new kit.F32(paints,4));
+    geometry.setIndex(indices);
+    const material=new kit.Shader({vertexShader,fragmentShader,transparent:glass,depthWrite:!glass});
+    const result=new kit.Mesh(geometry,material);
+    // Wand picking visits child meshes as well as roots.
+    result.name="DreamProp-"+item.id;
+    return result;
+  }
+
+  function build(kit,item) {
+    const opaque=batch(), glass=batch(), bounds={low:Infinity,high:-Infinity,radius2:0};
+    for(const part of item.parts)append(part.finish==="glass"?glass:opaque,part,bounds);
+    const body=opaque.indices.length ? mesh(kit,opaque,bounds,item,false) : null;
+    const pane=glass.indices.length ? mesh(kit,glass,bounds,item,true) : null;
+    if(body && pane)body.add(pane);
+    return {mesh:body||pane,glass:body && pane};
+  }
+  // Fit the diagnostic cameras before the new mesh exists, without GPU allocations.
+  function radius(item) {
+    const bounds={low:Infinity,high:-Infinity,radius2:0};
+    for(const part of item.parts)append(null,part,bounds);
+    return item.height*Math.min(2,Math.sqrt(bounds.radius2)/(bounds.high-bounds.low));
+  }
+  window.__dreamModel={cost,build,radius};
+})();

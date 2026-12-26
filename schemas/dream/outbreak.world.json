@@ -1,0 +1,180 @@
+{
+  "format": "dream.world/v1",
+  "worldId": "indoor_outbreak",
+  "version": 1,
+  "metadata": {
+    "title": "厚德楼① · 室内突围",
+    "description": "全队首次进入厚德楼①一层室内时刷出五名感染者，累计探索三间不同办公室。定期尝试增援，完成任务后结束。",
+    "campus": "zhyz",
+    "mapRevision": "0912f9be72c0e416c6ee3a9c378897a95bd10873"
+  },
+  "permissions": {
+    "request": [
+      "map.read",
+      "enemy.spawn",
+      "enemy.chase",
+      "enemy.contact",
+      "quest.explore",
+      "clock.use",
+      "state.write",
+      "ui.notify"
+    ]
+  },
+  "resourceLimits": {
+    "maxActiveEnemies": 10,
+    "maxTimers": 1,
+    "maxRules": 3,
+    "maxVariables": 1,
+    "maxActionsPerTick": 16
+  },
+  "modules": {
+    "outbreak": {
+      "enabled": true,
+      "version": "1.0.0",
+      "dependsOn": [],
+      "template": {
+        "name": "indoor_outbreak",
+        "version": "1.0.0"
+      },
+      "spatial": {
+        "first_floor": {
+          "type": "indoor.floor",
+          "building": "27",
+          "floor": 1
+        }
+      },
+      "entities": {
+        "infected": {
+          "type": "infected",
+          "name": "感染者",
+          "behavior": "outbreak.behaviors.guard",
+          "maxAlive": 10,
+          "lifetimeSeconds": 110
+        }
+      },
+      "behaviors": {
+        "guard": {
+          "type": "infected.guard",
+          "navigation": "sameZone",
+          "target": "nearestAlive",
+          "damage": 5,
+          "cooldownSeconds": 2,
+          "speedMps": 1.5
+        }
+      },
+      "states": {
+        "waves": {
+          "type": "integer",
+          "scope": "room",
+          "initial": 0
+        }
+      },
+      "quests": {
+        "inspect": {
+          "type": "explore.distinctZones",
+          "label": "探索三个不同的办公室",
+          "space": "outbreak.spatial.first_floor",
+          "goal": 3,
+          "scope": "room",
+          "countEntry": true
+        }
+      },
+      "schedulers": {
+        "wave": {
+          "type": "interval",
+          "seconds": 60,
+          "clock": "occupiedRoom",
+          "missed": "coalesce",
+          "migration": "keepPhase"
+        }
+      },
+      "events": {
+        "enter": {
+          "type": "building.enter",
+          "space": "outbreak.spatial.first_floor"
+        },
+        "pulse": {
+          "type": "timer.due",
+          "timer": "outbreak.schedulers.wave"
+        },
+        "completed": {
+          "type": "quest.complete",
+          "quest": "outbreak.quests.inspect"
+        }
+      },
+      "conditions": {
+        "running": {
+          "type": "quest.status",
+          "quest": "outbreak.quests.inspect",
+          "equals": "active"
+        }
+      },
+      "actions": {
+        "start": {
+          "type": "quest.start",
+          "quest": "outbreak.quests.inspect"
+        },
+        "spawn": {
+          "type": "wave.spawn",
+          "entity": "outbreak.entities.infected",
+          "space": "outbreak.spatial.first_floor",
+          "count": 5,
+          "placement": "spreadAcrossZones",
+          "overflow": "skipBatch",
+          "successCounter": "outbreak.states.waves"
+        },
+        "arm": {
+          "type": "timer.start",
+          "timer": "outbreak.schedulers.wave"
+        },
+        "cancel": {
+          "type": "timer.cancel",
+          "timer": "outbreak.schedulers.wave"
+        },
+        "clear": {
+          "type": "entity.clear",
+          "entity": "outbreak.entities.infected"
+        },
+        "notify": {
+          "type": "ui.broadcast",
+          "text": "三间办公室都已探索完成，增援停止。"
+        }
+      },
+      "rules": {
+        "arrival": {
+          "event": "outbreak.events.enter",
+          "conditions": [],
+          "actions": [
+            "outbreak.actions.start",
+            "outbreak.actions.spawn",
+            "outbreak.actions.arm"
+          ],
+          "fire": "once",
+          "priority": 10
+        },
+        "reinforce": {
+          "event": "outbreak.events.pulse",
+          "conditions": [
+            "outbreak.conditions.running"
+          ],
+          "actions": [
+            "outbreak.actions.spawn"
+          ],
+          "fire": "repeat",
+          "priority": 20
+        },
+        "finish": {
+          "event": "outbreak.events.completed",
+          "conditions": [],
+          "actions": [
+            "outbreak.actions.cancel",
+            "outbreak.actions.clear",
+            "outbreak.actions.notify"
+          ],
+          "fire": "once",
+          "priority": 0
+        }
+      }
+    }
+  }
+}

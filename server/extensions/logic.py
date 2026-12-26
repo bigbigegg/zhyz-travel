@@ -4,30 +4,40 @@ from __future__ import annotations
 import math
 import operator
 import re
+from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from . import world
+from . import encounters, world
 
 REGIONS = ("building.enter", "zone.enter", "zone.leave")
-EVENTS = ("room.start", "player.enter", "player.leave", "player.death", *REGIONS, "timer", "player.choice")
+EVENTS = ("room.start", "player.enter", "player.leave", "player.death", *REGIONS,
+          "timer", "player.choice", "object.near", "quest.complete")
 OPS = {"==": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
        "<": operator.lt, "<=": operator.le}
 ACTIONS = {
     "set": ("var", "value"), "add": ("var", "value"),
     "timer.start": ("timer", "seconds"), "timer.cancel": ("timer",),
+    "timer.interval": ("timer", "seconds"),
+    "wave.spawn": ("group", "building", "floor", "count", "name", "maxAlive", "lifetimeSeconds",
+                   "damage", "cooldownSeconds", "speedMps", "counter"),
+    "wave.clear": ("group",),
+    "quest.start": ("building", "floor", "count", "text", "countEntry"),
     "npc.spawn": ("group", "building", "floor", "count"), "npc.remove": ("group",),
     "ui.broadcast": ("text",), "objective": ("text",), "finish": ("text",),
+    "voice.say": ("name", "voice", "text"),
     "atmosphere": ("light", "weather"), "choices": ("options",),
     "terrain.create": ("id", "shape", "origin", "direction", "length", "width", "rise", "material"),
     "terrain.remove": ("id",),
-    "object.create": ("id", "kind", "height", "bubbles", "origin"),
+    "object.create": ("id", "kind", "height", "origin"),
     "object.remove": ("id",),
 }
-OPTIONAL = {"npc.spawn": ("zone", "name"), "objective": ("building", "floor", "zone")}
+OPTIONAL = {"npc.spawn": ("zone", "name"), "objective": ("building", "floor", "zone"),
+            "object.create": ("offset", "name")}
 MAX_NPCS = 30
 MAX_PLATFORMS = 12
 MAX_PROPS = 8
+MAX_MODEL_PARTS = 192
 FOUNTAIN = (-94, .175, -182)  # 创美泉 · 圆形铺地 (world axes)
 DIRECTIONS = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0)}
 FIRST_ID = 61000
@@ -134,21 +144,140 @@ def _create_terrain(state, action):
                                        x=x, y=y, z=z, dx=dx, dz=dz, length=length, width=width, rise=rise)
 
 
-def _create_prop(state, action):
-    if action["origin"] == "target":
-        if state.target is None:
+def _number(value, lo, hi):
+    # JSON booleans, non-finite floats and enormous integers must all fail.
+    if type(value) not in (int, float) or not lo <= value <= hi:
+        raise ValueError(f"需要 {lo} 至 {hi} 之间的数值")
+
+
+def _vector(value, lo, hi):
+    if type(value) is not list or len(value) != 3:
+        raise ValueError("需要三个数值组成的数组")
+    for n in value:
+        _number(n, lo, hi)
+
+
+def _validate_prop(action):
+    if "name" in action:
+        _text(action["name"], 24, {})
+    if action["origin"] not in ("target", "here", "fountain"):
+        raise ValueError("不支持的放置点")
+    if "offset" in action:
+        _vector(action["offset"], -100, 100)
+    if type(action.get("bubbles", False)) is not bool:
+        raise ValueError("bubbles 只能是布尔值")
+    if action["kind"] == "poop":
+        _integer(action["height"], 1, 12)
+        return 0
+    if action["kind"] != "model":
+        raise ValueError("不支持的物体类型")
+    _number(action["height"], .2, 40)
+    _number(action.get("yaw", 0), -360, 360)
+    if action.get("motion", "none") not in ("none", "spin", "float", "floatSpin"):
+        raise ValueError("不支持的模型动画")
+    parts = action["parts"]
+    if type(parts) is not list or not 1 <= len(parts) <= 32:
+        raise ValueError("每个模型需要 1 至 32 个部件")
+    total = 0
+    for part in parts:
+        _fields(part, ("shape", "at", "size", "color"), ("rotate", "finish", "radial"))
+        if part["shape"] not in ("box", "sphere", "cylinder", "cone", "torus", "diamond"):
+            raise ValueError("不支持的部件形状")
+        if part.get("finish", "matte") not in ("matte", "metal", "glow", "glass"):
+            raise ValueError("不支持的部件材质")
+        if type(part["color"]) is not str or not re.fullmatch(r"#[0-9A-Fa-f]{6}", part["color"]):
+            raise ValueError("部件颜色应为 #RRGGBB")
+        _vector(part["at"], -100, 100)
+        _vector(part["size"], .01, 100)
+        if "rotate" in part:
+            _vector(part["rotate"], -360, 360)
+        total += _integer(part.get("radial", 1), 1, 16)
+    if total > 64:
+        raise ValueError("每个模型展开后最多 64 个部件")
+    return total
+
+
+def _copy_prop(prop):
+    # Only these three fields can contain mutable values inside a validated part.
+    result = prop.copy()
+    if "parts" in prop:
+        result["parts"] = []
+        for part in prop["parts"]:
+            copy = dict(part, at=part["at"].copy(), size=part["size"].copy())
+            if "rotate" in part:
+                copy["rotate"] = part["rotate"].copy()
+            result["parts"].append(copy)
+    return result
+
+
+def _prop_position(state, action):
+    key, origin = action["id"], action["origin"]
+    if origin == "target":
+        target = state.placements.get((key, origin), state.target)
+        if target is None:
             raise ValueError("请先用魔法棒选中放置点")
-        x, y, z, _ = state.target
-    elif action["origin"] == "fountain":
+        x, y, z, _ = target
+    elif origin == "fountain":
         x, y, z = FOUNTAIN
     else:
-        x, y, z, yaw = state.anchor
+        x, y, z, yaw = state.placements.get((key, origin), state.anchor)
         x += 8 * math.sin(yaw)
         z += 8 * math.cos(yaw)
-    if not (abs(x) < 6400 and abs(z) < 6400 and -655 <= y <= y + action["height"] <= 655):
+    dx, dy, dz = action.get("offset", (0, 0, 0))
+    x, y, z = x + dx, y + dy, z + dz
+    height = action["height"]
+    motion = action.get("motion", "none")
+    # Renderer fits the entire model into a vertical cylinder before animating.
+    radius = height * (2 if action["kind"] == "model" else .75)
+    top = y + height * (1.15 if motion in ("float", "floatSpin") else 1)
+    if not (abs(x) + radius < 6400 and abs(z) + radius < 6400 and -655 <= y <= top <= 655):
         raise ValueError("物体超出了可移动范围")
-    state.props[action["id"]] = dict(id=action["id"], kind=action["kind"], height=action["height"],
-                                      bubbles=action["bubbles"], x=x, y=y, z=z)
+    return x, y, z
+
+
+def _create_prop(state, action):
+    x, y, z = _prop_position(state, action)
+    key = action["id"]
+    prop = dict(id=key, kind=action["kind"], height=action["height"], bubbles=action.get("bubbles", False),
+                x=x, y=y, z=z)
+    if "name" in action:
+        prop["name"] = action["name"]
+    if action["kind"] == "model":
+        # Keep the initial view direction through edits from another angle.
+        # Positive Z is south. A target stores the wand ray rather than the viewer.
+        pose = state.placements.get((key, action["origin"]))
+        yaw = action.get("yaw")
+        if yaw is None and pose:
+            if action["origin"] == "target":
+                yaw = math.degrees(pose[3]) % 360 - 180
+            else:
+                yaw = math.degrees(math.atan2(pose[0]-x, pose[2]-z))
+        prop.update(parts=action["parts"], yaw=yaw or 0, motion=action.get("motion", "none"))
+        if prop == state.props.get(key):
+            return
+        prop = _copy_prop(prop)
+    state.props[key] = prop
+
+
+def refresh_props(plan, state):
+    for key, action in plan.unique_props.items():
+        if key in state.props:
+            _create_prop(state, action)
+
+
+def _validate_near(rules, actions, near):
+    # A proximity event cannot create the only object that could trigger it.
+    # Start from non-proximity rules and allow alternative paths to break cycles.
+    reachable = {None}
+    sources = [(a["id"], rules[i].get("object")) for (i, _), a in actions.items()
+               if a["type"] == "object.create"]
+    for _ in range(MAX_PROPS):
+        before = len(reachable)
+        reachable.update(key for key, parent in sources if parent in reachable)
+        if len(reachable) == before:
+            break
+    if any(key not in reachable for key, _ in near):
+        raise ValueError("object.near 物体未创建或其创建依赖形成循环")
 
 
 @dataclass(frozen=True)
@@ -160,6 +289,21 @@ class Plan:
     points: dict
     offsets: dict
     count: int
+    near: tuple
+    world: dict | None = None
+    quest: dict | None = None
+    max_enemies: int = 0
+    intervals: dict = field(default_factory=dict)
+
+    @property
+    def unique_props(self):
+        # Multiple definitions for one ID may represent different story phases.
+        created = {}
+        for action in self.actions.values():
+            if action["type"] == "object.create":
+                key = action["id"]
+                created[key] = action if key not in created else None
+        return {key: action for key, action in created.items() if action is not None}
 
     @property
     def title(self):
@@ -173,22 +317,44 @@ class Plan:
     def here_ids(self):
         return {a["id"] for a in self.actions.values() if a.get("origin") == "here"}
 
+    @property
+    def here_terrain_ids(self):
+        return {a["id"] for a in self.actions.values()
+                if a["type"] == "terrain.create" and a["origin"] == "here"}
+
     def summary(self):
-        return dict(sdk="2", title=self.title, count=self.count, rules=len(self.script["rules"]),
+        data = dict(sdk="2", title=self.title, count=self.count, rules=len(self.script["rules"]),
                     permissions=sorted({a["type"] for a in self.actions.values()}))
+        if self.max_enemies:
+            data.update(maxEnemies=self.max_enemies)
+        if self.world:
+            data.update(worldVersion=self.world["version"])
+        return data
 
     def compatible(self, other):
         if not isinstance(other, Plan) or self.script["vars"] != other.script["vars"]:
             return False
+        if (self.world or {}).get("worldId") != (other.world or {}).get("worldId"):
+            return False
 
         def structure(plan):
-            return [dict(rule, actions=[{k: v for k, v in a.items() if k != "text"}
-                                        for a in rule["actions"]]) for rule in plan.script["rules"]]
+            unique = plan.unique_props
+
+            def structural_fields(action):
+                if action["type"] == "timer.interval":
+                    return {"type": action["type"], "timer": action["timer"]}
+                if action["type"] == "object.create" and action["id"] in unique:
+                    return {k: v for k, v in action.items() if k in ("id", "type", "origin", "offset")}
+                return {k: v for k, v in action.items() if k != "text"}
+
+            return [dict(rule, actions=[structural_fields(a) for a in rule["actions"]])
+                    for rule in plan.script["rules"]]
         return structure(self) == structure(other)
 
 
 def compile_script(script):
-    _fields(script, ("sdk", "title", "vars", "rules"))
+    _fields(script, ("sdk", "title", "vars", "rules"), ("maxActionsPerTick",))
+    _integer(script.get("maxActionsPerTick", 384), 1, 384)
     variables, rules = script["vars"], script["rules"]
     if script["sdk"] != "2" or type(variables) is not dict or len(variables) > 16:
         raise ValueError("SDK 2 最多声明 16 个变量")
@@ -201,29 +367,47 @@ def compile_script(script):
 
     locations, handlers, actions, points, groups = {}, {}, {}, {}, {}
     timers = set()
+    ids, singles, intervals, waves, cleared = set(), set(), {}, {}, set()
+    quest = None
+    needs_quest = False
     props = set()
+    model_costs, near = {}, {}
+    voices = 0
     capacity = {}
     for i, rule in enumerate(rules):
         if type(rule) is not dict or rule.get("when") not in EVENTS:
             raise ValueError("不支持的 SDK 2 事件")
         event = rule["when"]
-        required, optional = ("when", "actions"), ("if", "repeat")
+        required, optional = ("when", "actions"), ("if", "repeat", "id")
         if event in REGIONS:
             required += ("building", "floor")
             optional += ("zone",)
         elif event in ("timer", "player.choice"):
             required += ("timer" if event == "timer" else "choice",)
+        elif event == "object.near":
+            required += ("object", "distance")
         _fields(rule, required, optional)
+        if "id" in rule:
+            if _identifier(rule["id"]) in ids:
+                raise ValueError("规则 ID 不能重复")
+            ids.add(rule["id"])
         if event in REGIONS:
             locations[rule["building"], rule["floor"]] = _spaces(rule)
         if event == "timer":
             timers.add(_identifier(rule["timer"]))
         if event == "player.choice":
             _identifier(rule["choice"])
+        if event == "object.near":
+            near[_identifier(rule["object"]), _integer(rule["distance"], 1, 30)] = None
         conditions = rule.get("if", [])
         if type(rule.get("repeat", False)) is not bool or type(conditions) is not list or len(conditions) > 8:
             raise ValueError("repeat 只接受布尔值，每条规则最多 8 个条件")
         for cond in conditions:
+            if isinstance(cond, dict) and cond.keys() == {"quest"}:
+                if cond["quest"] not in ("active", "inactive", "complete"):
+                    raise ValueError("未知的探索任务状态")
+                needs_quest = True
+                continue
             _fields(cond, ("var", "op", "value"))
             if _identifier(cond["var"]) not in variables or type(cond["op"]) is not str or cond["op"] not in OPS:
                 raise ValueError("未声明的变量或不支持的比较符")
@@ -236,29 +420,71 @@ def compile_script(script):
             kind = action.get("type") if type(action) is dict else None
             if type(kind) is not str or kind not in ACTIONS:
                 raise ValueError("未授权的 SDK 2 动作")
-            _fields(action, ("type",) + ACTIONS[kind], OPTIONAL.get(kind, ()))
+            required, optional = ("type",) + ACTIONS[kind], OPTIONAL.get(kind, ())
+            if kind == "object.create":
+                if action.get("kind") == "model":
+                    required += ("parts",)
+                    optional += ("yaw", "motion", "bubbles")
+                else:
+                    required += ("bubbles",)
+            _fields(action, required, optional)
             if "text" in action:
                 _text(action["text"], 80, variables)
-            if kind in ("set", "add"):
+            if kind == "voice.say":
+                voices += 1
+                if voices > 8:
+                    raise ValueError("每份作品最多 8 条角色台词")
+                _text(action["name"], 24, {})
+                if (action["voice"] not in ("young", "female", "male", "elder", "child")
+                        or re.search(r"[{}<>]|://", action["text"])):
+                    raise ValueError("请选择受支持的音色并填写纯台词，不能包含变量、网址或标签")
+            elif kind in ("set", "add"):
                 if _identifier(action["var"]) not in variables:
                     raise ValueError("动作引用了未声明的变量")
                 _integer(action["value"])
-            elif kind in ("timer.start", "timer.cancel"):
-                timers.add(_identifier(action["timer"]))
-                if kind == "timer.start":
-                    _integer(action["seconds"], 1, 600)
+            elif kind in ("timer.start", "timer.cancel", "timer.interval"):
+                name = _identifier(action["timer"])
+                timers.add(name)
+                if kind != "timer.cancel":
+                    seconds = _integer(action["seconds"], 1, 600)
+                    if kind == "timer.start":
+                        singles.add(name)
+                    elif intervals.setdefault(name, seconds) != seconds:
+                        raise ValueError("同一个循环计时器只能有一个周期")
+            elif kind == "quest.start":
+                if quest or event == "quest.complete" or type(action["countEntry"]) is not bool:
+                    raise ValueError("仅支持一个探索任务，请用布尔值指定是否计入首间")
+                spaces = _spaces(action)
+                _integer(action["count"], 1, len(spaces))
+                _text(action["text"], 32, variables)
+                locations[action["building"], action["floor"]] = spaces
+                quest = action
+            elif kind == "wave.clear":
+                cleared.add(_identifier(action["group"]))
+            elif kind == "wave.spawn":
+                group = _identifier(action["group"])
+                spaces = _spaces(action)
+                count = _integer(action["count"], 1, min(encounters.MAX_ALIVE, len(world.spawn_points(spaces))))
+                _integer(action["maxAlive"], count, encounters.MAX_ALIVE)
+                _integer(action["lifetimeSeconds"], 1, 600)
+                _integer(action["damage"], 0, 20)
+                _integer(action["cooldownSeconds"], 1, 60)
+                _number(action["speedMps"], 0, 4)
+                _text(action["name"], 16, {})
+                if not action["speedMps"] or _identifier(action["counter"]) not in variables:
+                    raise ValueError("追击速度必须大于 0，波次计数器必须已声明")
+                spec = {k: v for k, v in action.items() if k not in ("count", "counter")}
+                if waves.setdefault(group, spec) != spec:
+                    raise ValueError("同组感染者的属性与地点应一致")
             elif kind == "objective" and set(action) & {"building", "floor", "zone"}:
                 _spaces(action)
             elif kind in ("object.create", "object.remove"):
-                props.add(_identifier(action["id"]))
+                key = _identifier(action["id"])
+                props.add(key)
                 if len(props) > MAX_PROPS:
                     raise ValueError("每个梦境最多 8 个物体编号")
                 if kind == "object.create":
-                    if action["kind"] != "poop" or action["origin"] not in ("target", "here", "fountain"):
-                        raise ValueError("不支持的物体类型或放置点")
-                    _integer(action["height"], 1, 12)
-                    if type(action["bubbles"]) is not bool:
-                        raise ValueError("bubbles 只能是布尔值")
+                    model_costs[key] = max(_validate_prop(action), model_costs.get(key, 0))
             elif kind == "atmosphere":
                 if (action["light"] not in ("normal", "night", "sunset", "dream") or
                         action["weather"] not in ("clear", "stars", "snow", "rain", "fireflies")):
@@ -267,12 +493,12 @@ def compile_script(script):
                 options = action["options"]
                 if type(options) is not list or len(options) > 4:
                     raise ValueError("每次最多展示 4 个选项")
-                ids = set()
+                choice_ids = set()
                 for option in options:
                     _fields(option, ("id", "text"))
-                    if _identifier(option["id"]) in ids:
+                    if _identifier(option["id"]) in choice_ids:
                         raise ValueError("选项标识符不能重复")
-                    ids.add(option["id"])
+                    choice_ids.add(option["id"])
                     _text(option["text"], 20, variables)
             elif kind in ("npc.spawn", "npc.remove"):
                 group = _identifier(action["group"])
@@ -294,15 +520,29 @@ def compile_script(script):
                             raise ValueError("多组 NPC 超出该区域可用出生点")
             actions[i, j] = action
     _validate_terrain(actions)
-    if len(timers) > 8 or sum(groups.values()) > MAX_NPCS:
+    if not quest and (needs_quest or "quest.complete" in handlers):
+        raise ValueError("请先声明可启动的探索任务")
+    if singles & intervals.keys() or timers - singles - intervals.keys():
+        raise ValueError("计时器必须有启动动作，且不能混用单次和循环类型")
+    if cleared - waves.keys() or waves.keys() & groups.keys():
+        raise ValueError("请使用独立且已声明的感染者组名")
+    max_enemies = sum(w["maxAlive"] for w in waves.values())
+    if max_enemies > encounters.MAX_ALIVE:
+        raise ValueError("所有组活跃感染者总数最多 10")
+    if sum(model_costs.values()) > MAX_MODEL_PARTS:
+        raise ValueError("房间内所有模型展开后最多 192 个部件")
+    if near:
+        _validate_near(rules, actions, near)
+    if len(timers) > 8 or sum(groups.values()) + max_enemies > MAX_NPCS:
         raise ValueError("最多 8 个计时器，各组 NPC 总数最多 30")
     offsets, count = {}, 0
     for group, size in groups.items():
         offsets[group] = count
         count += size
     # Copy only after strict depth and size validation. Action keys stay stable across text edits.
-    script, actions = deepcopy((script, actions))
-    return Plan(script, locations, handlers, actions, points, offsets, count)
+    script, actions, quest = deepcopy((script, actions, quest))
+    return Plan(script, locations, handlers, actions, points, offsets, count, tuple(near),
+                quest=quest, max_enemies=max_enemies, intervals=intervals)
 
 
 @dataclass
@@ -320,15 +560,34 @@ class State:
     terrain: dict = field(default_factory=dict)
     target: tuple | None = None
     props: dict = field(default_factory=dict)
+    placements: dict = field(default_factory=dict)
+    enemies: dict = field(default_factory=dict)
+    serial: int = 0
+    waves: int = 0
+    positions: dict = field(default_factory=dict, compare=False)
+    visited: set = field(default_factory=set)
+    quest_status: str = "inactive"
 
-    def copy(self):
+    def copy(self, *, for_tick=False):
+        # Dispatch only replaces or removes whole props. Release/history copies and
+        # public snapshots still own independent arrays, including all part vectors.
+        props = self.props.copy() if for_tick else {k: _copy_prop(v) for k, v in self.props.items()}
         return State(self.vars.copy(), self.fired.copy(), self.timers.copy(), self.groups.copy(),
                      self.objective, self.finished, self.light, self.weather, [o.copy() for o in self.options],
-                     self.anchor, {k: v.copy() for k, v in self.terrain.items()}, self.target,
-                     {k: v.copy() for k, v in self.props.items()})
+                     self.anchor, {k: v.copy() for k, v in self.terrain.items()}, self.target, props,
+                     self.placements.copy(), {k: v.copy() for k, v in self.enemies.items()},
+                     self.serial, self.waves, self.positions.copy(), self.visited.copy(), self.quest_status)
 
 
-def dispatch(plan, state, events, now):
+def migrate(old, new, state, now):
+    refresh_props(new, state)
+    for key, period in new.intervals.items():
+        if key in state.timers and old.intervals[key] != period:
+            remaining = (state.timers[key] - now) / old.intervals[key]
+            state.timers[key] = now + min(1., max(0., remaining)) * period
+
+
+def dispatch(plan, state, events, now, *, voices=None):
     """Caller supplies private state and commits only after the entire tick succeeds."""
     if state.finished:
         return []
@@ -338,16 +597,29 @@ def dispatch(plan, state, events, now):
         raise ValueError("单次更新事件过多")
     due = sorted((t, k) for k, t in state.timers.items() if t <= now)
     messages = []
-    budget = 384
-    for event, building, floor, zone, key in [("timer", None, None, None, k) for _, k in due] + list(events):
+    created = {}
+    budget = plan.script.get("maxActionsPerTick", 384)
+    clocks = [("timer", None, None, None, k) for _, k in due]
+    # A last room visited at the deadline wins over reinforcement in this tick.
+    pending = deque(list(events) + clocks if plan.quest else clocks + list(events))
+    skip_entry = None
+    while pending:
+        event, building, floor, zone, key = pending.popleft()
         if event == "timer":
             if key not in state.timers or state.timers[key] > now:
                 continue
-            del state.timers[key]
+            if key in plan.intervals:
+                period = plan.intervals[key]
+                deadline = state.timers[key]
+                state.timers[key] = deadline + (1 + int((now - deadline) // period)) * period
+            else:
+                del state.timers[key]
         if event == "player.choice":
             if not any(key == option["id"] for option in state.options):
                 continue
             state.options.clear()
+        if event == "object.near" and (key not in plan.near or key[0] not in state.props):
+            continue
         for i in plan.handlers.get(event, ()):
             rule = plan.script["rules"][i]
             if i in state.fired:
@@ -357,7 +629,10 @@ def dispatch(plan, state, events, now):
                 continue
             if event in ("timer", "player.choice") and rule.get("timer", rule.get("choice")) != key:
                 continue
-            if not all(OPS[c["op"]](state.vars[c["var"]], c["value"]) for c in rule.get("if", ())):
+            if event == "object.near" and (rule["object"], rule["distance"]) != key:
+                continue
+            if not all(state.quest_status == c["quest"] if "quest" in c else
+                       OPS[c["op"]](state.vars[c["var"]], c["value"]) for c in rule.get("if", ())):
                 continue
             if not rule.get("repeat", False):
                 state.fired.add(i)
@@ -371,14 +646,34 @@ def dispatch(plan, state, events, now):
                     state.vars[var] = _integer(action["value"] + (state.vars[var] if kind == "add" else 0))
                 elif kind == "timer.start":
                     state.timers[action["timer"]] = now + action["seconds"]
+                elif kind == "timer.interval":
+                    state.timers.setdefault(action["timer"], now + action["seconds"])
                 elif kind == "timer.cancel":
                     state.timers.pop(action["timer"], None)
+                elif kind == "quest.start" and state.quest_status == "inactive":
+                    state.quest_status = "active"
+                    if not action["countEntry"] and event in ("building.enter", "zone.enter"):
+                        skip_entry = building, floor, zone
+                elif kind == "wave.spawn":
+                    if encounters.spawn(state, action, now):
+                        state.waves += 1
+                        var = action["counter"]
+                        state.vars[var] = _integer(state.vars[var] + 1)
+                        notice = f"第 {state.vars[var]} 波 · 出现 {action['count']} 名{action['name']}"
+                    else:
+                        notice = "未能生成整批感染者，已跳过本波。请检查活体上限和安全出生点。"
+                    if len(messages) < 8:
+                        messages.append(notice)
+                elif kind == "wave.clear":
+                    encounters.clear(state, action["group"])
                 elif kind == "npc.spawn":
                     state.groups[action["group"]] = (i, j)
                 elif kind == "npc.remove":
                     state.groups.pop(action["group"], None)
                 elif kind == "ui.broadcast" and len(messages) < 8:
                     messages.append(_render(action["text"], state))
+                elif kind == "voice.say" and voices is not None and len(voices) < 8:
+                    voices.append(action.copy())
                 elif kind == "atmosphere":
                     state.light, state.weather = action["light"], action["weather"]
                 elif kind == "terrain.create":
@@ -386,7 +681,12 @@ def dispatch(plan, state, events, now):
                 elif kind == "terrain.remove":
                     state.terrain.pop(action["id"], None)
                 elif kind == "object.create":
-                    _create_prop(state, action)
+                    # Repeated events in this batch share a fixed origin per action.
+                    if (i, j) not in created:
+                        _create_prop(state, action)
+                        created[i, j] = state.props[action["id"]]
+                    else:
+                        state.props[action["id"]] = created[i, j]
                 elif kind == "object.remove":
                     state.props.pop(action["id"], None)
                 elif kind == "choices":
@@ -395,9 +695,19 @@ def dispatch(plan, state, events, now):
                     state.objective = (i, j)
                     if kind == "finish":
                         state.finished = True
+                        state.enemies.clear()
                         state.timers.clear()
                         state.options.clear()
                         return messages
+        quest = plan.quest
+        if event == "zone.enter" and quest and state.quest_status == "active":
+            if ((building, floor) == (quest["building"], quest["floor"])
+                    and (building, floor, zone) != skip_entry):
+                state.visited.add(zone)
+                if len(state.visited) == quest["count"]:
+                    state.quest_status = "complete"
+                    pending.appendleft(("quest.complete", None, None, None, None))
+            skip_entry = None
     return messages
 
 
@@ -418,25 +728,90 @@ def entities(plan, state):
     return sorted(result, key=lambda entity: entity["id"])
 
 
+def overhead(state):
+    """Find the highest created deck above each object's base, without exposing map positions."""
+    if not state.terrain:
+        return []
+    warnings = []
+    for prop in state.props.values():
+        highest = prop["y"] + .05
+        cover = None
+        for deck in state.terrain.values():
+            x, z = prop["x"] - deck["x"], prop["z"] - deck["z"]
+            along = x * deck["dx"] + z * deck["dz"]
+            across = z * deck["dx"] - x * deck["dz"]
+            if not 0 <= along <= deck["length"] or abs(across) > deck["width"] / 2:
+                continue
+            top = deck["y"] + deck["rise"] * along / deck["length"]
+            if top > highest:
+                highest, cover = top, deck["id"]
+        if cover:
+            warnings.append(dict(object=prop["id"], platform=cover, lift=math.ceil(highest - prop["y"] + 1)))
+    return warnings
+
+
 def snapshot(plan, state, now):
     action = plan.actions.get(state.objective, {})
     entry = None
     if "building" in action:
         entry = list(_spaces(action)[action.get("zone", 1) - 1]["entry"])
-    return dict(**plan.summary(), objective=_render(action.get("text", ""), state), entry=entry,
+    view = dict(**plan.summary(), objective=_render(action.get("text", ""), state), entry=entry,
                 vars=(state.vars or plan.script["vars"]).copy(), finished=state.finished,
                 timers={k: max(0, math.ceil(t - now)) for k, t in state.timers.items()},
                 spawned=sum(plan.actions[k]["count"] for k in state.groups.values()),
-                terrain=[platform.copy() for platform in state.terrain.values()],
-                props=[prop.copy() for prop in state.props.values()],
+                terrain=[platform.copy() for platform in state.terrain.values()], overhead=overhead(state),
+                props=[_copy_prop(prop) for prop in state.props.values()],
                 light=state.light, weather=state.weather, options=[o.copy() for o in state.options])
+    if plan.max_enemies:
+        wave_timers = sorted({r["timer"] for r in plan.script["rules"]
+                              if r["when"] == "timer" and any(a["type"] == "wave.spawn" for a in r["actions"])})
+        view.update(enemies=len(state.enemies), waves=state.waves, waveTimers=wave_timers)
+    if plan.intervals:
+        view.update(periods=plan.intervals.copy())
+    if plan.quest:
+        quest = plan.quest
+        spaces = _spaces(quest)
+        name = world.BUILDINGS[quest["building"]]["name"]
+        location = f"{name} {quest['floor']} 层"
+        view.update(visited=sorted(state.visited), goal=quest["count"], questStatus=state.quest_status,
+                    name=name, building=quest["building"], floor=quest["floor"])
+        if state.quest_status == "inactive":
+            start = next(r for r in plan.script["rules"] if quest in r["actions"])
+            if (start["when"] not in ("building.enter", "zone.enter") or
+                    (start["building"], start["floor"]) != (quest["building"], quest["floor"])):
+                # Custom stories may unlock exploration only after a vote, timer
+                # or visit elsewhere. Keep their existing objective until then.
+                return view
+        if not state.finished:
+            if state.quest_status == "complete":
+                view.update(entry=None, objective="探索完成 · " + location)
+            else:
+                remaining = [(i, s) for i, s in enumerate(spaces, 1) if i not in state.visited]
+                if state.quest_status == "inactive" and "zone" in start:
+                    zone = start["zone"]
+                    remaining = [(zone, spaces[zone-1])]
+                label = "办公室" if all(s["kind"] != "classroom" for _, s in remaining) else "房间"
+                destination = f"第 {start['zone']} 间{label}" if state.quest_status == "inactive" and "zone" in start else f"任一{label}"
+                view.update(entries=[list(s["entry"]) for _, s in remaining], entry=list(remaining[0][1]["entry"]),
+                            objective=(f"进入{location}{destination}" if state.quest_status == "inactive"
+                                       else _render(quest["text"], state)))
+                if state.quest_status == "inactive":
+                    view["approach"] = encounters.approach(spaces, start.get("zone"))
+    return view
 
 
-def simulate(plan, *, anchor=(0, 0, 0, 0), target=(0, 0, 0, 0)):
+def simulate(plan, *, anchor=(0, 0, 0, 0), target=(0, 0, 0, 0), placements=None):
     """Bounded smoke run. Conditional branches are valid even if this trace never reaches them."""
-    state = State(anchor=anchor, target=target)
+    state = State(anchor=anchor, target=target, placements=placements or {})
+    # Validate placements in dormant branches too: a live object may be refreshed
+    # from a previously fired rule when an appearance-only edit is published.
+    for action in plan.actions.values():
+        if action["type"] == "object.create":
+            _prop_position(state, action)
     now = 0
     dispatch(plan, state, [("room.start", None, None, None, None), ("player.enter", None, None, None, None)], now)
+    if plan.near:
+        dispatch(plan, state, [("object.near", None, None, None, key) for key in plan.near], now)
     for (building, floor), spaces in plan.locations.items():
         for zone in range(1, len(spaces)+1):
             dispatch(plan, state, [(e, building, floor, zone, None) for e in REGIONS], now)
@@ -449,4 +824,9 @@ def simulate(plan, *, anchor=(0, 0, 0, 0), target=(0, 0, 0, 0)):
             dispatch(plan, state, [], now)
         else:
             break
-    return dict(spawned=len(entities(plan, state)), finished=state.finished, fired=len(state.fired))
+    result = dict(spawned=len(entities(plan, state)), finished=state.finished, fired=len(state.fired))
+    if plan.quest:
+        result.update(visited=len(state.visited), goal=plan.quest["count"], questStatus=state.quest_status)
+    if plan.max_enemies:
+        result.update(waves=state.waves, spawnedEnemies=state.serial)
+    return result

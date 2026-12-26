@@ -7,11 +7,12 @@ const element = () => ({
 });
 const document = {getElementById:id=>fields[id] ||= element(),createElement:element};
 const socket = {send:v=>reports.push(JSON.parse(v))};
-const nodes = [];
+const nodes = [], focuses = [];
 const window = {
   __campusMobKit:{scene:{children:nodes}},
   __dreamCameras:{async capture(focus){
     calls.push([focus.x,nodes.length]);
+    focuses.push(focus);
     return [1,2,3];
   }}
 };
@@ -20,7 +21,8 @@ const context = vm.createContext({window,document,AbortController,setTimeout,cle
   URL:{createObjectURL:()=>"#",revokeObjectURL(){}},
   fetch:async (url,opts)=>{requests.push([url,opts.body.names]);return {ok:true,json:async()=>({ok:true})};}
 });
-vm.runInContext(fs.readFileSync(path.join(__dirname,"../site/dream-debug.js"),"utf8"),context);
+for(const script of ["dream-model.js","dream-debug.js"])
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../site",script),"utf8"),context);
 const api = window.__dreamDebug;
 const empty = {instance:"a",revision:0}, live = {...empty,revision:1,props:[{id:"p",x:12,y:0,z:8,height:5}]};
 const removed = {...empty,revision:2};
@@ -49,5 +51,29 @@ const removed = {...empty,revision:2};
   assert.equal(requests.length,1);
   assert.equal(reports.length,2);
   assert.equal(fields.extViews.children.length,0);
-  console.log("Dream debug: before/after ordering, owner session, revision, opt-out and stale uploads passed");
+
+  api.sync("a");
+  const flower={...live.props[0],kind:"model",height:3,yaw:35,
+    parts:[{shape:"diamond",size:[1,1,1],at:[0,0,0],color:"#FFFFFF"}]};
+  const tower={...flower,height:18,yaw:90};
+  async function frame(before,after) {
+    const n=focuses.length;
+    await api.begin(123456,{...live,props:before},{...removed,props:after},socket)();
+    assert.equal(focuses.length,n+2);
+    assert.equal(focuses[n],focuses[n+1],"same camera framing before and after");
+    return JSON.parse(JSON.stringify(focuses[n]));
+  }
+  const close=await frame([tower],[flower]);
+  assert.deepEqual(close,{x:12,y:0,z:8,height:3,yaw:35,half:[1.5,1.5,1.5]});
+  const tall=await frame([flower],[tower]);
+  assert.deepEqual(tall,{x:12,y:0,z:8,height:18,yaw:90,half:[9,9,9]});
+  assert.deepEqual(await frame([tower],[]),tall,"deletion still frames the old subject");
+  assert.equal((await frame([{...flower,height:6}],[flower])).height,6,"keep comparable resizes");
+  const flat={...flower,parts:[{...flower.parts[0],size:[4,1,4]}]};
+  assert.deepEqual(await frame([flat],[flower]),close,"an old wide base cannot dominate the new frame");
+  const group=await frame([tower],[flower,{...flower,id:"near",x:15,motion:"floatSpin"},
+    {...flower,id:"far",x:60},{...tower,id:"huge",x:13}]);
+  assert.equal(group.x,13.5);
+  assert.deepEqual(group.half,[3,3*1.15/2,1.5]);
+  console.log("Dream debug: ordering, owner session, revision, opt-out, stale uploads and model framing passed");
 })().catch(err=>{console.error(err);process.exitCode=1;});

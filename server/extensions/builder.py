@@ -1,9 +1,16 @@
 """Room editor. Local exploration grammar, or opt-in OpenAI-compatible chat model."""
 import json
 import re
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
 
-from . import provider, world
+from . import provider, world, worldspec
 from .runtime import compile_script, simulate, fields, clean_text, EVENTS, MAX_NPCS
+
+MAX_SCRIPT_BYTES = 48 * 1024
+_RAIN_NIGHT = worldspec.loads((Path(__file__).resolve().parents[2] /
+                               "schemas/dream/rain-night.sdk.json").read_text(encoding="utf-8"))
 
 
 def exploration(building, floor, count, goal):
@@ -34,6 +41,14 @@ def quantity(token):
 
 
 def local(text, building, floor, current):
+    from . import conversation
+    result = conversation.local_world(text, source(current), dict(here=dict(building=building, floor=floor)))
+    if result:
+        if result[2] is None:
+            raise ValueError(result[0])
+        return result[2]
+    if current and current.script["sdk"] == "2":
+        current = None
     text = re.sub(r"\s+", "", text.lower())
     if re.search(r"百|千|万|[-.负]\d", text):
         raise ValueError("请使用 1 至 30 之间的正整数")
@@ -118,18 +133,32 @@ def messages(text, building, floor, current):
             dict(role="user", content=json.dumps(context, ensure_ascii=False, separators=(",", ":")))]
 
 
+def source(plan):
+    return (getattr(plan, "world", None) or plan.script) if plan else None
+
+
 async def preview(request, current, *, local_client=False):
-    if current and current.script["sdk"] == "2":
-        current = None
+    if request == {"template": "outbreak"}:
+        return validate(worldspec.outbreak())
+    if request == {"template": "rain-night"}:
+        return validate(_RAIN_NIGHT)
     if type(request) is dict and "script" in request:
         fields(request, "script")
         script = request["script"]
+        if type(script) is str:
+            script = worldspec.loads(script)
+        if isinstance(script, dict) and script.get("format") == "dream.patch/v1":
+            if not getattr(current, "world", None):
+                raise ValueError("请先导入或发布与补丁匹配的世界")
+            script = worldspec.apply_patch(current.world, script)
     else:
         fields(request, "text", "building", "floor", "model")
         text = clean_text(request["text"], 400)
         building, floor = request["building"], request["floor"]
         world.get_spaces(building, floor)
         if request["model"] is True:
+            if current and current.script["sdk"] == "2":
+                current = None
             config = provider.configured(local_client)
             if not config:
                 raise ValueError("当前连接未启用模型服务")
@@ -140,10 +169,16 @@ async def preview(request, current, *, local_client=False):
             script = local(text, building, floor, current)
         else:
             raise ValueError("尚未配置模型服务")
+    if len(json.dumps(script, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_SCRIPT_BYTES:
+        raise ValueError("脚本过长，请将去除缩进后的 JSON 缩短至 48 KiB 内")
     return validate(script)
 
 
 def validate(script):
+    if isinstance(script, dict) and script.get("format") == "dream.world/v1":
+        from . import logic
+        plan = replace(logic.compile_script(worldspec.compile_world(script)), world=deepcopy(script))
+        return plan, logic.simulate(plan)
     if isinstance(script, dict) and script.get("sdk") == "2":
         from . import logic
         plan = logic.compile_script(script)
