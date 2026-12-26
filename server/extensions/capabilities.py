@@ -23,7 +23,7 @@ def catalog():
                     for name, args in logic.ACTIONS.items()},
         "variants": {
             "npc.spawn": "定点替换为 group origin count name? appearance?；count=1 origin=here|target|fountain|canteen2",
-            "appearance": "height:0.5..3 parts，展开≤32件/人",
+            "npc.spawn.appearance": "height:0.5..3 parts，展开≤32件/人",
             "object.create": "origin=here|target|fountain，offset世界XYZ各±100，name≤24字",
             "kind=model": "+parts yaw? motion? bubbles?；height:0.2..40，yaw:±360°，展开≤64件",
             "kind=poop": "+bubbles color?；height整数1..12",
@@ -39,6 +39,10 @@ def catalog():
                               + "|".join((*logic.DIRECTIONS, "forward"))
                               + " material=stone|grass|ice|glass 整数length2..80 width2..32 rise=0(坡≤min(24,length//3))",
             "building.transform": "仅无条件不重复room.start，building取flightBuildings每栋一次 form=robot motion=takeoff 禁室内引用",
+            "building.transform.appearance": "可选{name:1..24字 parts}，复用模型部件自定义整个机体，可非人形，"
+                                             f"展开≤64件/栋，与造物和NPC共用全房{logic.MAX_MODEL_PARTS}件；换装只重播该楼",
+            "building.transform.appearance.parts": "仅机体部件可加row?{count:1..16含原件 step:[dx,dy,dz]}各中心±100、"
+                                                   "mirrorX?布尔。先排成行，再沿X镜像双份，再radial，数量相乘",
         },
         "map": "building字符串，floor整数，map[building].floors[floor]=[房间数,人数上限,类型]；zone从1起每间≤4人，例外smallRooms[楼,层,间,人数]；objective楼层成对",
         "origin": "target需scene.target here前方(NPC4m/造物8m/平台脚下) fountain创美泉 canteen2二饭堂门廊",

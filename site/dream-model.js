@@ -8,7 +8,7 @@
   const finishes=["matte","metal","glow","glass"];
   const triple=a=>Array.isArray(a) && a.length===3 && a.every(Number.isFinite);
 
-  function cost(parts) {
+  function cost(parts,flight=false) {
     if(!Array.isArray(parts) || !parts.length || parts.length>32)return 0;
     let count=0;
     for(const p of parts) {
@@ -17,7 +17,10 @@
          (p.rotate!=null && !triple(p.rotate)) || !finishes.includes(p.finish??"matte"))return 0;
       const n=p.radial??1;
       if(!Number.isInteger(n) || n<1 || n>16)return 0;
-      count+=n;
+      if(p.row!==undefined && (!flight || !Number.isInteger(p.row?.count) || p.row.count<1 ||
+         p.row.count>16 || !triple(p.row.step)))return 0;
+      if(p.mirrorX!==undefined && (!flight || typeof p.mirrorX!=="boolean"))return 0;
+      count+=n*(p.row?.count??1)*(p.mirrorX?2:1);
     }
     return count<=64 ? count : 0;
   }
@@ -129,6 +132,11 @@
         bounds.low=Math.min(bounds.low,Y);
         bounds.high=Math.max(bounds.high,Y);
         bounds.radius2=Math.max(bounds.radius2,X*X+Z*Z);
+        if(bounds.min) {
+          const {min,max}=bounds;
+          min[0]=Math.min(min[0],X);min[1]=Math.min(min[1],Y);min[2]=Math.min(min[2],Z);
+          max[0]=Math.max(max[0],X);max[1]=Math.max(max[1],Y);max[2]=Math.max(max[2],Z);
+        }
         if(!out)continue;
         out.positions.push(X,Y,Z);
         const a=vertices[i+3]/w,b=vertices[i+4]/h,f=vertices[i+5]/d;
@@ -196,12 +204,17 @@
   function mesh(kit,out,bounds,item,glass) {
     const {positions:p,normals:n,paints,indices}=out;
     // Internal articulated joints have a fixed local pivot and dimensions.
-    const vertical=item ? item.height/(bounds.high-bounds.low) : 1;
-    const horizontal=item ? Math.min(vertical,2*item.height/Math.sqrt(bounds.radius2)) : 1;
+    // Flying forms can be long, flat or asymmetric. Use one scale and
+    // the same bounding centre for opaque parts, glass and the studio.
+    const {min,max}=bounds;
+    const origin=min ? min.map((v,i)=>(v+max[i])/2) : [0,item?bounds.low:0,0];
+    const vertical=min ? item.height/Math.max(...max.map((v,i)=>v-min[i])) :
+      item ? item.height/(bounds.high-bounds.low) : 1;
+    const horizontal=item && !min ? Math.min(vertical,2*item.height/Math.sqrt(bounds.radius2)) : vertical;
     for(let i=0;i<p.length;i+=3) {
-      p[i]*=horizontal;
-      if(item)p[i+1]=(p[i+1]-bounds.low)*vertical;
-      p[i+2]*=horizontal;
+      p[i]=(p[i]-origin[0])*horizontal;
+      p[i+1]=(p[i+1]-origin[1])*vertical;
+      p[i+2]=(p[i+2]-origin[2])*horizontal;
       n[i+1]*=horizontal/vertical;
       const inv=1/Math.hypot(n[i],n[i+1],n[i+2]);
       n[i]*=inv; n[i+1]*=inv; n[i+2]*=inv;
@@ -233,7 +246,28 @@
 
   function build(kit,item) {
     const opaque=batch(), glass=batch(), bounds={low:Infinity,high:-Infinity,radius2:0};
-    for(const part of item.parts)append(part.finish==="glass"?glass:opaque,part,bounds);
+    if(item.fit==="span"){
+      bounds.min=[Infinity,Infinity,Infinity];
+      bounds.max=[-Infinity,-Infinity,-Infinity];
+    }
+    if(item.fit==="span" && !cost(item.parts,true))throw new Error("Invalid flight geometry");
+    for(const part of item.parts) {
+      const out=part.finish==="glass"?glass:opaque;
+      if(item.fit!=="span" || !(part.mirrorX || part.row)){
+        append(out,part,bounds);
+        continue;
+      }
+      // Mirror locally before radial replication. Reflecting XYZ Euler
+      // rotations across X preserves pitch and reverses yaw and roll.
+      for(let i=0;i<(part.row?.count??1);i++) {
+        const at=i ? part.at.map((x,k)=>x+i*part.row.step[k]) : part.at;
+        append(out,{...part,at},bounds);
+        if(part.mirrorX) {
+          const [x,y,z]=at,[a,b,c]=part.rotate??[0,0,0];
+          append(out,{...part,at:[-x,y,z],rotate:[a,-b,-c]},bounds);
+        }
+      }
+    }
     const body=opaque.indices.length ? mesh(kit,opaque,bounds,item,false) : null;
     const pane=glass.indices.length ? mesh(kit,glass,bounds,item,true) : null;
     if(body && pane)body.add(pane);

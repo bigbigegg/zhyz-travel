@@ -436,6 +436,53 @@ window.__dreamPanels.build=build;
 batch([]);
 restored();
 
+// The same launch controller must fit extreme silhouettes without humanoid plates.
+const form={name:"星轨",parts:[
+  {shape:"box",at:[1,3,-24],size:[.4,1,2],color:"#3F8798",mirrorX:true,row:{count:4,step:[0,0,16]},rotate:[18,36,54]},
+  {shape:"sphere",at:[0,3,0],size:[2,1,51],color:"#74ADCA",finish:"glass"}
+]};
+const wideForm={name:"浮翼",parts:[{shape:"box",at:[-10,0,0],size:[70,1,22],color:"#7723CC"}]};
+const flightItem=(appearance,elapsedMs=0)=>({building:"27",elapsedMs,appearance});
+const style=window.__dreamModel;
+assert.equal(style.cost(form.parts,true),9);
+assert.equal(style.cost(form.parts),0);
+assert.equal(style.cost([{...form.parts[0],radial:10}],true),0);
+for (const appearance of [form,wideForm])for(const [w,h] of [[1360,820],[375,812]]){
+  context.innerWidth=w;context.innerHeight=h;
+  batch([flightItem(appearance)]);
+  const custom=observe(one,true);
+  let last=0;
+  for(const t of [0,1600,2900,3700,5200,6400,8100,9700,11200,12000,13200,14000]){
+    advance(t-last);
+    checkFraming(appearance.name,t);
+    last=t;
+  }
+  const meshes=[];
+  custom.root.traverseVisible(node=>{if(node.isMesh)meshes.push(node.name);});
+  assert(meshes.includes("DreamFlightBody"));
+  assert(!meshes.includes("DreamFlightArmor"));
+  assert(ui.flightStage.textContent.includes(appearance.name));
+  batch([]);
+  custom.disposed();
+  restored();
+}
+context.innerWidth=1360;context.innerHeight=820;
+batch([flightItem(form,8000),"29"]);
+const [firstBody,secondBody]=K.scene.children;
+advance(0);
+checkFraming("mixed",8000);
+batch([flightItem({parts:form.parts,name:form.name},8500),"29"]);
+assert.equal(K.scene.children[0],firstBody,"key order is not a design change");
+batch([flightItem(wideForm),"29"]);
+assert(!one.map.visible && !two.map.visible && !firstBody.parent);
+assert(K.scene.children.includes(secondBody));
+batch([flightItem(wideForm,16000)]);
+assert(!one.map.visible && two.map.visible);
+batch([flightItem(form)]);
+assert(!one.map.visible && K.scene.children.length===1);
+batch([]);
+restored();
+
 reduced=true;
 sync("27",0);
 const quiet=observe(one,true);

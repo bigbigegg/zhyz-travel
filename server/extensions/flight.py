@@ -42,10 +42,13 @@ def check_change(before, after, players):
         raise Occupied(f"{'、'.join(occupied)}范围内还有玩家，请所有人离开楼内、楼顶和原址空地，再尝试起飞或召回。")
 
 
-def action(building):
+def action(building, appearance=None):
     if type(building) is not str or building not in BOUNDS:
         raise ValueError("请在起飞目录中选一栋独立建筑")
-    return dict(type="building.transform", building=building, form="robot", motion="takeoff")
+    result = dict(type="building.transform", building=building, form="robot", motion="takeoff")
+    if appearance is not None:
+        result["appearance"] = deepcopy(appearance)
+    return result
 
 
 def selected_all(script):
@@ -74,8 +77,8 @@ def _label(keys):
     return "、".join(map(name, keys)) if len(keys) <= 2 else f"{len(keys)} 栋建筑"
 
 
-def demo(buildings):
-    return launch(None, buildings)
+def demo(buildings, *, appearances=None):
+    return launch(None, buildings, appearances=appearances)
 
 
 def welcome(buildings):
@@ -84,7 +87,7 @@ def welcome(buildings):
     return dict(sdk="2", title=label + " · 欢迎回来", vars={}, rules=[start])
 
 
-def launch(script, buildings):
+def launch(script, buildings, *, appearances=None):
     keys = _keys(buildings)
     if script is not None and script.get("sdk") != "2":
         raise ValueError("追加起飞需要 SDK 2 作品，请先选择空房间或 SDK 2 草稿")
@@ -107,7 +110,7 @@ def launch(script, buildings):
                 or len(rules[-1]["actions"]) >= 8 or
                 any(a["type"] != "building.transform" for a in rules[-1]["actions"])):
             rules.append(dict(when="room.start", actions=[]))
-        rules[-1]["actions"].append(action(key))
+        rules[-1]["actions"].append(action(key, appearances.get(key) if appearances else None))
     return result
 
 

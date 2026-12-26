@@ -314,7 +314,7 @@
     else { delete body.dataset.dream; oldNight=null; }
     const kind=next?.weather || "clear";
     const style=starStyle(next);
-    if(style || next?.props?.some(p=>p.color || p.parts) || next?.npcLocations?.some(a=>a.appearance))
+    if(style || next?.buildingFlights?.some(f=>f.appearance) || next?.props?.some(p=>p.color || p.parts) || next?.npcLocations?.some(a=>a.appearance))
       body.dataset.authoredColors="true";
     else delete body.dataset.authoredColors;
     if(kind===weather && !!style===!!particle) {

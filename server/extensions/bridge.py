@@ -258,7 +258,9 @@ def _preview_changes(before, after):
         if isinstance(plan, logic.Plan):
             for index, action in enumerate(plan.actions.values()):
                 kind = action["type"]
-                if kind in ("object.create", "npc.spawn"):
+                if kind == "building.transform" and "appearance" in action:
+                    result.setdefault((kind, action["building"]), []).append((index, action))
+                elif kind in ("object.create", "npc.spawn"):
                     key = action["id" if kind == "object.create" else "group"]
                     result.setdefault((kind, key), []).append((index, action))
         return result
@@ -272,7 +274,8 @@ def _preview_changes(before, after):
         actions = new[kind, key]
         if remaining == [a for _, a in actions]:
             continue
-        changes["changedProps" if kind == "object.create" else "changedGroups"].append(key)
+        if kind != "building.transform":
+            changes["changedProps" if kind == "object.create" else "changedGroups"].append(key)
         for index, action in actions:
             if action in remaining:
                 remaining.remove(action)
@@ -334,6 +337,13 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
             private = {"entry", "entries", "approach", "instance", "choiceId", "terrain", "props", "npcLocations"}
             live = rt.snapshot()
             scene["live"] = {k: v for k, v in live.items() if k not in private}
+            # The editing source already contains the entire flight geometry.
+            # Keep timing and visible names in live without tripling model input.
+            if live.get("buildingFlights"):
+                scene["live"]["buildingFlights"] = [
+                    {k: v for k, v in f.items() if k != "appearance"} |
+                    ({"name": f["appearance"]["name"]} if "appearance" in f else {})
+                    for f in live["buildingFlights"]]
             if live.get("npcLocations"):
                 scene["live"]["actors"] = [dict(name=n["name"], group=n["group"], place=n["place"])
                                            for n in live["npcLocations"]]

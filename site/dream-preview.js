@@ -40,7 +40,7 @@
   // Fit all vertices in the camera's local axes, including offset and glass parts.
   function frameModel(kit,model,angle) {
     const camera=new kit.PerspectiveCamera(34,width/height,.001,500);
-    const theta=angle*rad, tilt=(angle===43 ? 19 : 7)*rad;
+    const theta=angle*rad, tilt=(angle>0 && angle<90 ? 19 : 7)*rad;
     camera.position.set(Math.sin(theta)*Math.cos(tilt),Math.sin(tilt),Math.cos(theta)*Math.cos(tilt));
     camera.lookAt(0,0,0);
     const inverse=camera.quaternion.clone().invert();
@@ -71,7 +71,9 @@
     const scene=new kit.Scene(), rt=new kit.RenderTarget(width,height,{colorSpace:kit.SRGB});
     const pixels=new Uint8Array(width*height*4);
     try {
-      const mesh=item.kind==="poop" ? window.__dreamProps.sculpture(kit,item.height,item.color) :
+      // The normalized span is just a camera scale. Flight bodies have no authored height.
+      const mesh=item.kind==="flight" ? window.__dreamModel.build(kit,{...item,fit:"span",height:5}).mesh :
+        item.kind==="poop" ? window.__dreamProps.sculpture(kit,item.height,item.color) :
         window.__dreamModel.build(kit,item).mesh;
       mesh.name="DreamProp-"+item.id;
       // The camera buttons refer to the sculpture, independent of room heading.
@@ -129,7 +131,7 @@
     const header=element("header"), title=element("strong"), nav=element("div"), counter=element("span");
     const canvas=element("canvas"), foot=element("footer"), stats=element("small"), controls=element("div");
     const note=element("output","暂时无法绘制造型，可继续检查草稿和发布。");
-    let index=0, view=0;
+    let index=0, view=items[0].kind==="flight" ? 1 : 0;
     canvas.width=width;
     canvas.height=height;
     canvas.setAttribute("role","img");
@@ -154,18 +156,21 @@
     host.replaceChildren(css,header,canvas,note,foot);
     function switchItem(step) {
       index=(index+step+items.length)%items.length;
+      if(items[index].kind==="flight")view=1;
       render();
     }
     function render() {
       const item=items[index];
-      title.textContent="造型预览 · "+(item.name || item.id);
-      stats.textContent="高 "+item.height+" 米 · "+(item.kind==="poop" ?
-        "便便 · "+(item.color || "默认棕色") : window.__dreamModel.cost(item.parts)+" 个部件");
+      const flight=item.kind==="flight";
+      const label=flight ? item.buildingName+" · "+item.name : item.name || item.id;
+      title.textContent="造型预览 · "+label;
+      stats.textContent=(flight ? "自定义机甲" : "高 "+item.height+" 米")+" · "+(item.kind==="poop" ?
+        "便便 · "+(item.color || "默认棕色") : window.__dreamModel.cost(item.parts,flight)+" 个部件");
       counter.textContent=(index+1)+" / "+items.length;
       buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===view)));
-      canvas.setAttribute("aria-label",(item.name || item.id)+" · "+views[view][0]+"预览");
+      canvas.setAttribute("aria-label",label+" · "+views[view][0]+"预览");
       try {
-        canvas.hidden=!draw(canvas,item,views[view][1]);
+        canvas.hidden=!draw(canvas,item,flight && view===1 ? 62 : views[view][1]);
       } catch {
         canvas.hidden=true;
       }
@@ -181,6 +186,7 @@
     try {
       const items=array?.filter(item=>item?.kind==="poop" ?
         window.__dreamProps?.sculpture && Number.isInteger(item.height) && item.height>=1 && item.height<=12 :
+        item?.kind==="flight" ? window.__dreamModel?.cost(item.parts,true) :
         item?.kind==="model" && Number.isFinite(item.height) &&
         item.height>=.2 && item.height<=40 && window.__dreamModel?.cost(item.parts));
       if(!items?.length)return;

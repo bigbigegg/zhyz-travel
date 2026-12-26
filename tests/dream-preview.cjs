@@ -7,7 +7,7 @@ const kit=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function
   return {scene:new O5(),camera:new z2(),PerspectiveCamera:z2,Vector3:C,Mesh:m2,Shader:a1,
     F32:f2,BufferGeo:E2,RenderTarget:P0,Scene:O5,SRGB:U2};})();`);
 let liveTarget={},target=liveTarget,face=2,mip=4,disposals=0,resources=0,fail=false,reads=0;
-const views=[], photos=[], tints=[];
+const views=[], photos=[], tints=[], flightBounds=[];
 const renderer={
   shadowMap:{autoUpdate:true,needsUpdate:true},
   getRenderTarget:()=>target,getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>mip,
@@ -29,6 +29,17 @@ const renderer={
     assert(backdrop.isMesh);
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
+    if(model.name==="DreamProp-flight_28"){
+      const min=new kit.Vector3(Infinity,Infinity,Infinity), max=min.clone().negate();
+      model.traverse(node=>{
+        const p=node.geometry.attributes.position;
+        for(let i=0;i<p.count;i++){
+          const point=new kit.Vector3().fromBufferAttribute(p,i);
+          min.min(point);max.max(point);
+        }
+      });
+      flightBounds.push({span:max.clone().sub(min),center:min.add(max).multiplyScalar(.5)});
+    }
     scene.traverse(obj=>{
       if(obj.isMesh) {watch(obj.geometry);watch(obj.material);}
     });
@@ -144,6 +155,33 @@ for(const color of tints) {
 purpleHead.children[1].children[2].onclick();
 assert.deepEqual(tints.at(-1),[0,0,0,0]);
 assert.match(purpleFoot.children[0].textContent,/默认棕色/);
+restored();
+// The cockpit and long tail share one uniform scale despite different material batches.
+const mech={kind:"flight",id:"flight_28",buildingName:"图书馆",name:"鳄鱼机器人",parts:[
+  {shape:"box",size:[1,1,14],at:[2,3,0],color:"#007741",finish:"metal"},
+  {shape:"box",size:[1,1,2],at:[2,3,8],color:"#34FEAB",finish:"glass"},
+  {shape:"box",size:[.2,.3,.4],at:[.5,3,0],radial:4,color:"#BBFF22"}
+]};
+assert.equal(show([mech,item]),mech);
+const [,mechHead,mechCanvas,,mechFoot]=host.children;
+assert.match(mechHead.children[0].textContent,/图书馆.*鳄鱼机器人/);
+assert.match(mechFoot.children[0].textContent,/自定义机甲 · 6 个部件/);
+assert.doesNotMatch(mechFoot.children[0].textContent,/米|undefined/);
+assert(!mechCanvas.hidden && views.at(-1).x<-.75);
+assert.match(mechCanvas.attrs["aria-label"],/图书馆.*鳄鱼机器人.*斜侧/);
+const [fore,oblique,aft]=mechFoot.children[1].children;
+assert.equal(oblique.attrs["aria-pressed"],"true");
+fore.onclick();
+aft.onclick();
+assert.equal(flightBounds.length,3);
+for(const {span,center} of flightBounds) {
+  assert(center.length()<.0001,"center the whole body including glass");
+  assert(Math.abs(span.z-5)<.0001 && Math.abs(span.z/span.y-16)<.0001,"long body stays proportional");
+}
+mechHead.children[1].children[2].onclick();
+assert.match(mechFoot.children[0].textContent,/高 7 米/);
+mechHead.children[1].children[0].onclick();
+assert.equal(oblique.attrs["aria-pressed"],"true");
 restored();
 show([item]);
 show([]);

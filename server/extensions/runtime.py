@@ -320,9 +320,16 @@ class RoomRuntime:
         after = getattr(release.plan, "flights", ()) if release else ()
         flight.check_change(before, after, players)
         if before and after:
-            # Edits and rollback keep each uninterrupted flight on its own clock.
-            release.state.flight_started.update(
-                (k, start) for k, start in self.active.state.flight_started.items() if k in after)
+            # A new look replays only that flight. Migration and recovery have
+            # already set the right clock for changed looks in their own state.
+            now = time.monotonic()
+            for key, start in self.active.state.flight_started.items():
+                if key not in after:
+                    continue
+                if self.active.plan.same_flight_look(release.plan, key):
+                    release.state.flight_started[key] = start
+                elif not rollback and not resume:
+                    release.state.flight_started[key] = now
         restore = rollback and release.plan.script["sdk"] == "2"
         moves, inside, positions, nearby = {}, {}, {}, {}
         if release and not resume:
@@ -396,7 +403,8 @@ class RoomRuntime:
             # Stop the faulty rules, but don't materialize walls around players.
             # Keep only the original flight until a safe recall or disable.
             from . import logic
-            plan = logic.compile_script(flight.demo(self.active.plan.flights))
+            plan = logic.compile_script(flight.demo(self.active.plan.flights,
+                                                    appearances=self.active.plan.flight_appearances))
             safe = Release(self.revision + 1, plan, logic.State(), run=self.revision + 1)
             self._switch(safe, players, discard_failed=True)
 

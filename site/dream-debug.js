@@ -32,10 +32,11 @@
 
   function flightFocus(prev, next) {
     if(!window.__dreamFlight?.focus)return;
-    const ids=s=>new Set((s.buildingFlights ?? (s.buildingFlight ? [s.buildingFlight] : [])).map(f=>f.building));
-    const before=ids(prev), after=ids(next);
-    // Ignore elapsed time and reordering. Keep only the sites that actually change.
-    const frames=[...new Set([...before,...after])].filter(id=>before.has(id)!==after.has(id))
+    const forms=s=>new Map((s.buildingFlights ?? (s.buildingFlight ? [s.buildingFlight] : []))
+      .map(f=>[f.building,JSON.stringify(f.appearance??null)]));
+    const before=forms(prev), after=forms(next);
+    // Ignore elapsed time and reordering. A redesigned craft replays at its site.
+    const frames=[...new Set([...before.keys(),...after.keys()])].filter(id=>before.get(id)!==after.get(id))
       .map(id=>window.__dreamFlight.focus(id)).filter(Boolean);
     if(frames.length<2)return frames[0];
     const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];

@@ -488,6 +488,8 @@ assert(dom.extTakeoff.hidden,"already in the draft");
 assert(!dom.extRecall.hidden,"draft launches can be removed before committing");
 assert.match(dom.extFlightPlan.textContent,/厚德楼②.*16 秒.*原址.*空地.*召回。\n.*楼内.*楼顶/);
 assert.match(dom.extSummary.children[0].textContent,/厚德楼②.*机器人起飞/);
+assert.match(dom.extSummary.children[0].textContent,/默认人形机甲/);
+assert(dom.extGallery.hidden,"no fabricated body for a default takeoff");
 assert.doesNotMatch(dom.extSummary.children[0].textContent,/undefined|已飞离/);
 dom.extPublish.onclick();
 reply("ext_error","楼内还有玩家");
@@ -990,4 +992,54 @@ reply("ext_preview",0,"closed",{changedProps:["lamp"]},cast);
 assert.equal(revealed,2);
 reply("room_kicked");
 assert(dom.extGallery.hidden && !dom.extGallery.open && !dom.extGallery.classList.contains("featured"));
+// A custom building transformation takes priority over other models changed this turn.
+enter("deepseek-flash");
+dom.extOpen.onclick();
+const croc={name:"鳄鱼机器人",parts:[
+  {shape:"box",at:[0,1,0],size:[2,1,12],color:"#177E42"},
+  {shape:"sphere",at:[2,1,1],size:[1,1,1],radial:4,color:"#333333"}
+]};
+const crocDraft={sdk:"2",title:"巨鳄",rules:[{when:"room.start",actions:[
+  sculpture,...batchScript("17").rules[0].actions,{...batchScript("28").rules[0].actions[0],appearance:croc}
+]}]};
+send("图书馆变鳄鱼机器人，体育馆按默认起飞");
+reply("ext_preview",0,"croc",{changedModels:[0,2]},crocDraft);
+assert(dom.extGallery.open);
+assert.deepEqual(models,[{kind:"flight",id:"flight_28",buildingName:"图书馆",...croc},sculpture]);
+assert.deepEqual(JSON.parse(dom.extScript.textContent),crocDraft);
+assert.match(dom.extFlightPlan.textContent,/图书馆.*鳄鱼机器人.*5 个部件.*体育馆.*默认人形机甲/s);
+assert.match(dom.extSummary.children[0].textContent,/图书馆.*鳄鱼机器人.*5 个部件/);
+dom.extInspect.onclick();
+for (const category of [1,4]) {
+  dom.invCategories.children[category].onclick();
+  const content=node=>[node.textContent,...node.children.map(content)].join(" ");
+  assert.match(content(dom.invRows),/体育馆.*默认人形机甲.*图书馆.*鳄鱼机器人.*5 个部件/s);
+}
+press("Escape");
+dom.extPublish.onclick();
+reply("ext_state",fleet(1,flight("17",0),{...flight("28",0),appearance:croc}),[]);
+assert(!dom.extEditor.open);
+assert.match(dom.extFlightLive.textContent,/图书馆.*鳄鱼机器人.*5 个部件.*正在变形起飞/);
+assert.match(dom.extFlightLive.textContent,/体育馆.*默认人形机甲/);
+dom.extOpen.onclick();
+reply("ext_state",fleet(1,flight("17",18000),{...flight("28",18000),appearance:croc}),[]);
+assert.match(dom.extFlightLive.textContent,/图书馆.*鳄鱼机器人.*已飞离/);
+send("换成蓝色机甲");
+const blueDraft=JSON.parse(JSON.stringify(crocDraft));
+const blue=blueDraft.rules[0].actions[2].appearance;
+blue.parts[0].color="#0000FF";
+reply("ext_preview",1,"blue",{changedModels:[2]},blueDraft);
+assert.equal(models[0].parts[0].color,"#0000FF");
+assert.match(dom.extFlightPlan.textContent,/图书馆将更换造型.*重新播放.*保留体育馆/s);
+dom.extPublish.onclick();
+reply("ext_state",fleet(2,flight("17",19000),{...flight("28",0),appearance:blue}),[]);
+assert(!dom.extEditor.open,"restyled flight reopens the view for that building");
+dom.extOpen.onclick();
+send("只调整天气");
+reply("ext_preview",2,"weatherOnly",{changedModels:[]},blueDraft);
+assert(!dom.extGallery.open && !dom.extGallery.hidden);
+assert.doesNotMatch(dom.extFlightPlan.textContent,/重新播放/);
+dom.extPublish.onclick();
+reply("ext_state",fleet(3,flight("17",21000),{...flight("28",2000),appearance:{parts:blue.parts,name:blue.name}}),[]);
+assert(dom.extEditor.open,"unchanged shapes preserve the flight even if JSON field order varies");
 console.log("Room studio: dialogue, voice, publication, rollback, local SDK 1, WorldSpec, owner inventory and patches passed");

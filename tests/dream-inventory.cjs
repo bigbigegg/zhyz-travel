@@ -19,6 +19,7 @@ vm.runInNewContext(code,{window,document,navigator,setTimeout,clearTimeout});
 const api=window.__dreamInventory.mount(panel,{
   chat:()=>chat,busy:()=>false,request:()=>++calls,fill:value=>inputs.push(value),
   flightNotice:()=>"图书馆、体育馆 · 正在变形起飞",
+  flightLook:a=>a.appearance ? "自定义机甲「"+a.appearance.name+"」" : "默认人形机甲",
   locationOf:item=>item.type==="building.transform" ? buildings[item.building].name : item.building ? "厚德楼① "+item.floor+" 层" :
     item.origin==="here" ? "房主身前约 4 米" : item.origin==="target" ? "魔杖命中点" :
     item.origin==="canteen2" ? "二饭堂门廊" : "",
@@ -144,7 +145,7 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   api.sync({...actual,npcLocations:[]});
   assert.equal(api.npcNotice(),"");
   const flight={sdk:"2",title:"机甲",vars:{},rules:[{when:"room.start",actions:[
-    {type:"building.transform",building:"28",form:"robot",motion:"takeoff"},
+    {type:"building.transform",building:"28",form:"robot",motion:"takeoff",appearance:{name:"鳄鱼机器人",parts:[]}},
     {type:"building.transform",building:"17",form:"robot",motion:"takeoff"},
     {type:"object.create",id:"pig",name:"小猪",motion:"walk"}]}]};
   const launch={version:1,revision:8,instance:"here",buildingFlights:["28","17"].map(building=>
@@ -161,6 +162,7 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   assert.match(dom.invActive.textContent,/图书馆、体育馆.*正在变形起飞/);
   switchTo(4);
   assert.match(content(dom.invRows),/图书馆.*机器人起飞.*召回.*体育馆.*机器人起飞.*小猪.*来回走动/s);
+  assert.match(content(dom.invRows),/图书馆.*自定义机甲「鳄鱼机器人」.*体育馆.*默认人形机甲/s);
   assert.doesNotMatch(dom.invActive.textContent,/小猪/,"a declared walk alone is not a live object");
   api.sync({...launch,props:[{id:"pig",name:"小猪",walk:{elapsedMs:220}}]});
   assert.match(dom.invActive.textContent,/小猪.*来回走动/);

@@ -18,7 +18,7 @@ class CapabilityTests(unittest.TestCase):
     def test_compact_json_without_map_payload(self):
         raw = json.dumps(self.catalog, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         self.assertEqual(json.loads(raw), self.catalog)
-        self.assertLessEqual(len(raw.encode()), 4096)
+        self.assertLessEqual(len(raw.encode()), 4608)
         for key in ("map", "smallRooms", "flightBuildings", "scene.target"):
             self.assertIn(key, raw)
         for key in ("center", "pivot", "roots", "CANTEEN2", "FOUNTAIN", "api_key"):

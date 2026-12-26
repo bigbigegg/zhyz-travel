@@ -34,7 +34,8 @@ ACTIONS = {
     "object.remove": ("id",),
 }
 OPTIONAL = {"npc.spawn": ("zone", "name", "appearance"), "objective": ("building", "floor", "zone"),
-            "object.create": ("offset", "name"), "atmosphere": ("particle",)}
+            "object.create": ("offset", "name"), "atmosphere": ("particle",),
+            "building.transform": ("appearance",)}
 MAX_NPCS = 30
 MAX_PLATFORMS = 12
 MAX_PROPS = 8
@@ -185,12 +186,18 @@ def _validate_prop(action):
         raise ValueError("不支持的模型动画")
     if action.get("motion") == "walk" and action["height"] > 3:
         raise ValueError("行走造物高度最多 3 米，请先缩小造物")
-    parts = action["parts"]
+    return _validate_parts(action["parts"])
+
+
+def _validate_parts(parts, *, flight_model=False):
     if type(parts) is not list or not 1 <= len(parts) <= 32:
         raise ValueError("每个模型需要 1 至 32 个部件")
+    optional = ("rotate", "finish", "radial")
+    if flight_model:
+        optional += ("mirrorX", "row")
     total = 0
     for part in parts:
-        _fields(part, ("shape", "at", "size", "color"), ("rotate", "finish", "radial"))
+        _fields(part, ("shape", "at", "size", "color"), optional)
         if part["shape"] not in ("box", "sphere", "cylinder", "cone", "torus", "diamond"):
             raise ValueError("不支持的部件形状")
         if part.get("finish", "matte") not in ("matte", "metal", "glow", "glass"):
@@ -200,14 +207,28 @@ def _validate_prop(action):
         _vector(part["size"], .01, 100)
         if "rotate" in part:
             _vector(part["rotate"], -360, 360)
-        total += _integer(part.get("radial", 1), 1, 16)
+        copies = 1
+        if "row" in part:
+            row = part["row"]
+            _fields(row, ("count", "step"))
+            copies = _integer(row["count"], 1, 16)
+            _vector(row["step"], -200, 200)
+            # Rows include the original. All intermediate centers lie on
+            # the segment between the validated first and last centers.
+            for origin, delta in zip(part["at"], row["step"]):
+                _number(origin + (copies - 1) * delta, -100, 100)
+        if type(part.get("mirrorX", False)) is not bool:
+            raise ValueError("mirrorX 只能是布尔值")
+        if part.get("mirrorX"):
+            copies *= 2
+        total += copies * _integer(part.get("radial", 1), 1, 16)
     if total > 64:
         raise ValueError("每个模型展开后最多 64 个部件")
     return total
 
 
 def _copy_prop(prop):
-    # Only these three fields can contain mutable values inside a validated part.
+    # Copy the mutable vectors without expanding rows, mirrors or radial copies.
     result = prop.copy()
     if "parts" in prop:
         result["parts"] = []
@@ -215,6 +236,8 @@ def _copy_prop(prop):
             copy = dict(part, at=part["at"].copy(), size=part["size"].copy())
             if "rotate" in part:
                 copy["rotate"] = part["rotate"].copy()
+            if "row" in part:
+                copy["row"] = dict(part["row"], step=part["row"]["step"].copy())
             result["parts"].append(copy)
     return result
 
@@ -333,6 +356,10 @@ class Plan:
     max_enemies: int = 0
     intervals: dict = field(default_factory=dict)
     flights: tuple[str, ...] = ()
+    flight_appearances: dict[str, dict] = field(default_factory=dict)
+
+    def same_flight_look(self, other, building):
+        return self.flight_appearances.get(building) == other.flight_appearances.get(building)
 
     @property
     def flying(self):
@@ -392,7 +419,7 @@ class Plan:
             unique = plan.unique_props
 
             def structural_fields(action):
-                if action["type"] == "npc.spawn":
+                if action["type"] in ("npc.spawn", "building.transform"):
                     return {k: v for k, v in action.items() if k != "appearance"}
                 if action["type"] == "atmosphere":
                     return {k: v for k, v in action.items() if k != "particle"}
@@ -498,10 +525,15 @@ def compile_script(script):
                 if event != "room.start" or rule.get("if") or rule.get("repeat"):
                     raise ValueError("只能在无条件且不重复的 room.start 中让建筑起飞")
                 flying = action["building"]
-                if action != flight.action(flying):
+                if any(action[k] != v for k, v in flight.action(flying).items()):
                     raise ValueError("建筑仅支持变为机器人并起飞")
                 if flying in flights:
                     raise ValueError("同一栋建筑不能重复起飞")
+                if "appearance" in action:
+                    look = action["appearance"]
+                    _fields(look, ("name", "parts"))
+                    _text(look["name"], 24, {})
+                    model_costs["flight:" + flying] = _validate_parts(look["parts"], flight_model=True)
                 flights.append(flying)
             elif kind == "voice.say":
                 voices += 1
@@ -650,7 +682,7 @@ def compile_script(script):
     if max_enemies > encounters.MAX_ALIVE:
         raise ValueError("所有组活跃感染者总数最多 10")
     if sum(model_costs.values()) > MAX_MODEL_PARTS:
-        raise ValueError("房间内所有模型展开后最多 192 个部件")
+        raise ValueError(f"房间内所有模型展开后最多 {MAX_MODEL_PARTS} 个部件（含机体、NPC 和造物）")
     if near:
         _validate_near(rules, actions, near)
     if len(timers) > 8 or sum(groups.values()) + max_enemies > MAX_NPCS:
@@ -661,8 +693,12 @@ def compile_script(script):
         count += size
     # Copy only after strict depth and size validation. Action keys stay stable across text edits.
     script, actions, quest = deepcopy((script, actions, quest))
+    # The plan owns the validated models. Keep only clocks in per-tick state.
+    looks = {a["building"]: a["appearance"] for a in actions.values()
+             if a["type"] == "building.transform" and "appearance" in a}
     return Plan(script, locations, handlers, actions, points, offsets, count, tuple(near),
-                quest=quest, max_enemies=max_enemies, intervals=intervals, flights=tuple(flights))
+                quest=quest, max_enemies=max_enemies, intervals=intervals, flights=tuple(flights),
+                flight_appearances=looks)
 
 
 @dataclass
@@ -713,8 +749,9 @@ class State:
 def migrate(old, new, state, now):
     if state.atmosphere_key is not None:
         state.atmosphere(state.atmosphere_key, new.actions[state.atmosphere_key])
-    if old.flights != new.flights:
-        state.flight_started = {k: state.flight_started.get(k, now) for k in new.flights}
+    if old.flights != new.flights or old.flight_appearances != new.flight_appearances:
+        state.flight_started = {k: state.flight_started.get(k, now) if old.same_flight_look(new, k) else now
+                                for k in new.flights}
         state.fired.intersection_update(range(new.gameplay_size()))
         state.fired.update(range(new.gameplay_size(), len(new.script["rules"])))
     prepare_walks(new, state)
@@ -961,7 +998,13 @@ def snapshot(plan, state, now):
             dict(building=k, durationMs=flight.DURATION_MS, elapsedMs=max(0, int((now - state.flight_started[k]) * 1000)))
             for k in plan.flights if k in state.flight_started]
         if len(view["buildingFlights"]) == 1:
+            # The legacy single-building client reads clocks only. Don't send
+            # the potentially large parts array twice on every room update.
             view["buildingFlight"] = view["buildingFlights"][0].copy()
+        for item in view["buildingFlights"]:
+            look = plan.flight_appearances.get(item["building"])
+            if look is not None:
+                item["appearance"] = _copy_prop(look)
     if state.groups:
         view["npcLocations"] = npc_locations(plan, state)
     if plan.max_enemies:

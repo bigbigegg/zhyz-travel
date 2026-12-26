@@ -81,6 +81,7 @@
   }
   function panelCorners(panels,fitPoint) {
     for(const {node,size} of panels.pieces) {
+      if(!node.visible)continue;
       node.updateMatrix();
       const m=node.matrix.elements;
       for(let i=0;i<8;i++) {
@@ -98,15 +99,17 @@
     const [x,cy,z]=block.pivot,[width,height,depth]=block.size;
     const floor=cy-height/2, overview=t>=14.65;
     const turn=ease(0,9,t), ascent=ease(10.8,13.6,t);
-    const angle=overview ? .24-.19*ease(14.65,16,t) : -.42+.64*turn-.38*ascent;
-    const pitch=overview ? .97 : .58-.35*turn-.48*ascent;
+    const angle=overview ? .24-.19*ease(14.65,16,t) : mech.corners ?
+      -.42+(.5+.8*mech.profile)*turn-.26*ascent : -.42+.64*turn-.38*ascent;
+    const pitch=overview ? .97 : .58-.35*turn-.48*ascent+
+      (mech.corners ? (.72-.55*mech.profile)*mech.flat*turn*(1-ascent) : 0);
     const yaw=block.yaw+angle, sa=Math.sin(angle), ca=Math.cos(angle);
     const sp=Math.sin(pitch), cp=Math.cos(pitch);
     const aspect=innerWidth/Math.max(1,innerHeight), fit=1.16/Math.tan(29*Math.PI/180);
     const chase=overview ? 0 : Math.max(0,t-11.12)**2*6;
     const assembled=ease(2.3,7.4,t);
     const y=overview ? Math.max(1,floor) :
-      cy*(1-assembled)+(floor+scale*33+rise)*assembled+scale*9*Math.sin(assembled*Math.PI);
+      cy*(1-assembled)+(floor+scale*(mech.corners?38:33)+rise)*assembled+scale*9*Math.sin(assembled*Math.PI);
     const px=x-Math.sin(block.yaw)*chase, pz=z-Math.cos(block.yaw)*chase;
     let distance=10;
     function fitPoint(u,v,w) {
@@ -122,7 +125,8 @@
       const wake=ease(2.95,6.85,t)*scale;
       const core=(floor+32*scale+rise-y)*ease(1.5,2.95,t);
       const reach=36-8*ease(6.5,8,t), exhaust=20*ease(10.7,11.9,t);
-      for(const side of [-1,1])for(const face of [-1,1])for(const level of [-1,1])
+      if(mech.corners)mech.corners((u,v,w)=>fitPoint(u,v+floor-y,w+chase));
+      else for(const side of [-1,1])for(const face of [-1,1])for(const level of [-1,1])
         fitPoint(side*reach*wake,core+(level*34-(level<0?exhaust:0))*wake,face*11*wake);
       distance*=1+1.5*ease(12.75,14.65,t);
     }
@@ -172,6 +176,10 @@
         continue;
       }
       panelCorners(mech.panels,(a,b,c)=>include(x+a*cy+c*sy,floor+b,z-a*sy+c*cy));
+      if(mech.corners) {
+        mech.corners((a,b,c)=>include(x+a*cy+c*sy,floor+b,z-a*sy+c*cy));
+        continue;
+      }
       const chase=Math.max(0,t-11.12)**2*6, wake=ease(2.95,6.85,t)*mech.scale;
       const reach=(36-8*ease(6.5,8,t))*wake;
       for(const a of [-reach,reach])for(const b of [-12*wake,12*wake])
@@ -249,7 +257,7 @@
       if(f.deferred)return;
       if(first) {
         panels=window.__dreamPanels.build(K,wing.roots,block.pivot,block.yaw,fleet?block.size:null);
-        f.mech=window.__dreamMech.build(K,panels,block.pivot,block.yaw,block.size);
+        f.mech=window.__dreamMech.build(K,panels,block.pivot,block.yaw,block.size,f.appearance);
       }
       f.rise=f.mech.update(t);
       if(first) {
@@ -284,7 +292,8 @@
       }
       const stage=t<1.5?"准备变形":t<4.5?"楼体展开":t<7.9?"机甲组装中":t<10.8?"引擎蓄能":
         t<12?"点火":t<14.65?"正在升空":"回看原址";
-      const title=(wide?group.length+" 栋":leader.block.name)+" · "+stage;
+      const title=(wide?group.length+" 栋":leader.block.name+
+        (leader.appearance?" · "+leader.appearance.name:""))+" · "+stage;
       if(label.textContent!==title)label.textContent=title;
       progress.value=t;
     }
@@ -311,7 +320,9 @@
     for(const [id,flight] of next) {
       const elapsed=Math.max(0,flight.elapsedMs), started=now-elapsed;
       const previous=flights.get(id);
-      if(previous) {
+      const design=JSON.stringify(flight.appearance??null,
+        ["name","parts","shape","at","size","rotate","color","finish","mirrorX","row","count","step","radial"]);
+      if(previous && previous.design===design) {
         if(!previous.done && started<previous.started) {
           previous.started=started;
           if(elapsed>=previous.duration)changed=true;
@@ -319,7 +330,11 @@
         continue;
       }
       const duration=Number.isFinite(flight.durationMs)&&flight.durationMs>0?flight.durationMs:16000;
-      flights.set(id,{id,block:building(id),started,duration,waiting:now,showResult:elapsed<duration});
+      // A redesign owns a fresh timeline. Keep the site hidden and don't
+      // restart any other flight or change the original map's collision.
+      previous?.mech?.dispose();
+      flights.set(id,{id,block:building(id),started,duration,waiting:now,showResult:elapsed<duration,
+        design,appearance:flight.appearance,wing:previous?.wing});
       fresh=true;
       if(elapsed<duration*13/16)auto=true;
     }

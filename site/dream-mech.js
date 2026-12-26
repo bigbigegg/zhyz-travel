@@ -1,5 +1,5 @@
 // Building-local rig. All moving joints use metres, Y up and +Z forward.
-// Each armour batch is authored here. Scripts can select a wing but cannot supply shaders.
+// Both custom and legacy forms use the same fixed material program.
 (() => {
   "use strict";
   const {sin,cos,PI}=Math;
@@ -8,10 +8,121 @@
   const ivory="#F7EAD1", steel="#455673", graphite="#18253C", black="#081727",
     red="#DE4737", amber="#F4B14F", light="#3DF4FF", white="#E1FFFF";
 
-  // Every rig has the same plates in the same order. Only the hierarchy
+  // A custom body has its own silhouette. It never inherits humanoid armour,
+  // sockets or proportions. The real facade folds into the forming core.
+  function authored(K,panels,pivot,yaw,size,appearance) {
+    const model=window.__dreamModel;
+    const root=new K.Group(), rig=new K.Group(), resources=new Set();
+    const scale=Math.max(.55,Math.min(1.55,Math.sqrt(Math.hypot(...size)/70)));
+    const [width,height,depth]=size;
+    root.name="DreamFlight";
+    root.position.set(pivot[0],pivot[1]-height/2,pivot[2]);
+    root.rotation.y=yaw;
+    root.add(rig);
+    function owned(mesh) {
+      mesh.traverse(node=>{
+        if(!node.isMesh)return;
+        resources.add(node.geometry); resources.add(node.material);
+      });
+      return mesh;
+    }
+    function release() {
+      for(const asset of resources)asset.dispose();
+      resources.clear();
+    }
+    let body, rings, jet;
+    const boxes=[];
+    try {
+      body=owned(model.build(K,{fit:"span",height:63,parts:appearance.parts}).mesh);
+      body.traverse(node=>{
+        node.name="DreamFlightBody";
+        node.geometry.computeBoundingBox();
+        boxes.push(node.geometry.boundingBox);
+      });
+      rig.add(body);
+      rings=[0,1,2].map(i=>{
+        const ring=owned(model.rigid(K,[{shape:"torus",at:[0,0,0],size:[2,2,.11],
+          rotate:[90,0,0],color:i===1?amber:light,finish:"glow"}]));
+        ring.name="DreamFlightShockwave";
+        root.add(ring);
+        return ring;
+      });
+      jet=owned(model.rigid(K,[
+        {shape:"cone",at:[0,-6,0],size:[6,13,6],rotate:[180,0,0],color:light,finish:"glow"},
+        {shape:"cone",at:[0,-3,0],size:[6.6,7,6.6],rotate:[180,0,0],color:white,finish:"glow"}
+      ]));
+      jet.name="DreamFlightThrust";
+      jet.position.y=Math.min(...boxes.map(b=>b.min.y))+.4;
+      rig.add(jet);
+    } catch(error) {release();throw error;}
+    const pieces=panels.pieces.map(({node,center,ix,iy,iz})=>{
+      root.add(node);
+      return {node,center,origin:node.quaternion.clone(),side:ix-1,level:iy-1,face:iz*2-1,
+        delay:(ix===1?0:.38)+.18*iy+.25*iz};
+    });
+    function update(t) {
+      const open=ease(1.45,3.95,t), wake=ease(3.1,7.05,t);
+      const charge=ease(9,10.7,t), thrust=ease(10.8,11.64,t), up=Math.max(0,t-11.12);
+      const rise=16*up*up+3.1*up*up*up;
+      const lift=38+1.4*sin(t*1.8)-3*charge*(1-thrust);
+      rig.visible=wake>0;
+      rig.scale.setScalar(scale*Math.max(.001,wake));
+      rig.position.set(0,rise+scale*lift,-up*up*6);
+      rig.rotation.set(.12*(1-wake)+.045*sin(t*1.7)-.42*thrust,
+        .64*(1-wake)-.26*ease(7.1,10.8,t),.048*sin(t*2.1)+.16*thrust);
+      jet.visible=t>9.48;
+      jet.scale.y=(.05+.6*charge+1.3*thrust)*(.95+.08*sin(38*t));
+      for(const {node,center,origin,side,level,face,delay} of pieces) {
+        const k=ease(3.12+delay,6.65+delay,t), fan=open*(1-k);
+        node.visible=k<1;
+        if(!node.visible)continue;
+        node.position.set(center[0]*(1-k)+side*fan*scale*9,
+          mix(center[1]+height/2,rig.position.y,k)+scale*(fan*(16+level*3)+sin(k*PI)*7),
+          center[2]*(1-k)+face*fan*scale*7);
+        node.quaternion.copy(origin);
+        node.rotateZ(-side*.5*fan);
+        node.rotateY(face*side*1.1*fan);
+        node.scale.setScalar(Math.max(.001,1-k));
+      }
+      for(const [i,ring] of rings.entries()){
+        const at=t-.19*i, f=at<8?phase(.6,5.65,at):phase(10.36,12.85,at);
+        ring.visible=f>0 && f<1;
+        ring.position.y=scale*(at<8 ? 2+30*f : 2.6+i*.5);
+        const r=at<8 ? .52*Math.hypot(width,depth)*(1-f)+.05 : 47*scale*f+.1;
+        ring.scale.set(r,.25+.42*sin(PI*f),r);
+      }
+      rig.updateMatrix();
+      return rise;
+    }
+    const point=new K.Vector3();
+    function corners(include) {
+      if(!rig.visible)return;
+      function box(min,max) {
+        for(let i=0;i<8;i++) {
+          point.set((i&1?min:max).x,(i&2?min:max).y,(i&4?min:max).z).applyMatrix4(rig.matrix);
+          include(point.x,point.y,point.z);
+        }
+      }
+      for(const bounds of boxes)box(bounds.min,bounds.max);
+      if(jet.visible)box({x:-3.5,y:jet.position.y-13*jet.scale.y,z:-3.5},{x:3.5,y:jet.position.y+1,z:3.5});
+    }
+    function dispose() {
+      root.removeFromParent();
+      panels.dispose();
+      release();
+    }
+    const span=axis=>Math.max(...boxes.map(b=>b.max[axis]))-Math.min(...boxes.map(b=>b.min[axis]));
+    // Give flatter bodies a view from above, and longer ones a side view.
+    const flat=1-ease(.18,.7,span("y")/63);
+    const profile=ease(.7,1.8,span("z")/Math.max(.1,span("x")));
+    return {root,scale,panels,update,dispose,corners,flat,profile};
+  }
+
+  // Legacy rigs have the same plates in the same order. Only the hierarchy
   // and animation transforms are per building, never the GPU buffers.
   const pools=new WeakMap();
-  function build(K,panels,pivot,yaw,size) {
+  function build(K,panels,pivot,yaw,size,appearance) {
+    if(appearance)return authored(K,panels,pivot,yaw,size,appearance);
     const pool=pools.get(K)||{templates:[],users:0};
     pools.set(K,pool);
     pool.users++;

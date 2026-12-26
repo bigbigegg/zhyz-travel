@@ -348,6 +348,18 @@
   const names=ids=>ids.map(wingName).join("、");
   const flights=s=>s?.buildingFlights ?? (s?.buildingFlight ? [s.buildingFlight] : []);
   const liveWings=()=>flights(state).map(item=>item.building);
+  function flightLook({appearance}) {
+    if (!appearance) return "默认人形机甲";
+    const count=appearance.parts.reduce((n,p)=>n+(p.radial || 1)*(p.row?.count || 1)*(p.mirrorX?2:1),0);
+    return "自定义机甲「"+appearance.name+"」 · "+count+" 个部件";
+  }
+  function flightLabels(items) {
+    const defaults=items.filter(f=>!f.appearance).map(f=>f.building);
+    const custom=items.filter(f=>f.appearance).map(f=>wingName(f.building)+" · "+flightLook(f));
+    if(defaults.length)custom.push(names(defaults)+" · 默认人形机甲");
+    return custom;
+  }
+  const retainedFlight=item=>flights(state).some(f=>inventory.sameFlight(f,item));
   let draftWings, flightTimer, flightSnapshot, menuKey, multi=null;
   const flightEnds=new Map();
   // A draft is the editing base, even after its last transform has been removed.
@@ -368,9 +380,9 @@
   }
   function flightNotice(){
     const now=performance.now(), active=[], away=[];
-    for(const id of liveWings())(now<flightEnds.get(id) ? active : away).push(id);
-    return [active.length && names(active)+" · 正在变形起飞",
-      away.length && names(away)+" · 已飞离，原址保留空地"].filter(Boolean).join("\n");
+    for(const f of flights(state))(now<flightEnds.get(f.building) ? active : away).push(f);
+    return [...flightLabels(active).map(label=>label+" · 正在变形起飞"),
+      ...flightLabels(away).map(label=>label+" · 已飞离，原址保留空地")].join("\n");
   }
   function syncFlight(){
     const snapshot=state?.buildingFlights ?? state?.buildingFlight;
@@ -946,7 +958,7 @@
   }
   function describe(a,keptOrigins) {
     switch (a.type) {
-      case "building.transform": return locationOf(a)+"整栋变成机器人起飞，原址保持空地直到召回";
+      case "building.transform": return locationOf(a)+"整栋变成机器人起飞 · "+flightLook(a)+"，原址保持空地直到召回";
       case "object.create": {
         const motion = {spin:"自转",float:"上下浮动",floatSpin:"浮动并自转",walk:"来回走动"}[a.motion];
         const parts = a.parts?.reduce((n,p) => n+(p.radial || 1),0);
@@ -1010,7 +1022,7 @@
     return trigger+(conditions.length ? "，且 "+conditions.join("、") : "");
   }
   const inventory=window.__dreamInventory.mount(panel,{
-    describe:a=>describe(a),describeRule,locationOf,flightNotice,colorLabel,chat:()=>!!modelName,busy:()=>!!pending,
+    describe:a=>describe(a),describeRule,locationOf,flightNotice,flightLook,colorLabel,chat:()=>!!modelName,busy:()=>!!pending,
     request:()=>available() && socket?.send(JSON.stringify(["ext_inventory",state.instance,state.revision,null])),
     fill(value) {
       if(!available() || pending)return;
@@ -1028,16 +1040,19 @@
     const items = [];
     actions.forEach((action,index)=>{
       const actor = action.type==="npc.spawn" && action.appearance;
-      if (!actor && action.type!=="object.create") return;
+      const flight = action.type==="building.transform" && action.appearance;
+      if (!flight && !actor && action.type!=="object.create") return;
       let order = changedModels ? changedModels.indexOf(index) :
-        actor ? groups.indexOf(action.group) : props.indexOf(action.id);
+        flight ? -1 : actor ? groups.indexOf(action.group) : props.indexOf(action.id);
       if (!changedModels && actor && order>=0) order+=props.length;
-      const model = actor ? {kind:"model",id:"npc_"+action.group,name:action.name || action.group,
+      const model = flight ? {kind:"flight",id:"flight_"+action.building,buildingName:wingName(action.building),
+        name:flight.name,parts:flight.parts} : actor ? {kind:"model",id:"npc_"+action.group,name:action.name || action.group,
         height:actor.height,parts:actor.parts} : action;
-      items.push({model,order,actor:!!actor});
+      const priority=order>=0 || legacy ? (flight ? 0 : 1) : 2;
+      items.push({model,order,priority,actor:!!actor});
     });
     // Keep the entire gallery accessible. Only a changed, displayable model should open it.
-    items.sort((a,b)=>(a.order<0)-(b.order<0) || a.order-b.order || b.actor-a.actor);
+    items.sort((a,b)=>a.priority-b.priority || a.order-b.order || b.actor-a.actor);
     const first = window.__dreamPreview?.show(items.map(item=>item.model)) || items[0]?.model;
     const gallery = $("extGallery");
     gallery.hidden = $("extModels").hidden || !items.length;
@@ -1060,16 +1075,21 @@
     objectPlan.textContent=objects.map(a=>(a.name || a.id)+(a.kind==="poop" ? " · "+colorLabel(a.color) : "")+
       " · "+(a.motion==="walk" ? "来回走动，起点" : "落点")+
       " · "+objectPlace(a,summary.keptOrigins)).join("\n");
-    const selected=actions.filter(a=>a.type==="building.transform").map(a=>a.building);
+    const transforms=actions.filter(a=>a.type==="building.transform");
+    const selected=transforms.map(a=>a.building);
     draftWings=source.sdk==="2" ? selected : null;
     const live=liveWings(), added=selected.filter(id=>!live.includes(id));
-    const removed=live.filter(id=>!selected.includes(id)), kept=live.filter(id=>selected.includes(id));
+    const removed=live.filter(id=>!selected.includes(id));
+    const kept=transforms.filter(retainedFlight).map(a=>a.building);
+    const restyled=selected.filter(id=>live.includes(id) && !kept.includes(id));
     const flightPlan=$("extFlightPlan");
     flightPlan.hidden=!live.length && !selected.length;
     flightPlan.textContent=[
       removed.length && "确认后召回"+names(removed)+"，请所有人先离开原址空地。",
       added.length && names(added)+(added.length>1 ? "将同时" : "将整栋")+"变为机器人起飞，跟拍约 16 秒。原址保持空地，直到召回。\n请所有人先离开楼内、楼顶和原址范围。",
-      kept.length && "保留"+names(kept)+"的起飞状态，原址保持空地直到召回。"
+      restyled.length && names(restyled)+"将更换造型，重新播放变形起飞。",
+      kept.length && "保留"+names(kept)+"的起飞状态，原址保持空地直到召回。",
+      ...flightLabels(transforms)
     ].filter(Boolean).join("\n");
     const actors = actions.filter(a=>a.type==="npc.spawn" && script.sdk==="2");
     const indoors=actors.filter(a=>a.building);
@@ -1204,7 +1224,7 @@
       const justSpawned = a.npcLocations?.length && (changed || !state.npcLocations?.length);
       const recovery = detail === "auto_rollback";
       const follow = changed && !recovery && available() && pending==="ext_publish" && a.version &&
-        flights(a).some(f=>f.elapsedMs<f.durationMs && !liveWings().includes(f.building));
+        flights(a).some(f=>f.elapsedMs<f.durationMs && !retainedFlight(f));
       const cue = changed && available() && (recovery ? "failure" :
         pending === "ext_publish" && a.version ? "publish" : pending === "ext_rollback" ? "rollback" : "");
       const after = changed && available() ? window.__dreamDebug?.begin(room, state, a, socket) : null;

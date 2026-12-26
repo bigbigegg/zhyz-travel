@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const buildingCount=Object.keys(window.__dreamBuildings || {}).length;
-  const flightHelp=buildingCount ? "校园内 "+buildingCount+" 栋独立建筑可整栋变成机器人起飞，原址保持空地直到召回。" : "";
+  const flightHelp=buildingCount ? "校园内 "+buildingCount+" 栋独立建筑可整栋变成机器人起飞，可自定义全身造型，原址保持空地直到召回。" : "";
   const categories = [
     ["实体与物品","组合立体装饰、自定义待机 NPC 的造型，或生成感染者。单名 NPC 可放在房主身前约 4 米或魔杖命中点，成组角色放在指定楼层。",
       "车的外形可以做成摆件，不能驾驶或拾取。背包与装备暂未开放。",
@@ -135,7 +135,7 @@
         if(a.type==="npc.spawn")entry(4,"npc:"+(a.group || ""),a.name || a.group || "幸存者",
           join(["原地待机",locationOf(a) || locationOf(script),a.appearance && "自定义造型 · 高 "+a.appearance.height+" 米"]),ref);
         if(a.type==="building.transform")
-          entry(4,"flight:"+a.building,locationOf(a),"整栋变成机器人起飞 · 原址保持空地直到召回",ref);
+          entry(4,"flight:"+a.building,locationOf(a),"整栋变成机器人起飞 · "+tools.flightLook(a)+" · 原址保持空地直到召回",ref);
         if(a.type==="object.create" && a.motion && a.motion!=="none")
           entry(4,"motion:"+a.id,a.name || a.id,({float:"漂浮",spin:"旋转",floatSpin:"漂浮并旋转",walk:"来回走动"})[a.motion],ref);
         place(a,name);
@@ -497,7 +497,8 @@
       for(const id of ["invActive","invVersion"])$(id).textContent="";
       diff();
     }
-    return {open,back,setDraft,sync,receive,npcNotice};
+    const sameFlight=(a,b)=>a.building===b.building && equal(a.appearance,b.appearance);
+    return {open,back,setDraft,sync,receive,npcNotice,sameFlight};
   }
   window.__dreamInventory={mount};
 })();
