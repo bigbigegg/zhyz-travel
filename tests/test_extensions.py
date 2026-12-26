@@ -464,6 +464,164 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         return [json.loads(record.getMessage().removeprefix("dream_debug ")) for record in log.records
                 if record.getMessage().startswith("dream_debug ")]
 
+    async def publish_guard_draft(self, draft):
+        self.rt.next_change = 0
+        await self.send("ext_publish", draft[3])
+        await self.tick()
+        state = (await self.last("ext_state"))[2]
+        self.assertEqual(state.get("spawned"), 1, state)
+        guard, = state["npcLocations"]
+        self.assertEqual(guard["id"], self.room.extension_npcs[0]["id"])
+        self.assertEqual([guard[k] for k in "xyz"], [self.room.extension_npcs[0][k] for k in "xyz"])
+        return guard
+
+    async def test_guard_template_owner_only_publish_roster_and_proximity_voice(self):
+        peer = await self.connect()
+        await self.join(peer, self.rid)
+        await self.send("ext_preview", {"template": "guard"}, peer)
+        self.assertIn("房主", (await self.last("ext_error", peer))[2])
+        self.assertIsNone(self.rt.draft)
+        await self.send("ext_preview", {"template": "guard"})
+        draft = await self.last("ext_preview")
+        spawn, near = draft[5]["rules"]
+        action, = spawn["actions"]
+        self.assertEqual((spawn["when"], action["origin"], near["when"]), ("room.start", "canteen2", "npc.near"))
+        self.assertEqual(near["group"], action["group"])
+        self.assertTrue(action["appearance"]["parts"])
+        await self.send("ext_publish", draft[3], peer)
+        events = await self.read_until(peer, "ext_error")
+        self.assertIn("房主", events[-1][2])
+        self.assertNotIn("ext_preview", [event[0] for event in events])
+        self.assertIsNone(self.rt.active)
+        self.assertFalse(self.room.extension_npcs)
+        guard = await self.publish_guard_draft(draft)
+        self.assertEqual(guard["appearance"], action["appearance"])
+        self.assertEqual(tuple(guard[k] for k in "xyz"), tuple(world.CANTEEN2))
+        self.assertEqual(guard["place"], "二饭堂门廊")
+        events = await self.read_until(peer, "ext_state")
+        self.assertEqual(events[-1][2]["npcLocations"], [guard])
+        roster = next(event[1] for event in events if event[0] == "list")
+        self.assertIn(guard["id"], [item[0] for item in roster])
+        self.assertNotIn("欢迎", json.dumps(events[-1], ensure_ascii=False))
+        x, y, z = world.CANTEEN2
+        await self.move(peer, [x, y, z + 2])
+        spoken = await self.last("ext_state")
+        self.assertEqual(spoken[4], near["actions"])
+        self.assertIn("欢迎", spoken[4][0]["text"])
+        self.assertEqual(await self.last("ext_state", peer), spoken)
+        late = await self.connect()
+        joined = await self.join(late, self.rid)
+        self.assertEqual(joined["npcLocations"], [guard])
+        self.assertNotIn("欢迎", json.dumps(joined, ensure_ascii=False))
+        # Staying within range does not repeat the line. A fresh approach does.
+        await self.move(peer, [x, y, z + 1])
+        await self.host.send_json(["ping", 17])
+        self.assertNotIn("ext_state", [e[0] for e in await self.read_until(self.host, "pong")])
+        await self.move(peer, [x, y, z + 8])
+        await self.move(peer, [x, y, z + 2])
+        self.assertEqual((await self.last("ext_state"))[4], spoken[4])
+
+    async def test_guard_render_report_counts_actor_and_rejects_invalid_counts(self):
+        await self.publish({"template": "guard"})
+        valid = dict(props=0, terrain=0, actors=1, status="saved")
+        with self.assertLogs("campus", level="INFO") as log:
+            for invalid in (-1, 31, True, "1"):
+                await self.send("ext_render", dict(valid, actors=invalid))
+            await self.send("ext_render", valid)
+            await self.send("ext_render", dict(valid, actors=0))
+            await self.tick()
+        report, = [e for e in self.debug_events(log) if e["stage"] == "render"]
+        self.assertEqual(report["actual"]["actors"], 1)
+        self.assertEqual(report["rendered"]["actors"], 1)
+        self.assertTrue(report["match"])
+
+    @staticmethod
+    def guard_reply(origin, appearance=None):
+        actor = dict(type="npc.spawn", group="岗亭", name="保安", count=1, origin=origin)
+        if appearance is not None:
+            actor["appearance"] = appearance
+        script = dict(sdk="2", title="门岗", vars={}, rules=[
+            dict(when="room.start", actions=[actor]),
+            dict(when="npc.near", group="岗亭", distance=3, actions=[
+                dict(type="voice.say", name="保安", voice="male", text="欢迎来到校园！")])])
+        return dict(answer="确认后，靠近保安就能收到欢迎词。", suggestions=[], script=script)
+
+    async def test_guard_here_uses_pose_at_request_even_when_owner_walks_before_preview(self):
+        start = [10, 1, 20]
+        await self.move(self.host, start)
+        started, finish = asyncio.Event(), asyncio.Event()
+        contexts = []
+
+        async def model(config, messages):
+            contexts.append(json.loads(messages[1]["content"]))
+            started.set()
+            await finish.wait()
+            return self.guard_reply("here")
+
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+                patch.object(bridge.provider, "complete", side_effect=model):
+            await self.send("ext_chat", dict(text="在我面前放一位保安，靠近时说欢迎词"))
+            try:
+                await asyncio.wait_for(started.wait(), 2)
+                await self.move(self.host, [35, 2, 45])
+            finally:
+                finish.set()
+            draft = await self.last("ext_preview")
+            await self.move(self.host, [55, 2, 65])
+            actor = await self.publish_guard_draft(draft)
+        self.assertEqual([actor[k] for k in "xyz"], [10, 1, 24])
+        self.assertTrue(contexts[0]["scene"]["canPlaceHere"])
+        self.assertEqual(len(contexts), 1)
+
+    async def test_guard_wand_repair_edit_and_explicit_move_with_mock_deepseek(self):
+        await self.move(self.host, [0, 0, 0])
+        target = dict(label="二饭堂门廊", point=[12.5, 1, 8.25], npc=None, terrain=None)
+        second = dict(target, point=[-15, 1, 12])
+        custom = dict(height=1.85, parts=self.sculpture("uniform", "制服", "box")["parts"])
+        wrong = self.guard_reply("target")
+        wrong["script"]["rules"][0] = dict(when="building.enter", building="27", floor=1, actions=[
+            dict(type="npc.spawn", group="岗亭", name="保安", building="27", floor=1, count=1)])
+        corrected = self.guard_reply("target")
+        updated = self.guard_reply("target", custom)
+        replies, requests = iter([wrong, corrected, updated, updated]), []
+
+        async def model(req):
+            payload = await req.json()
+            requests.append(payload)
+            message = dict(content=json.dumps(next(replies), ensure_ascii=False))
+            return web.json_response(dict(choices=[dict(message=message, finish_reason="stop")]))
+
+        api = web.Application()
+        api.router.add_post("/chat/completions", model)
+        async with TestServer(api) as server:
+            url = str(server.make_url("/chat/completions"))
+            with patch.object(bridge.provider, "DEEPSEEK_URL", url), patch.dict(
+                    os.environ, WORLD_AGENT_URL=url, WORLD_AGENT_MODEL="deepseek-flash"):
+                draft = await self.chat("二饭堂门廊这里放一位保安，靠近他说欢迎词", target)
+                self.assertEqual(len(requests), 2)
+                self.assertIn("target", requests[1]["messages"][-1]["content"])
+                first = await self.publish_guard_draft(draft)
+                self.assertEqual([first[k] for k in "xyz"], target["point"])
+                self.assertEqual(first["origin"], "target")
+                hit = dict(target, npc=first["id"], point=[12.5, 2.4, 8.25])
+                changed = await self.chat("给保安换件制服，位置不变", hit)
+                self.assertTrue(changed[4]["preserve"])
+                edited = await self.publish_guard_draft(changed)
+                self.assertEqual(edited["appearance"], custom)
+                self.assertEqual(edited["id"], first["id"])
+                self.assertEqual([edited[k] for k in "xyz"], target["point"])
+                moved = await self.publish_guard_draft(await self.chat("把保安挪到这里", second))
+                self.assertEqual([moved[k] for k in "xyz"], second["point"])
+                self.assertEqual(moved["appearance"], custom)
+        self.assertEqual(len(requests), 4)
+        scenes = [json.loads(p["messages"][1]["content"])["scene"] for p in requests]
+        self.assertEqual(scenes[2]["target"]["group"], "岗亭")
+        for payload, scene in zip(requests, scenes):
+            self.assertEqual(payload["model"], "deepseek-flash")
+            self.assertNotIn("npcLocations", scene["live"])
+            self.assertNotIn("point", scene["target"])
+            self.assertNotIn("8.25", json.dumps(scene))
+
     async def test_dream_diagnostics_repair_preview_and_release_without_user_text(self):
         # A named landmark needs no player pose. A later failed request must not
         # associate the earlier draft with the wrong turn at publication.

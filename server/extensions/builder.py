@@ -138,6 +138,13 @@ def source(plan):
 
 
 async def preview(request, current, *, local_client=False):
+    if request == {"template": "guard"}:
+        return validate(dict(sdk="2", title="二饭堂 · 门廊保安", vars={}, rules=[
+            dict(when="room.start", actions=[
+                dict(type="npc.spawn", group="门岗", name="保安", count=1, origin="canteen2")]),
+            dict(when="npc.near", group="门岗", distance=4, repeat=True, actions=[
+                dict(type="voice.say", name="保安", voice="male", text="欢迎来到二饭堂，祝你用餐愉快！")])
+        ]))
     if request == {"template": "outbreak"}:
         return validate(worldspec.outbreak())
     if request == {"template": "rain-night"}:
@@ -182,6 +189,17 @@ def validate(script):
     if isinstance(script, dict) and script.get("sdk") == "2":
         from . import logic
         plan = logic.compile_script(script)
+        # The validated plan owns a private copy. Expand the preset before
+        # preview so the editor, renderer and future edits see the same model.
+        guards = [a for a in plan.actions.values() if a["type"] == "npc.spawn"
+                  and "保安" in a.get("name", "") and "appearance" not in a]
+        if guards:
+            from .characters import guard_appearance
+            for action in guards:
+                action["appearance"] = guard_appearance()
+            plan = logic.compile_script(plan.script)
+            if len(json.dumps(plan.script, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_SCRIPT_BYTES:
+                raise ValueError("加入保安造型后脚本超过 48 KiB，请精简部件或角色")
         return plan, logic.simulate(plan)
     plan = compile_script(script)
     report = simulate(plan)

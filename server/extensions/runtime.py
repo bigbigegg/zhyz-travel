@@ -198,6 +198,7 @@ class RoomRuntime:
         self.positions = {}
         self.nearby = {}
         self.check_near = False
+        self._near_chain = set()
         self.pending = set()
         self.new_release = False
         self.paused_at = None
@@ -262,7 +263,7 @@ class RoomRuntime:
         resume = False
         if plan.script["sdk"] == "2":
             from . import logic
-            resume = self.compatible(plan, target)
+            resume = self.compatible(plan, target, placements)
             if resume:
                 state = self.active.state.copy()
                 logic.migrate(self.active.plan, plan, state, time.monotonic())
@@ -290,10 +291,12 @@ class RoomRuntime:
         self.draft = None
         self.dialogue.clear()
 
-    def compatible(self, plan, target=None):
+    def compatible(self, plan, target=None, placements=None):
         return bool(self.active and self.active.plan.script["sdk"] == plan.script["sdk"]
                     and (target is None or target == getattr(self.active.state, "target", None))
-                    and self.active.plan.compatible(plan))
+                    and self.active.plan.compatible(plan)
+                    and all(self.active.state.placements.get(key) == point
+                            for key, point in (placements or {}).items() if key[0].startswith("npc:")))
 
     def choose(self, pid, value):
         if not self.active or self.active.plan.script["sdk"] != "2" or self.choice:
@@ -339,6 +342,7 @@ class RoomRuntime:
         self.positions, self.nearby = positions, nearby
         self.pending.clear()
         self.check_near = False
+        self._near_chain.clear()
         if release and not restore:
             self.pending.update(("room.start", "player.enter"))
 
@@ -407,22 +411,56 @@ class RoomRuntime:
         return messages if changed else None
 
     @staticmethod
-    def _near(plan, state, pos):
-        return {(key, distance) for key, distance in plan.near
-                if (item := state.props.get(key))
-                and math.dist(pos, (item["x"], item["y"], item["z"])) <= distance}
+    def _near_points(plan, state):
+        from . import logic
+        points = {key: [(item["x"], item["y"], item["z"])] for key, item in state.props.items()}
+        if state.groups and "npc.near" in plan.handlers:
+            for _, action, _, point in logic.npc_slots(plan, state):
+                points.setdefault("npc:" + action["group"], []).append(point)
+        return points
+
+    @classmethod
+    def _near(cls, plan, state, pos, points=None):
+        if points is None:
+            points = cls._near_points(plan, state)
+        # All radii for one group share the nearest eligible actor. Exclude
+        # other floors before taking the minimum, even for large radii.
+        nearest, inside = {}, set()
+        for key, distance in plan.near:
+            if key not in nearest:
+                actor = key.startswith("npc:")
+                nearest[key] = min((math.dist(pos, p) for p in points.get(key, ())
+                                    if not actor or abs(pos[1] - p[1]) <= 2.5 + 1e-6), default=math.inf)
+            if nearest[key] <= distance + 1e-6:
+                inside.add((key, distance))
+        return inside
 
     def _approaches(self, plan, state):
+        from . import logic
         # Detect crossings per player, coalescing simultaneous entries for the
         # same room rule. Standing still or rotating in place cannot re-fire it.
-        self.positions.update(self.moves)
+        if not self.check_near:
+            self._near_chain.clear()
         entered = set()
-        for pid, pos in (self.positions if self.check_near else self.moves).items():
-            current = self._near(plan, state, pos)
-            entered.update(current.difference(self.nearby.get(pid, ())))
+        points = self._near_points(plan, state)
+        positions = self.positions | self.moves if self.check_near else self.moves
+        for pid, pos in positions.items():
+            current = self._near(plan, state, pos, points)
+            crossings = current.difference(self.nearby.get(pid, ()))
+            # A stationary spawn/remove cycle consumes each (key, radius) at
+            # most once. Still record membership, so only a real reentry fires.
+            if not crossings.isdisjoint(self._near_chain) and pid in self.positions:
+                previous = self.positions[pid]
+                # A player moving within a newly respawned radius is still
+                # inside. Preserve genuine crossings by other moving players.
+                prior = current if previous == pos else self._near(plan, state, previous, points)
+                crossings.difference_update(self._near_chain & prior)
+            entered.update(crossings)
             self.nearby[pid] = current
+        self.positions.update(self.moves)
+        self._near_chain.update(entered)
         self.check_near = False
-        return [("object.near", None, None, None, key) for key in plan.near if key in entered]
+        return [logic.near_event(key) for key in plan.near if key in entered]
 
     @staticmethod
     def _locate(plan, pos, before):
@@ -472,12 +510,13 @@ class RoomRuntime:
             encounters.expire(state, now)
         voices = []
         messages = logic.dispatch(plan, state, events, now, voices=voices)
-        if plan.near and state.props != old.props:
-            # A spawn can cover a stationary player. Recheck on the following
-            # tick, never recursively dispatch chains of proximity rules.
-            self.check_near = not any(e[0] == "object.near" for e in events)
+        if plan.near and (state.props != old.props or state.groups != old.groups):
+            # A spawn can cover a stationary player, including one created
+            # by another proximity rule. Recheck only on the following tick.
+            self.check_near = bool(self.positions)
+            live = state.props.keys() | {"npc:" + group for group in state.groups}
             for keys in self.nearby.values():
-                keys.difference_update({key for key in keys if key[0] not in state.props})
+                keys.difference_update({key for key in keys if key[0] not in live})
         if time.thread_time() - start > .005:
             raise RuntimeError("扩展计算超时")
         if state.options != old.options:

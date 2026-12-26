@@ -3,15 +3,15 @@
 (() => {
   "use strict";
   const categories = [
-    ["实体与物品","用六种几何体拼造装饰，也能放置待机 NPC 或生成感染者。",
+    ["实体与物品","组合立体装饰、自定义待机 NPC 的造型，或生成感染者。单名 NPC 可放在房主身前约 4 米或魔杖命中点，成组角色放在指定楼层。",
       "车的外形可以做成摆件，不能驾驶或拾取。背包与装备暂未开放。",
-      "在我前方造一架红白火箭，加上三个蓝色舷窗。"],
+      "在我身前 4 米放一名穿深蓝制服、戴大檐帽的保安，让我能看见他的造型。"],
     ["空间与区域","用魔法棒选定落点，搭桥、斜坡和浮岛。按楼层或室内房间设置范围。",
       "一中底图只读。不能拆楼、挖洞、传送或自由圈地。装饰物不能承重。",
       "从我脚下向北搭一条长 12 米、宽 4 米、升高 3 米的玻璃斜坡。"],
-    ["事件与触发器","进入室内、走近造物、选择选项或计时结束时触发动作。",
+    ["事件与触发器","进入室内、走近角色或造物、选择选项或计时结束时触发动作。",
       "进入楼层按已标注的室内空间判断。指向物体用于编辑，不能当作点击事件。",
-      "首次走进厚德楼①一层的办公室时，向全队广播「欢迎回来」。"],
+      "在二饭堂门廊放一名保安，第一次有人走到他 4 米内时，让他说「欢迎回来」。"],
     ["时间与调度","设置一次倒计时、周期计时或取消计时。到时可以触发下一幕。",
       "不支持日历提醒、跨房定时或离线补刷。",
       "玩法开始十秒后，让天空飘起雪花。"],
@@ -82,6 +82,8 @@
     }
     function place(a,ref) {
       if(a.building)entry(1,JSON.stringify([a.building,a.floor,a.zone]),locationOf(a),"已标注室内空间",ref);
+      if(a.type==="npc.spawn" && a.origin)
+        entry(1,"npc:"+a.origin,locationOf(a),"单名待机角色 · "+(a.name || a.group),ref);
     }
     function variable(key,ref) {
       if(key && Object.hasOwn(script.vars || {},key))
@@ -125,7 +127,8 @@
             "接触扣 "+a.damage+" 血","冷却 "+a.cooldownSeconds+" 秒","存活 "+a.lifetimeSeconds+" 秒"]),ref);
           variable(a.counter,ref);
         }
-        if(a.type==="npc.spawn")entry(4,"npc:"+(a.group || ""),a.name || a.group || "幸存者","原地待机",ref);
+        if(a.type==="npc.spawn")entry(4,"npc:"+(a.group || ""),a.name || a.group || "幸存者",
+          join(["原地待机",locationOf(a) || locationOf(script),a.appearance && "自定义造型 · 高 "+a.appearance.height+" 米"]),ref);
         if(a.type==="object.create" && a.motion && a.motion!=="none")
           entry(4,"motion:"+a.id,a.name || a.id,({float:"漂浮",spin:"旋转",floatSpin:"漂浮并旋转"})[a.motion],ref);
         place(a,name);
@@ -137,9 +140,14 @@
       const link=ref+" → "+effects.join("；");
       if(rule.timer)entry(3,"timer:"+rule.timer,rule.timer,"",link);
       if(rule.object)groups[0].get("action:object.create:"+rule.object)?.refs.add(link);
+      if(rule.when==="npc.near") {
+        groups[0].get("action:npc.spawn:"+rule.group)?.refs.add(link);
+        groups[4].get("npc:"+rule.group)?.refs.add(link);
+      }
       for(const a of rule.actions) {
         if(a.type==="terrain.create")groups[1].get("action:terrain.create:"+a.origin)?.refs.add(link);
         if(a.type==="wave.clear")groups[0].get("action:wave.spawn:"+a.group)?.refs.add(link);
+        if(a.type==="npc.remove")groups[0].get("action:npc.spawn:"+a.group)?.refs.add(link);
       }
     }
     if(world(source)) {
@@ -243,7 +251,7 @@
         border-color:#79d7c752;background:#183741;text-align:left;white-space:normal}
       #extEditor #invExample:hover{background:#174c52}
       #extEditor #invAlternative,#invHint,#invActive{font-size:13px;color:var(--sub)}
-      #invActive:not(:empty){margin-top:10px;color:var(--mint)}
+      #invActive:not(:empty){margin-top:10px;color:var(--mint);white-space:pre-line}
       #invRows{margin-top:16px;border-top:1px solid var(--rim)}
       #dreamInventory small{font-weight:500;letter-spacing:normal}
       #invRows article{padding:14px 0;border-bottom:1px solid var(--rim);white-space:pre-line}
@@ -346,6 +354,19 @@
       }
       box.append(details);
     }
+    function npcNotice(full=false) {
+      const actors=state?.npcLocations;
+      if(!actors?.length)return "";
+      const lines=actors.slice(0,full ? actors.length : 1).map(npc=>{
+        const location=npc.place || tools.locationOf(npc) ||
+          ([npc.x,npc.y,npc.z].every(Number.isFinite) ? "坐标 "+[npc.x,npc.y,npc.z].map(Math.round).join("，") : "已出现");
+        return (npc.name || npc.group)+" · "+location;
+      });
+      if(!full && actors.length>1)lines[0]+=" 等 "+actors.length+" 名角色";
+      const indoor=actors.some(npc=>npc.building);
+      lines.push("回到游戏查看角色导航"+(indoor ? "，楼内角色可点「前往角色门外」。" : "。"));
+      return lines.join("\n");
+    }
     function status() {
       const out=$("invActive");
       out.textContent="";
@@ -360,6 +381,7 @@
       if(selected===1 && state.terrain?.length)parts.push("已搭建 "+state.terrain.map(p=>p.id).join("、"));
       if(selected===3)for(const [key,n] of Object.entries(state.timers || {}))parts.push(key+" 剩余 "+n+" 秒");
       if(selected===7)for(const [key,n] of Object.entries(state.vars || {}))parts.push(key+" = "+n);
+      if([0,1,4].includes(selected))parts.push(npcNotice(true));
       if(parts.some(Boolean))out.textContent="最近同步 · "+join(parts);
     }
     function draw() {
@@ -460,7 +482,7 @@
       for(const id of ["invActive","invVersion"])$(id).textContent="";
       diff();
     }
-    return {open,back,setDraft,sync,receive};
+    return {open,back,setDraft,sync,receive,npcNotice};
   }
   window.__dreamInventory={mount};
 })();

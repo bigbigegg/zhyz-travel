@@ -56,6 +56,14 @@
               half:[(x1-x0)/2,(y1-y0)/2,(z1-z0)/2]};
     }
     if (prop) return prop;
+    const actor = changed(prev.npcLocations, next.npcLocations);
+    if (actor) {
+      const height = actor.appearance?.height || 1.8;
+      // Clip foreground ceilings above a covered entrance or an indoor NPC.
+      const radius = actor.appearance && window.__dreamModel?.radius ?
+        window.__dreamModel.radius(actor.appearance) : height*.35;
+      return {x:actor.x, y:actor.y, z:actor.z, height, yaw:0, half:[radius,height/2,radius]};
+    }
     const deck = changed(prev.terrain, next.terrain);
     if (deck) return {x:deck.x+deck.dx*deck.length/2, y:deck.y, z:deck.z+deck.dz*deck.length/2,
       height:Math.max(deck.length*.55,deck.width*.55,deck.rise,3)};
@@ -97,7 +105,11 @@
     status.textContent = enabled ? "正在生成三视角对照图…" : "本次未拍摄";
     return async () => {
       const actual = counts();
-      const missing = actual.props !== (next.props?.length || 0) || actual.terrain !== (next.terrain?.length || 0);
+      const actors = next.npcLocations?.filter(item=>item.appearance).length || 0;
+      const loaded = window.__dreamActors?.loaded() || 0;
+      if (actors || loaded) actual.actors = loaded;
+      const missing = actual.props !== (next.props?.length || 0) || actual.terrain !== (next.terrain?.length || 0)
+        || actors !== loaded;
       let outcome = "off";
       try {
         if (!enabled) return;
@@ -128,7 +140,7 @@
           if (outcome === "saved") status.textContent = "修订 " + next.revision + " · 已保存 3 组对照图";
           if (outcome === "upload_failed") status.textContent = "对照图保存未完成，仅本机可查看";
           if (outcome === "capture_failed") status.textContent = "拍摄未完成，未保存对照图";
-          if (missing) status.textContent = "场景物体未全部加载 · " + status.textContent;
+          if (missing) status.textContent = (actors !== loaded ? "角色造型未全部加载" : "场景物体未全部加载") + " · " + status.textContent;
           socket.send(JSON.stringify(["ext_render",session,next.revision,{...actual,status:missing?"render_failed":outcome}]));
         }
       }

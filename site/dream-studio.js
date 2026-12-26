@@ -61,6 +61,7 @@
       <aside>
         <div class="extRow"><strong>当前房间</strong><span id="extVersion"></span></div>
         <div id="extCurrent"></div>
+        <div id="extNpcLive" role="status" hidden></div>
         <div class="extRow" id="extControls">
           <button id="extReplay" hidden>再玩一局</button><button id="extRollback"></button><button id="extDisable">停用玩法</button>
         </div>
@@ -80,12 +81,15 @@
           </svg>
           <h3 id="extEmptyTitle">等待第一份草稿</h3>
           <p id="extEmptyNote">草稿可以反复修改。只有你确认发布后，房间里的所有人才会看到变化。</p>
+          <button id="extGuard" type="button">预览「二饭堂门廊保安」</button>
+          <p id="extGuardNote">二饭堂正门 · 靠近保安触发问候</p>
           <button id="extRain">预览《雨夜突围》</button>
           <p id="extRainNote">厚德楼① · 追击探索 · 雨夜旁白</p>
         </div>
         <div id="extDraft" hidden>
           <div class="extRow"><strong>草稿预览</strong><span id="extStats"></span></div>
           <h3 id="extTitle"></h3>
+          <div id="extNpcPlan" hidden></div>
           <button id="extInspect">分类查看草稿与能力边界</button>
           <div id="extDiff" hidden></div>
           <p id="extPermissions" hidden></p>
@@ -206,6 +210,11 @@
     #extSharing,#extKeys,#extStats,#extMigration{font-size:12px;color:var(--sub)}
     #extSharing{margin-top:8px}
     #extCurrent{margin:8px 0 10px;color:#bfd0da;font-size:13px}
+    #extNpcPlan,#extNpcLive{font-size:13px;line-height:1.6;padding:8px 11px;margin:6px 0;
+      border-left:3px solid currentColor;border-radius:3px 9px 9px 3px;white-space:pre-line}
+    #extNpcLive{color:var(--mint);background:#12303a}
+    #extNpcPlan{color:#ffda91;background:#3a3028}
+    #extEditor aside:has(#extDraft:not([hidden])) #extNpcLive{display:none}
     #extEditor #extControls{justify-content:start;flex-wrap:wrap;border-bottom:1px solid var(--rim);padding-bottom:14px}
     #extEditor #extReplay{color:var(--mint);border-color:#79d7c758}
     #extEditor #extDisable{color:#ffb497}
@@ -228,8 +237,9 @@
     }
     #extEmpty{margin:auto;text-align:center;max-width:18em;padding:20px 4px}
     #extEmpty svg{width:min(100%,215px);color:#7dddc7;margin-bottom:12px}
-    #extEditor #extRain{margin-top:18px;border-color:#7dddc76b;color:var(--mint);background:#163444}
-    #extEditor #extRainNote{font-size:12px;margin-top:5px}
+    #extEditor :is(#extRain,#extGuard){margin-top:14px;width:100%;min-height:42px;white-space:normal;
+      border-color:#7dddc76b;color:var(--mint);background:#163444}
+    #extEditor :is(#extRainNote,#extGuardNote){font-size:12px;margin-top:4px}
     #extDraft{padding:18px 5px 8px 0}
     #extTitle{margin-top:12px!important}
     #extSummary{padding-left:20px;font-size:13px;color:#c1d7e7}
@@ -253,6 +263,8 @@
       #extEditor .extColumns{display:block;overflow:auto}
       #extEditor #extChat{height:max(410px,75dvh)}
       #extEditor aside{border-top:1px solid var(--rim)}
+      #extEmpty{width:100%;max-width:26em;padding-block:12px}
+      #extEmpty svg{display:none}
       #extRoom{display:none}
     }
     #extQuest,#extToast{background:var(--dfPanel);border-left:3px solid var(--dfMint);
@@ -388,7 +400,7 @@
     draft = null;
     $("extDraft").hidden = $("extApply").hidden = true;
     $("extEmpty").hidden = false;
-    for (const id of ["extScript","extTitle","extStats","extMigration","extPermissions"]) $(id).textContent = "";
+    for (const id of ["extScript","extTitle","extStats","extMigration","extPermissions","extNpcPlan"]) $(id).textContent = "";
     window.__dreamPreview?.show([]);
     window.__dreamVoice?.preview([]);
     $("extSummary").replaceChildren();
@@ -430,6 +442,10 @@
     if (!available() && panel.open) panel.close();
     quest.hidden = !state?.version || state.sdk === "2" || !state.goal;
     marker.hidden = true;
+    const npcNotice = available() && state.version ? inventory.npcNotice() : "";
+    const live = $("extNpcLive");
+    live.hidden = !npcNotice;
+    if(live.textContent!==npcNotice)live.textContent=npcNotice;
     if (!state) return;
     const {version, previous, name, count, goal, visited, title} = state;
     $("extRoom").textContent = "#" + room + " · 游戏仍在继续";
@@ -632,6 +648,7 @@
   $("extGenerate").onclick = submit;
   $("extOutbreak").onclick = () => send("ext_preview",{template:"outbreak"},"预览示例 · 厚德楼① · 丧尸探索");
   $("extRain").onclick = () => send("ext_preview",{template:"rain-night"},"预览《雨夜突围》");
+  $("extGuard").onclick = () => send("ext_preview",{template:"guard"},"预览「二饭堂门廊保安」");
   $("extPublish").onclick = () => { if (draft) send("ext_publish", draft); };
   $("extRollback").onclick = () => send("ext_rollback", null);
   $("extReplay").onclick = () => { if(canReplay())send("ext_replay", null); };
@@ -641,13 +658,17 @@
   const hooks = {"room.start":"玩法启用", "player.enter":"玩家加入", "player.leave":"玩家离开",
     "player.move":"玩家移动", "player.death":"玩家阵亡", "zone.enter":"进入房间",
     "zone.leave":"离开房间", "building.enter":"进入本层室内", "npc.spawn":"NPC 出现",
-    "quest.complete":"探索完成", "timer":"计时结束", "player.choice":"玩家选择","object.near":"靠近"};
+    "quest.complete":"探索完成", "timer":"计时结束", "player.choice":"玩家选择","object.near":"靠近","npc.near":"靠近角色"};
   const lights = {normal:"日光", night:"夜色", sunset:"黄昏", dream:"梦境"};
   const effects = {clear:"晴空", stars:"星雨", snow:"飘雪", rain:"下雨", fireflies:"萤火虫"};
   const permissions = {"map.read":"读取室内地图","enemy.spawn":"生成感染者","enemy.chase":"同室追逐",
     "enemy.contact":"接触扣血","quest.explore":"探索计数","clock.use":"计时","state.write":"写入本局数值",
     "ui.notify":"发送通知","environment.set":"切换环境"};
   function locationOf(item) {
+    if(item.type==="npc.spawn" && item.origin==="here")return "房主身前约 4 米";
+    if(item.type==="npc.spawn" && item.origin==="target")return "魔杖命中点";
+    if(item.type==="npc.spawn" && item.origin==="canteen2")return "二饭堂门廊";
+    if(item.type==="npc.spawn" && item.origin==="fountain")return "创美泉";
     const place = item.building ? (catalog[item.building]?.name || item.building) + " " + item.floor + " 层" : "";
     return place + (item.zone ? " 第 " + item.zone + " 间" : "");
   }
@@ -683,7 +704,11 @@
       case "wave.clear": return "清除感染者组「"+a.group+"」";
       case "quest.start": return "全队在 "+locationOf(a)+" 探索 "+a.count+" 间不同房间"+
         (a.countEntry ? "，计入进入时所在房间" : "")+" · "+a.text;
-      case "npc.spawn": return locationOf(a) + " 出现 " + a.count + " 名" + (a.name || a.group || "待机幸存者");
+      case "npc.spawn": {
+        const appearance=a.appearance;
+        const detail=appearance ? " · 自定义造型，高 "+appearance.height+" 米" : "";
+        return (locationOf(a) || "本层室内")+" 出现 "+a.count+" 名"+(a.name || a.group || "幸存者")+detail;
+      }
       case "npc.remove": return "移除" + (a.group || "全部扩展 NPC");
       case "quest.create": return "全队探索 " + a.count + " 间";
       case "ui.broadcast": return "广播「" + a.text + "」";
@@ -694,14 +719,16 @@
     }
   }
   function describeRule(rule,script) {
-    let choice=rule.choice, object=rule.object;
-    if(choice || object)for(const r of script.rules)for(const a of r.actions) {
+    let choice=rule.choice, object=rule.object, actor=rule.group;
+    if(choice || object || actor)for(const r of script.rules)for(const a of r.actions) {
       if(a.type==="choices")choice=a.options.find(o=>o.id===rule.choice)?.text || choice;
       if(a.type==="object.create" && a.name && a.id===rule.object)object=a.name;
+      if(a.type==="npc.spawn" && a.name && a.group===rule.group)actor=a.name;
     }
     const trigger=[rule.repeat ? "每次" : "首次",hooks[rule.when] || rule.when,
       locationOf(script.sdk==="1" && /^(building|zone)\./.test(rule.when) ? {...script,zone:rule.zone} : rule),
-      rule.when==="object.near" && "「"+object+"」"+rule.distance+" 米内",rule.timer,choice].filter(Boolean).join(" ");
+      rule.when==="object.near" && "「"+object+"」"+rule.distance+" 米内",
+      rule.when==="npc.near" && "「"+actor+"」"+rule.distance+" 米内",rule.timer,choice].filter(Boolean).join(" ");
     const conditions=(rule.if || []).map(c=>c.quest ?
       ({inactive:"探索尚未开始",active:"探索进行中",complete:"探索已完成"})[c.quest] : c.var+" "+c.op+" "+c.value);
     return trigger+(conditions.length ? "，且 "+conditions.join("、") : "");
@@ -725,6 +752,18 @@
     $("extClear").textContent = "放弃草稿并清空对话";
     const actions = script.rules.flatMap(r=>r.actions);
     const models = actions.filter(a=>a.type==="object.create" && a.kind==="model");
+    const actors = actions.filter(a=>a.type==="npc.spawn" && script.sdk==="2");
+    const portraits = actors.filter(a=>a.appearance).map(a=>({
+      kind:"model",id:"npc_"+a.group,name:a.name || a.group,height:a.appearance.height,parts:a.appearance.parts
+    }));
+    const indoors=actors.filter(a=>a.building);
+    const plan=$("extNpcPlan");
+    plan.hidden=!actors.length;
+    const places=[...new Set([...indoors,...actors].map(locationOf))];
+    plan.textContent=!actors.length ? "" : "角色落点 · "+places.slice(0,2).join("、")+
+      (places.length>2 ? "等 "+places.length+" 处" : "")+
+      (indoors.length ? "\n楼内角色按指定楼层生成，可能不在眼前。触发后回到游戏，点「前往角色门外」。" :
+       "\n角色出现后，回到游戏查看导航。");
     const lines = actions.filter(a=>a.type==="voice.say");
     const stats = [script.rules.length+" 条规则"];
     if(source.format==="dream.world/v1")stats.unshift("世界 v"+source.version);
@@ -733,7 +772,7 @@
     if (summary.count) stats.push("最多 "+summary.count+" 名 NPC");
     if (summary.maxEnemies) stats.push("最多 "+summary.maxEnemies+" 名感染者");
     $("extStats").textContent = stats.join(" · ");
-    window.__dreamPreview?.show(models);
+    window.__dreamPreview?.show([...portraits,...models]);
     window.__dreamVoice?.preview(lines);
     $("extTitle").textContent = script.sdk === "2" ? script.title : locationOf(script);
     const requested=source.permissions?.request || [];
@@ -829,6 +868,7 @@
     }
     if (cmd === "ext_state" && a.instance === state?.instance) {
       const changed = state.revision !== a.revision;
+      const justSpawned = a.npcLocations?.length && (changed || !state.npcLocations?.length);
       const recovery = detail === "auto_rollback";
       const cue = changed && available() && (recovery ? "failure" :
         pending === "ext_publish" && a.version ? "publish" : pending === "ext_rollback" ? "rollback" : "");
@@ -860,6 +900,7 @@
         }
       }
       render();
+      if (available() && justSpawned) line("note",inventory.npcNotice());
       if (c?.length) window.__dreamVoice?.play(c);
       else if (cue) window.__dreamVoice?.cue(cue);
       after?.();

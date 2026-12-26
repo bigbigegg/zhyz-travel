@@ -57,13 +57,21 @@ def _render_report(room, data):
             or data[2] != rt.revision or rt.render_revision == rt.revision):
         return
     value = data[3]
-    if (type(value) is not dict or value.keys() != {"props", "terrain", "status"}
+    if (type(value) is not dict or value.keys() - {"actors"} != {"props", "terrain", "status"}
+            or type(value.get("actors", 0)) is not int or not 0 <= value.get("actors", 0) <= logic.MAX_NPCS
             or type(value["props"]) is not int or not 0 <= value["props"] <= logic.MAX_PROPS
             or type(value["terrain"]) is not int or not 0 <= value["terrain"] <= logic.MAX_PLATFORMS
             or value["status"] not in RENDER_STATUSES):
         return
     rt.render_revision = rt.revision
     actual, rendered = _counts(rt), dict(props=value["props"], terrain=value["terrain"])
+    models = 0
+    if rt.active and isinstance(rt.active.plan, logic.Plan):
+        cast = (rt.active.plan.actions[k] for k in rt.active.state.groups.values())
+        models = sum(a["count"] for a in cast if "appearance" in a)
+    if models or "actors" in value:
+        actual["actors"] = models
+        rendered["actors"] = value.get("actors", 0)
     _debug(room, "render", turn=rt.release_turn, status=value["status"],
            rendered=rendered, actual=actual, match=rendered == actual)
 
@@ -167,27 +175,40 @@ def wand_target(value, player, rt):
         info.update(platform=key)
     if value["npc"] is not None:
         entity = next((e for e in rt.entities() if e["id"] == value["npc"]), None)
-        if not entity or math.dist(point, [entity[k] for k in "xyz"]) > 4:
+        if not entity:
             raise ValueError("选中的角色已改变，请重新指向")
+        radius, height = 2, 3
         info.update(npc=entity["name"])
         for group, index in getattr(live.state, "groups", {}).items():
             start = logic.FIRST_ID + live.plan.offsets[group]
             if start <= entity["id"] < start + live.plan.actions[index]["count"]:
                 info.update(group=group)
+                if appearance := live.plan.actions[index].get("appearance"):
+                    height = appearance["height"]
+                    radius = 2 * height
+        if (math.hypot(point[0]-entity["x"], point[2]-entity["z"]) > radius + .1
+                or not -.1 <= point[1]-entity["y"] <= height + .1):
+            raise ValueError("选中的角色已改变，请重新指向")
     dx, dz = point[0]-pos[0], point[2]-pos[2]
     yaw = math.atan2(dx, dz) if math.hypot(dx, dz) > .02 else player.yaw / 1000
     return info, (*point, yaw)
 
 
-def _placements(plan, previous, *, target=None, anchor=None):
+def _placements(plan, previous, *, target=None, anchor=None, actor_pose=None, hit=None, move_group=None):
     """Bind each object once. Coordinates stay server-side, outside model-generated scripts."""
     placements = {}
     if isinstance(plan, logic.Plan):
         for action in plan.actions.values():
-            if action["type"] != "object.create":
+            if action["type"] == "npc.spawn" and action.get("origin") in ("here", "target"):
+                key = "npc:" + action["group"], action["origin"]
+                point = (hit or target) if key[1] == "target" else (actor_pose or anchor)
+                if action["group"] != move_group:
+                    point = previous.get(key, point)
+            elif action["type"] == "object.create":
+                key = action["id"], action["origin"]
+                point = previous.get(key, target if key[1] == "target" else anchor)
+            else:
                 continue
-            key = action["id"], action["origin"]
-            point = previous.get(key, target if key[1] == "target" else anchor)
             if point is not None:
                 placements[key] = point
     return placements
@@ -205,6 +226,7 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     target = draft[3] if draft else getattr(rt.active.state, "target", None) if rt.active else None
     previous = draft[4] if draft else getattr(rt.active.state, "placements", {}) if rt.active else {}
     old_target = target
+    actor_pose = hit = move_group = None
     plan = None
 
     def valid():
@@ -232,16 +254,23 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
             fields(request, "text", "target") if pointed else fields(request, "text")
             text = clean_text(request["text"], 1000)
             config = provider.configured(player.local_client)
-            scene = dict(here=world.describe_position(player.position()), players=len(hub._room_players(room.id)),
+            pos = player.position()
+            actor_pose = (*pos, player.yaw / 1000) if pos is not None else None
+            scene = dict(here=world.describe_position(pos), canPlaceHere=pos is not None,
+                         players=len(hub._room_players(room.id)),
                          phase=room.mode_state.get("phase"), wave=room.mode_state.get("wave"),
                          editingDraft=bool(draft), voiceEnabled=speech.configured(player.local_client))
-            scene["live"] = {k: v for k, v in rt.snapshot().items()
-                             if k not in ("entry", "entries", "approach", "instance", "choiceId", "terrain", "props")}
+            private = {"entry", "entries", "approach", "instance", "choiceId", "terrain", "props", "npcLocations"}
+            live = rt.snapshot()
+            scene["live"] = {k: v for k, v in live.items() if k not in private}
+            if live.get("npcLocations"):
+                scene["live"]["actors"] = [dict(name=n["name"], group=n["group"], place=n["place"])
+                                           for n in live["npcLocations"]]
             if isinstance(current, logic.Plan) and current.near:
                 scene["live"]["activatedNear"] = [
-                    dict(object=r["object"], distance=r["distance"])
+                    {key: r[key] for key in ("distance", "object", "group") if key in r}
                     for i, r in enumerate(current.script["rules"])
-                    if r["when"] == "object.near" and i in rt.active.state.fired]
+                    if r["when"] in ("object.near", "npc.near") and i in rt.active.state.fired]
             if pointed:
                 phase = "target"
                 scene["target"], hit = wand_target(request["target"], player, rt)
@@ -270,14 +299,18 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 with_intent=True, progress=progress)
             if script is not None:
                 plan, report = builder.validate(script)
+                if isinstance(plan, logic.Plan):
+                    moving = conversation.moving_groups(text, builder.source(base), scene)
+                    if len(moving) == 1:
+                        move_group = next(iter(moving))
         else:
             phase = "provider" if source == "model" else "validation"
             plan, report = await builder.preview(request, base, local_client=player.local_client)
         if plan is not None:
-            placements = _placements(plan, previous, target=target)
+            placements = _placements(plan, previous, target=target, actor_pose=actor_pose, hit=hit, move_group=move_group)
             # Pointing elsewhere to add a sculpture must not drag an existing
             # walkway along with it. Terrain segments still share their own start.
-            if (old_target and any(k[1] == "target" for k in placements.keys() - previous.keys())
+            if (old_target and any(k[1] == "target" and previous.get(k) != v for k, v in placements.items())
                     and isinstance(base, logic.Plan)
                     and any(a["type"] == "terrain.create" and a["origin"] == "target"
                             for a in base.actions.values())):
@@ -304,7 +337,7 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 summary = plan.summary()
                 if getattr(plan, "world", None):
                     summary.update(compiled=plan.script)
-                summary.update(preserve=rt.compatible(plan, target), answer=answer, suggestions=suggestions)
+                summary.update(preserve=rt.compatible(plan, target, placements), answer=answer, suggestions=suggestions)
                 trace("preview", actions=summary["permissions"], expected=_expected(plan), preserve=summary["preserve"])
                 await reply(hub, player, "ext_preview", revision, token, summary, builder.source(plan), report)
             else:
@@ -374,7 +407,7 @@ async def command(hub, player, data):
                 if pos is None and (plan.here_ids or plan.uses_target):
                     _debug(room, "failed", turn=rt.draft_turn, failure="anchor")
                     return await reply(hub, player, "ext_error", "请先进入校园，确定你的起点")
-                if rt.compatible(plan, target):
+                if rt.compatible(plan, target, placements):
                     # Preflight the exact locations refresh_props will reuse, even
                     # if an intermediate draft dropped and then restored an ID.
                     live = rt.active.state

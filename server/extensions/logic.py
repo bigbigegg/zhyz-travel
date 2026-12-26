@@ -12,7 +12,7 @@ from . import encounters, world
 
 REGIONS = ("building.enter", "zone.enter", "zone.leave")
 EVENTS = ("room.start", "player.enter", "player.leave", "player.death", *REGIONS,
-          "timer", "player.choice", "object.near", "quest.complete")
+          "timer", "player.choice", "object.near", "npc.near", "quest.complete")
 OPS = {"==": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
        "<": operator.lt, "<=": operator.le}
 ACTIONS = {
@@ -32,7 +32,7 @@ ACTIONS = {
     "object.create": ("id", "kind", "height", "origin"),
     "object.remove": ("id",),
 }
-OPTIONAL = {"npc.spawn": ("zone", "name"), "objective": ("building", "floor", "zone"),
+OPTIONAL = {"npc.spawn": ("zone", "name", "appearance"), "objective": ("building", "floor", "zone"),
             "object.create": ("offset", "name")}
 MAX_NPCS = 30
 MAX_PLATFORMS = 12
@@ -265,19 +265,27 @@ def refresh_props(plan, state):
             _create_prop(state, action)
 
 
+def near_name(rule):
+    return "npc:" + rule["group"] if rule["when"] == "npc.near" else rule.get("object")
+
+
+def near_event(key):
+    return ("npc.near" if key[0].startswith("npc:") else "object.near", None, None, None, key)
+
+
 def _validate_near(rules, actions, near):
     # A proximity event cannot create the only object that could trigger it.
     # Start from non-proximity rules and allow alternative paths to break cycles.
     reachable = {None}
-    sources = [(a["id"], rules[i].get("object")) for (i, _), a in actions.items()
-               if a["type"] == "object.create"]
-    for _ in range(MAX_PROPS):
+    sources = [(a["id"] if a["type"] == "object.create" else "npc:" + a["group"], near_name(rules[i]))
+               for (i, _), a in actions.items() if a["type"] in ("object.create", "npc.spawn")]
+    for _ in range(MAX_PROPS + MAX_NPCS):
         before = len(reachable)
         reachable.update(key for key, parent in sources if parent in reachable)
         if len(reachable) == before:
             break
     if any(key not in reachable for key, _ in near):
-        raise ValueError("object.near 物体未创建或其创建依赖形成循环")
+        raise ValueError("靠近事件的物体或 NPC 未创建，或其创建依赖形成循环")
 
 
 @dataclass(frozen=True)
@@ -315,7 +323,7 @@ class Plan:
 
     @property
     def here_ids(self):
-        return {a["id"] for a in self.actions.values() if a.get("origin") == "here"}
+        return {a.get("id", a.get("group")) for a in self.actions.values() if a.get("origin") == "here"}
 
     @property
     def here_terrain_ids(self):
@@ -341,6 +349,8 @@ class Plan:
             unique = plan.unique_props
 
             def structural_fields(action):
+                if action["type"] == "npc.spawn":
+                    return {k: v for k, v in action.items() if k != "appearance"}
                 if action["type"] == "timer.interval":
                     return {"type": action["type"], "timer": action["timer"]}
                 if action["type"] == "object.create" and action["id"] in unique:
@@ -386,6 +396,8 @@ def compile_script(script):
             required += ("timer" if event == "timer" else "choice",)
         elif event == "object.near":
             required += ("object", "distance")
+        elif event == "npc.near":
+            required += ("group", "distance")
         _fields(rule, required, optional)
         if "id" in rule:
             if _identifier(rule["id"]) in ids:
@@ -399,6 +411,8 @@ def compile_script(script):
             _identifier(rule["choice"])
         if event == "object.near":
             near[_identifier(rule["object"]), _integer(rule["distance"], 1, 30)] = None
+        if event == "npc.near":
+            near["npc:" + _identifier(rule["group"]), _integer(rule["distance"], 1, 30)] = None
         conditions = rule.get("if", [])
         if type(rule.get("repeat", False)) is not bool or type(conditions) is not list or len(conditions) > 8:
             raise ValueError("repeat 只接受布尔值，每条规则最多 8 个条件")
@@ -421,6 +435,9 @@ def compile_script(script):
             if type(kind) is not str or kind not in ACTIONS:
                 raise ValueError("未授权的 SDK 2 动作")
             required, optional = ("type",) + ACTIONS[kind], OPTIONAL.get(kind, ())
+            if kind == "npc.spawn" and "origin" in action:
+                required = ("type", "group", "origin", "count")
+                optional = ("name", "appearance")
             if kind == "object.create":
                 if action.get("kind") == "model":
                     required += ("parts",)
@@ -503,14 +520,29 @@ def compile_script(script):
             elif kind in ("npc.spawn", "npc.remove"):
                 group = _identifier(action["group"])
                 if kind == "npc.spawn":
-                    spaces = _spaces(action)
-                    zone = action.get("zone")
                     if "name" in action:
                         _text(action["name"], 16, variables)
+                    n = _integer(action["count"], 1, MAX_NPCS)
+                    if "appearance" in action:
+                        look = action["appearance"]
+                        _fields(look, ("height", "parts"))
+                        _number(look["height"], .5, 3)
+                        cost = _validate_prop(dict(kind="model", origin="here", **look))
+                        if cost > 32:
+                            raise ValueError("单个 NPC 造型展开后最多 32 个部件")
+                        slot = "npc:" + group
+                        model_costs[slot] = max(cost * n, model_costs.get(slot, 0))
+                    groups[group] = max(n, groups.get(group, 0))
+                    if "origin" in action:
+                        if n != 1 or action["origin"] not in ("target", "here", "fountain", "canteen2"):
+                            raise ValueError("每个指定落点只能站一位 NPC，请选魔杖、房主身前、创美泉或二饭堂门廊")
+                        actions[i, j] = action
+                        continue
+                    spaces = _spaces(action)
+                    zone = action.get("zone")
                     candidates = world.spawn_points([spaces[zone - 1]] if zone else spaces)
                     n = _integer(action["count"], 1, min(MAX_NPCS, len(candidates)))
                     points[i, j] = candidates
-                    groups[group] = max(n, groups.get(group, 0))
                     # Account for different placements of the same group only once per scope.
                     for scope in ((None, zone) if zone else (None,)):
                         room = capacity.setdefault((action["building"], action["floor"], scope), {})
@@ -620,6 +652,8 @@ def dispatch(plan, state, events, now, *, voices=None):
             state.options.clear()
         if event == "object.near" and (key not in plan.near or key[0] not in state.props):
             continue
+        if event == "npc.near" and (key not in plan.near or key[0][4:] not in state.groups):
+            continue
         for i in plan.handlers.get(event, ()):
             rule = plan.script["rules"][i]
             if i in state.fired:
@@ -629,7 +663,7 @@ def dispatch(plan, state, events, now, *, voices=None):
                 continue
             if event in ("timer", "player.choice") and rule.get("timer", rule.get("choice")) != key:
                 continue
-            if event == "object.near" and (rule["object"], rule["distance"]) != key:
+            if event in ("object.near", "npc.near") and (near_name(rule), rule["distance"]) != key:
                 continue
             if not all(state.quest_status == c["quest"] if "quest" in c else
                        OPS[c["op"]](state.vars[c["var"]], c["value"]) for c in rule.get("if", ())):
@@ -711,21 +745,69 @@ def dispatch(plan, state, events, now, *, voices=None):
     return messages
 
 
-def entities(plan, state):
+def npc_point(state, action):
+    origin = action["origin"]
+    if origin == "canteen2":
+        return world.CANTEEN2
+    if origin == "fountain":
+        return FOUNTAIN
+    key = ("npc:" + action["group"], origin)
+    pose = state.placements.get(key, state.target if origin == "target" else state.anchor)
+    if pose is None:
+        raise ValueError("请双击地面，指定角色站立的位置")
+    x, y, z, yaw = pose
+    if origin == "here":
+        x += 4 * math.sin(yaw)
+        z += 4 * math.cos(yaw)
+    if not (abs(x) < 6399 and abs(z) < 6399 and -655 <= y <= 652):
+        raise ValueError("角色位置超出梦境范围，请重新指向")
+    return x, y, z
+
+
+def npc_slots(plan, state):
     # Allocate zone-constrained groups first. Fixed ID ranges keep unaffected groups stable.
-    result, taken = [], set()
+    taken = set()
     for key in sorted(state.groups.values(), key=lambda k: ("zone" not in plan.actions[k], k)):
         action = plan.actions[key]
         offset = plan.offsets[action["group"]]
         name = _render(action.get("name", "幸存者"), state, 16)
+        if "origin" in action:
+            yield offset, action, name+"01", npc_point(state, action)
+            continue
         available = (p for p in plan.points[key] if p not in taken)
         for i in range(action["count"]):
             point = next(available)
             taken.add(point)
-            x, y, z = point
-            result.append(dict(id=FIRST_ID+offset+i, name=f"{name}{i+1:02}", color=(offset+i)%10,
-                               x=x, y=y, z=z, yaw=0., jump_start=0., hp=100, kind="extension"))
+            yield offset+i, action, f"{name}{i+1:02}", point
+
+
+def entities(plan, state):
+    result = [dict(id=FIRST_ID+i, name=name, color=i%10, x=x, y=y, z=z, yaw=0.,
+                   jump_start=0., hp=100, kind="extension")
+              for i, _, name, (x,y,z) in npc_slots(plan, state)]
     return sorted(result, key=lambda entity: entity["id"])
+
+
+def npc_locations(plan, state):
+    result = []
+    for i, action, name, point in npc_slots(plan, state):
+        item = dict(id=FIRST_ID+i, group=action["group"], name=name, x=point[0], y=point[1], z=point[2])
+        if "appearance" in action:
+            item["appearance"] = _copy_prop(action["appearance"])
+        if "origin" in action:
+            item.update(origin=action["origin"], place={"target":"魔杖指定位置", "here":"房主选定的前方",
+                        "fountain":"创美泉", "canteen2":"二饭堂门廊"}[action["origin"]])
+            if action["origin"] == "canteen2":
+                item.update(approach=world.CANTEEN2_APPROACH)
+        else:
+            spaces = _spaces(action)
+            zone = world.locate(spaces, point)
+            kind = "教室" if spaces[zone-1]["kind"] == "classroom" else "办公室"
+            building, floor = action["building"], action["floor"]
+            item.update(building=building, floor=floor, zone=zone, approach=encounters.approach(spaces, zone),
+                        place=f"{world.BUILDINGS[building]['name']} {floor} 层 · {kind} {zone}")
+        result.append(item)
+    return sorted(result, key=lambda item: item["id"])
 
 
 def overhead(state):
@@ -762,6 +844,8 @@ def snapshot(plan, state, now):
                 terrain=[platform.copy() for platform in state.terrain.values()], overhead=overhead(state),
                 props=[_copy_prop(prop) for prop in state.props.values()],
                 light=state.light, weather=state.weather, options=[o.copy() for o in state.options])
+    if state.groups:
+        view["npcLocations"] = npc_locations(plan, state)
     if plan.max_enemies:
         wave_timers = sorted({r["timer"] for r in plan.script["rules"]
                               if r["when"] == "timer" and any(a["type"] == "wave.spawn" for a in r["actions"])})
@@ -808,10 +892,12 @@ def simulate(plan, *, anchor=(0, 0, 0, 0), target=(0, 0, 0, 0), placements=None)
     for action in plan.actions.values():
         if action["type"] == "object.create":
             _prop_position(state, action)
+        elif action["type"] == "npc.spawn" and "origin" in action:
+            npc_point(state, action)
     now = 0
     dispatch(plan, state, [("room.start", None, None, None, None), ("player.enter", None, None, None, None)], now)
     if plan.near:
-        dispatch(plan, state, [("object.near", None, None, None, key) for key in plan.near], now)
+        dispatch(plan, state, [near_event(key) for key in plan.near], now)
     for (building, floor), spaces in plan.locations.items():
         for zone in range(1, len(spaces)+1):
             dispatch(plan, state, [(e, building, floor, zone, None) for e in REGIONS], now)

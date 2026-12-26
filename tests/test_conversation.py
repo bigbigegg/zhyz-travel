@@ -21,6 +21,9 @@ MODEL = dict(type="object.create", id="月亮", kind="model", origin="target", h
 NEAR = dict(when="object.near", object="月亮", distance=4, repeat=True,
             actions=[dict(type="ui.broadcast", text="月光洒向广场")])
 VOICE = dict(type="voice.say", name="月亮", voice="female", text="别担心，今晚我陪你走。")
+GUARD = dict(type="npc.spawn", group="岗亭", name="保安", count=1, origin="canteen2")
+WELCOME = dict(when="npc.near", group="岗亭", distance=4,
+               actions=[dict(type="voice.say", name="保安", voice="male", text="欢迎来到校园！")])
 
 
 class ConversationTests(unittest.IsolatedAsyncioTestCase):
@@ -34,6 +37,148 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
 
     async def ask(self, validate, *, text="就按你刚才说的做", history=(), current=None, **options):
         return await conversation.respond(self.config, text, history, current, self.scene, validate, **options)
+
+    async def test_canteen_guard_must_spawn_immediately_and_really_greet_on_approach(self):
+        request = "二饭堂门廊这里放一位保安，靠近他就说欢迎词"
+        answer = "好，二饭堂门廊这里会站一位保安，靠近他时他会说欢迎词。他只会原地待机，不会巡逻。确认发布后就能看到。"
+        valid = creation(GUARD)
+        valid["rules"].append(WELCOME)
+        wrong_place = creation(dict(type="npc.spawn", name="保安", group="岗亭", count=1, building="27", floor=1))
+        wrong_place["rules"][0].update(when="building.enter", building="27", floor=1)
+        delayed = deepcopy(valid)
+        delayed["rules"][0].update(when="building.enter", building="27", floor=1)
+        silent = creation(GUARD)
+        silent["rules"].append(dict(WELCOME, actions=[dict(type="ui.broadcast", text="欢迎！")]))
+        impossible = deepcopy(valid)
+        impossible["vars"] = {"门": 0}
+        impossible["rules"][1]["if"] = [dict(var="门", op="==", value=1)]
+        for bad in (None, wrong_place, delayed, creation(GUARD), creation(MODEL), silent, impossible):
+            with self.subTest(bad=bad):
+                self.complete.reset_mock()
+                self.complete.side_effect = [reply(bad, answer), reply(valid, answer)]
+                result = await self.ask(builder.validate, text=request)
+                self.assertEqual(result[2], valid)
+                self.assertEqual(self.complete.await_count, 2)
+        plan, _ = builder.validate(result[2])
+        state, lines = logic.State(), []
+        logic.dispatch(plan, state, [("room.start", None, None, None, None)], 0)
+        npc = logic.entities(plan, state)[0]
+        self.assertEqual(tuple(npc[k] for k in "xyz"), tuple(world.CANTEEN2))
+        logic.dispatch(plan, state, [logic.near_event(("npc:岗亭", 4))], 1, voices=lines)
+        self.assertEqual(lines, WELCOME["actions"])
+        self.complete.side_effect = [reply(wrong_place, answer)] * 2
+        with self.assertRaisesRegex(ValueError, "canteen2"):
+            await self.ask(builder.validate, text=request)
+
+    async def test_npc_near_promises_in_answer_and_request_are_both_enforced(self):
+        valid = creation(GUARD)
+        valid["rules"].append(WELCOME)
+        for request, answer in [("二饭堂门廊放个保安", "靠近保安会有欢迎语音。"),
+                                ("二饭堂门廊放个保安，靠近他说欢迎词", "发布后就能看到。")]:
+            self.complete.side_effect = [reply(creation(GUARD), answer), reply(valid, answer)]
+            self.assertEqual((await self.ask(builder.validate, text=request))[2], valid)
+
+    async def test_wand_here_landmark_and_specific_office_are_distinct(self):
+        original = dict(type="npc.spawn", name="保安", group="岗亭", count=1, building="27", floor=1)
+        target = dict(label="建筑", space=None)
+        for place, hit, expected in [
+                ("这里", None, dict(origin="here")), ("我面前", target, dict(origin="here")),
+                ("脚下附近", None, dict(origin="here")), ("创美泉", None, dict(origin="fountain")),
+                ("二饭堂门廊这里", target, dict(origin="target")), ("我指着这儿", target, dict(origin="target")),
+                ("这里", dict(label="厚德楼①", space=self.scene["here"]), dict(origin="target")),
+                ("厚德楼②三层第2间办公室", None, dict(building="29", floor=3, zone=2))]:
+            with self.subTest(place=place):
+                self.scene["target"] = hit
+                action = {**{k: GUARD[k] for k in ("type", "group", "name", "count")}, **expected}
+                self.complete.side_effect = [reply(creation(original)), reply(creation(action))]
+                result = await self.ask(builder.validate, text=f"在{place}放一位保安")
+                self.assertEqual(result[2], creation(action))
+
+    async def test_npc_unknown_place_unavailable_position_and_missing_hit_ask_before_creating(self):
+        self.complete.return_value = reply(creation(GUARD))
+        for text in ("在校门口放个保安", "在图书馆放个保安", "在我指的位置放保安", "放个保安",
+                     "在厚德楼一层放个保安", "在厚德楼①一层第99间房间放保安"):
+            answer, choices, script, clarify = await self.ask(builder.validate, text=text, with_intent=True)
+            self.assertIn("双击", answer)
+            self.assertTrue(clarify)
+            self.assertIsNone(script)
+            self.assertGreaterEqual(len(choices), 2)
+        self.scene.update(here=None, canPlaceHere=False)
+        self.assertTrue((await self.ask(builder.validate, text="在我面前放保安", with_intent=True))[3])
+        self.scene["target"] = dict(label="门口", space=None)
+        self.complete.return_value = reply(creation(dict(GUARD, origin="target")))
+        history = [dict(role="user", content="在北校门口放一名保安"),
+                   dict(role="assistant", content=answer, suggestions=choices)]
+        draft = await self.ask(builder.validate, text=choices[0], history=history)
+        self.assertEqual(draft[2], self.complete.return_value["script"])
+
+    async def test_guard_appearance_edit_pins_group_and_explicit_move_rebinds(self):
+        appearance = dict(height=1.8, parts=MODEL["parts"])
+        current = creation(dict(GUARD, origin="target"))
+        self.scene["target"] = dict(group="岗亭", npc="保安01", space=None)
+        edited = creation(dict(GUARD, origin="target", appearance=appearance))
+        self.complete.side_effect = [reply(creation(dict(GUARD, appearance=appearance))), reply(edited)]
+        self.assertEqual((await self.ask(builder.validate, text="给保安换一套制服", current=current))[2], edited)
+        self.scene["target"] = dict(label="门外", space=None)
+        self.complete.side_effect = [reply(creation(dict(GUARD, origin="here"))), reply(edited)]
+        self.assertTrue(conversation.moves_npc("把保安挪到这里"))
+        self.assertFalse(conversation.moves_npc("给保安换一套制服"))
+        self.assertEqual((await self.ask(builder.validate, text="把保安挪到这里", current=current))[2], edited)
+        self.complete.side_effect = [reply(edited)] * 2
+        with self.assertRaisesRegex(ValueError, "人数"):
+            await self.ask(builder.validate, text="在这里放两位保安")
+
+    async def test_guard_preset_recolor_and_keep_without_moving_or_replaying(self):
+        old = creation(GUARD)
+        old["rules"].append(WELCOME)
+        current = builder.validate(old)[0].script
+        self.scene["live"]["activatedNear"] = [dict(group="岗亭", distance=4)]
+        changed = creation(dict(GUARD, appearance=dict(base="guard", uniform="#8F1122")))
+        changed["rules"].append(WELCOME)
+        self.complete.return_value = reply(changed)
+        response, _, red = await self.ask(builder.validate, text="把保安制服换成酒红色", current=current)
+        self.assertIn("不会重播", response)
+        look = red["rules"][0]["actions"][0]["appearance"]
+        self.assertIn("#8F1122", [p["color"] for p in look["parts"]])
+        self.assertNotEqual(current["rules"][0]["actions"][0]["appearance"], look)
+        for action in [GUARD, dict(GUARD, appearance="keep")]:
+            change = creation(action)
+            change["rules"].append(WELCOME)
+            self.complete.return_value = reply(change)
+            _, _, result = await self.ask(builder.validate, text="保留保安造型", current=red)
+            self.assertEqual(result, red)
+        invalid = creation(dict(GUARD, appearance=dict(base="guard", uniform="red")))
+        self.complete.return_value = reply(invalid)
+        with self.assertRaises(ValueError):
+            await self.ask(builder.validate, text="把保安制服换成红色", current=current)
+
+    async def test_npc_promises_include_exact_line_distance_and_repeat(self):
+        request = "在二饭堂门廊站一位保安，每次有人靠近他4米时说「欢迎来到二饭堂！」"
+        correct = dict(WELCOME, repeat=True, actions=[dict(WELCOME["actions"][0], text="欢迎来到二饭堂！")])
+        valid = creation(GUARD)
+        valid["rules"].append(correct)
+        for rule in [dict(correct, distance=5), dict(correct, repeat=False), dict(WELCOME, repeat=True)]:
+            wrong = creation(GUARD)
+            wrong["rules"].append(rule)
+            self.complete.side_effect = [reply(wrong), reply(valid)]
+            self.assertEqual((await self.ask(builder.validate, text=request))[2], valid)
+
+    async def test_edit_only_the_named_actor_in_a_cast(self):
+        teacher = dict(GUARD, group="讲台", name="老师", origin="fountain")
+        current = creation(GUARD, teacher)
+        moved = creation(GUARD, dict(teacher, origin="here"))
+        renamed = creation(dict(GUARD, name="门卫"), teacher)
+        talk = creation(GUARD, teacher)
+        talk["rules"].append(dict(WELCOME, group="讲台", actions=[dict(WELCOME["actions"][0], name="老师")]))
+        for request, expected in [("把老师移到我面前", moved), ("保安改名为门卫", renamed),
+                                  ("靠近老师说欢迎词", talk), ("删掉保安，保留老师", creation(teacher))]:
+            self.complete.return_value = reply(expected)
+            self.assertEqual((await self.ask(builder.validate, text=request, current=current))[2], expected)
+        self.assertFalse(conversation.moving_groups("把雕塑移到我面前", current, self.scene))
+        for lost in [creation(teacher), creation(PROP)]:
+            self.complete.return_value = reply(lost)
+            with self.assertRaisesRegex(ValueError, "保留"):
+                await self.ask(builder.validate, text="只把天气改成星雨", current=current)
 
     async def test_outbreak_prompt_and_two_clock_edits_preserve_the_original_world(self):
         prompt = conversation._messages("室内追击", [], None, self.scene)[0]["content"]

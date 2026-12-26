@@ -7,7 +7,7 @@ const script = name => fs.readFileSync(path.join(__dirname,"../site", name+".js"
 const menu = script("game-menu"), editor = script("dream-studio"), inventory = script("dream-inventory");
 const frames = [], hud = [], dom = {};
 const cues = [], played = [];
-let audition, synced;
+let audition, synced, models;
 const expectCues = (...expected) => assert.deepEqual(cues.splice(0), expected);
 const speech = {type:"voice.say",name:"守灯人",voice:"elder",text:"天就要亮了。"};
 const socket = {send(raw) { frames.push(JSON.parse(raw)); return true; }};
@@ -31,6 +31,7 @@ const document = {
 document.body.classList = {contains:()=>true};
 document.body.append = (...nodes)=>nodes.forEach(node=>dom[node.id]=node);
 const window = {
+  __dreamPreview:{show:items=>{models=JSON.parse(JSON.stringify(items));}},
   __dreamVoice:{
     cue:key=>cues.push(key),
     sync:(room,state)=>{synced=state && [room,state.revision];},
@@ -303,6 +304,7 @@ const count=frames.length;
 dom.extInventory.onclick();
 dom.extOutbreak.onclick();
 dom.extRain.onclick();
+dom.extGuard.onclick();
 assert.equal(frames.length,count);
 enter("deepseek-flash");
 dom.extRain.onclick();
@@ -314,4 +316,63 @@ dom.extReplay.onclick();
 assert.deepEqual(last(),["ext_replay","room",1,null]);
 reply("ext_state",{...state(2,2),sdk:"2",questStatus:"active",goal:3,visited:[1]},[]);
 assert.equal(dom.extReplay.hidden,true);
+enter("deepseek-flash");
+dom.extOpen.onclick();
+const appearance={height:1.8,parts:[{shape:"box",size:[1,2,1],at:[0,0,0],color:"#123456"}]};
+const guard={type:"npc.spawn",group:"guards",name:"保安",count:1,appearance};
+const sculpture={type:"object.create",kind:"model",id:"lamp",origin:"here",...appearance};
+const guardScript=location=>({sdk:"2",title:"保安",vars:{},rules:[
+  {when:"room.start",actions:[sculpture,{...guard,...location}]}]});
+for(const [location,label] of [[{origin:"here"},/身前约 4 米/],[{origin:"target"},/魔杖命中点/],
+    [{origin:"fountain"},/创美泉/],
+    [{building:"27",floor:1,zone:1},/厚德楼① 1 层 第 1 间/]]) {
+  send("放置保安");
+  const source=guardScript(location);
+  reply("ext_preview",0,"guard",{count:1},source);
+  assert.match(dom.extSummary.children[0].textContent,label);
+  assert.match(dom.extSummary.children[0].textContent,/保安.*自定义造型.*1.8 米/);
+  assert.match(dom.extNpcPlan.textContent,label);
+  assert.deepEqual(models,[{kind:"model",id:"npc_guards",name:"保安",...appearance},sculpture]);
+  assert.match(dom.extStats.textContent,/1 件造物.*1 名 NPC/);
+  assert.deepEqual(JSON.parse(dom.extScript.textContent),source);
+  dom.extInspect.onclick();
+  assert(dom.invRows.children.some(row=>label.test(row.children[0].textContent)));
+  press("Escape");
+}
+assert.match(dom.extNpcPlan.textContent,/眼前.*前往角色门外/);
+dom.extPublish.onclick();
+const added={...state(1,1),npcLocations:[{name:"保安01",group:"guards",building:"27",floor:1,
+  zone:1,place:"厚德楼① 1 层 · 办公室 1"}]};
+reply("ext_state",added,[]);
+assert.deepEqual(models,[]);
+assert.equal(dom.extNpcLive.hidden,false);
+assert.match(dom.extNpcLive.textContent,/保安01.*厚德楼① 1 层 · 办公室 1\n.*导航.*前往角色门外/);
+assert.equal(dom.extHistory.children.at(-1).textContent,dom.extNpcLive.textContent);
+const entries=dom.extHistory.children.length;
+reply("ext_state",added,[]);
+assert.equal(dom.extHistory.children.length,entries);
+reply("ext_state",{...added,npcLocations:[]},[]);
+assert.equal(dom.extNpcLive.hidden,true);
+assert.equal(dom.extNpcLive.textContent,"");
+reply("ext_state",added,[]);
+assert.equal(dom.extNpcLive.hidden,false);
+reply("room_kicked");
+assert.equal(dom.extNpcLive.textContent,"");
+enter("");
+dom.extOpen.onclick();
+dom.extGuard.onclick();
+assert.deepEqual(last(),["ext_preview","room",0,{template:"guard"}]);
+const entrance={sdk:"2",title:"二饭堂门廊保安",vars:{},rules:[
+  {when:"room.start",actions:[{...guard,origin:"canteen2"}]},
+  {when:"npc.near",group:"guards",distance:4,actions:[{...speech,name:"保安",text:"欢迎回来"}]}
+]};
+reply("ext_preview",0,"gate",{count:1},entrance);
+assert.equal(last()[0],"ext_preview","guard template never publishes without confirmation");
+assert.match(dom.extNpcPlan.textContent,/二饭堂门廊/);
+assert.doesNotMatch(dom.extNpcPlan.textContent,/厚德楼|楼内角色/);
+assert.match(dom.extSummary.children[1].textContent,/靠近角色.*保安.*4 米内\n.*欢迎回来/);
+assert.equal(audition[0].text,"欢迎回来");
+dom.extInspect.onclick();
+assert.match(dom.invRows.children[0].children[0].textContent,/二饭堂门廊/);
+assert.match(dom.invRows.children[0].children.at(-1).textContent,/靠近角色.*欢迎回来/);
 console.log("Room studio: dialogue, voice, publication, rollback, local SDK 1, WorldSpec, owner inventory and patches passed");

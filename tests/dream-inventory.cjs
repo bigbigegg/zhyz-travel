@@ -17,7 +17,9 @@ const navigator={clipboard:{writeText:async text=>{if(denied)throw Error("unavai
 vm.runInNewContext(code,{window,document,navigator,setTimeout,clearTimeout});
 const api=window.__dreamInventory.mount(panel,{
   chat:()=>chat,busy:()=>false,request:()=>++calls,fill:value=>inputs.push(value),
-  locationOf:item=>item.building ? "厚德楼① "+item.floor+" 层" : "",
+  locationOf:item=>item.building ? "厚德楼① "+item.floor+" 层" :
+    item.origin==="here" ? "房主身前约 4 米" : item.origin==="target" ? "魔杖命中点" :
+    item.origin==="canteen2" ? "二饭堂门廊" : "",
   describeRule:r=>r.when+(r.timer || "")+(r.if?.[0].quest || ""),
   describe:a=>a.type+" "+(a.name || a.text || a.id || a.group || a.timer || "")
 });
@@ -112,6 +114,33 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   switchTo(4);
   assert.match(content(dom.invRows),/原地待机/);
   assert.match(content(dom.invHint),/本地对话/);
+  const npc={type:"npc.spawn",name:"保安",count:1,group:"guards",origin:"here",
+    appearance:{height:1.8,parts:[{shape:"sphere",size:[1,1,1],at:[0,0,0],color:"#FEFEFE"}]}};
+  const actors={sdk:"2",title:"值班",vars:{},rules:[
+    {when:"room.start",actions:[npc,{type:"npc.spawn",name:"向导",group:"guide",count:1,origin:"target"},
+      {type:"npc.spawn",name:"门卫",group:"gate",count:1,origin:"canteen2"}]},
+    {when:"npc.near",group:"gate",distance:4,actions:[{type:"voice.say",text:"欢迎光临"}]},
+    {when:"player.leave",actions:[{type:"npc.remove",group:"guards"}]}]};
+  const actual={...snapshot,revision:7,npcLocations:[
+    {name:"保安01",place:"厚德楼① 1 层 · 办公室 1",building:"27",zone:1,floor:1},
+    {name:"向导01",place:"魔杖命中点"}]};
+  api.sync(actual);
+  dom.extInventory.onclick();
+  api.receive("here",7,actors);
+  assert.match(content(dom.invRows),/保安.*player.leave/s);
+  assert.match(content(dom.invRows),/门卫.*npc.near.*欢迎光临/s);
+  assert.match(content(dom.invActive),/办公室 1\n向导01.*魔杖命中点\n.*前往角色门外/);
+  switchTo(1);
+  assert.match(content(dom.invRows),/身前约 4 米.*魔杖命中点.*二饭堂门廊/s);
+  switchTo(4);
+  assert.match(content(dom.invRows),/保安.*自定义造型.*1.8 米/s);
+  assert.match(content(dom.invRows),/向导.*魔杖命中点/s);
+  assert.match(content(dom.invRows),/门卫.*二饭堂门廊.*npc.near.*欢迎光临/s);
+  api.sync({...actual,npcLocations:[{name:"向导01",x:1.7,y:0,z:5}]});
+  assert.doesNotMatch(content(dom.invActive),/保安|前往角色门外/);
+  assert.match(content(dom.invActive),/向导01.*导航/s);
+  api.sync({...actual,npcLocations:[]});
+  assert.equal(api.npcNotice(),"");
   api.sync(null);
   assert.equal(api.open(),false);
   assert.equal(dom.invRows.children.length,0);

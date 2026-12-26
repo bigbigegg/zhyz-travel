@@ -38,13 +38,14 @@
       <small></small>
       <div id="dreamLife" hidden><strong></strong><i><em></em></i></div>
       <button id="dreamApproach" hidden>前往任务楼层的门外 ›</button>
-      <button id="dreamNext" hidden aria-label="切换造物导航"></button></div>
+      <button id="dreamNext" hidden></button></div>
     <div id="dreamWound" hidden role="status"></div>
     <div id="dreamPin" hidden></div>
     <div id="dreamChoices" hidden>全队共同决定 · 按数字键选择，最先选择生效<section></section></div>`);
   const task=$("dreamTask"), pin=$("dreamPin"), choices=$("dreamChoices");
-  let state, channel, received, oldNight, weather, particles, frame, interval, focusId;
-  const nextProp=$("dreamNext");
+  let state, channel, received, oldNight, weather, particles, frame, interval;
+  let targets=[], focus;
+  const nextTarget=$("dreamNext");
   const approach=$("dreamApproach"), track=$("dreamTrack"), life=$("dreamLife"), wound=$("dreamWound");
   let woundTimer, hp=null;
   function drawLife(){
@@ -65,10 +66,15 @@
     wound.textContent=revive ? "你倒下了 · "+revive+" 秒后复活" : damage ? "生命 −"+damage : "";
     if(!revive && damage)woundTimer=setTimeout(()=>wound.hidden=true,560);
   }
+  function destination(){
+    return focus?.npc?.approach || (focus?.entry && state.questStatus==="inactive" && state.approach);
+  }
   approach.onclick=()=>{
     const world=window.__campusWorld;
-    if(!state?.approach || state.questStatus!=="inactive" || !world?.isWalking?.())return;
-    const [x,y,z,yaw]=state.approach;
+    const pose=destination();
+    if(!pose || !world?.isWalking?.())return;
+    const [x,y,z,heading]=pose, {npc}=focus;
+    const yaw=npc ? Math.atan2(npc.x-x,npc.z-z) : heading;
     if(world.teleportPlayer(x,z,y,yaw)){
       world.getActorRoot?.()?.position.set(x,y,z);
       world.syncMovement?.();
@@ -77,17 +83,37 @@
       approach.blur();
     }
   };
-  const focused=()=>state?.props?.find(p=>p.id===focusId) || state?.props?.[0];
-  function describeFocus() {
-    const prop=focused(), count=state.props?.length || 0;
-    task.querySelector("span").textContent=state.objective || (prop ?
-      (prop.name || prop.kind==="model" ? (prop.name || prop.id)+" · 高 "+prop.height+" 米" : prop.height+" 米高的"+(prop.bubbles?"冒泡":"")+"便便") : "");
-    nextProp.hidden=count<2 || !!state.entry;
-    if(!nextProp.hidden)nextProp.textContent=(state.props.indexOf(prop)+1)+"/"+count+"　切换造物 ›";
+  function navigation(previous) {
+    targets=[];
+    if(state?.entry)targets.push({key:"entry",entry:state.entry});
+    for(const npc of state?.npcLocations || [])targets.push({key:"npc:"+npc.id,npc});
+    for(const prop of state?.props || [])targets.push({key:"prop:"+prop.id,prop});
+    let key=state?.instance===previous?.instance ? focus?.key : null;
+    if(state?.entry && !previous?.entry)key="entry";
+    if(!state?.entry && state?.props?.length && state.revision!==previous?.revision) {
+      const old=new Map((previous?.props || []).map(p=>[p.id,p]));
+      const changed=state.props.find(p=>JSON.stringify(p)!==JSON.stringify(old.get(p.id)));
+      if(changed)key="prop:"+changed.id;
+    }
+    focus=targets.find(t=>t.key===key) || targets[0];
   }
-  nextProp.onclick=()=>{
-    if(!state?.props?.length)return;
-    focusId=state.props[(state.props.indexOf(focused())+1)%state.props.length].id;
+  function describeFocus() {
+    const {npc,prop}=focus || {};
+    const label=npc ? npc.name+" · "+npc.place : prop ?
+      (prop.name || prop.kind==="model" ? (prop.name || prop.id)+" · 高 "+prop.height+" 米" : prop.height+" 米高的"+(prop.bubbles?"冒泡":"")+"便便") : "";
+    task.querySelector("span").textContent=[state.objective,label].filter(Boolean).join(" · ");
+    approach.hidden=!destination();
+    if(!approach.hidden)approach.textContent=!npc ? "前往任务楼层的门外 ›" :
+      npc.origin==="canteen2" ? "前往二饭堂门廊 ›" : "前往角色门外 ›";
+    nextTarget.hidden=targets.length<2;
+    if(!nextTarget.hidden) {
+      const kind=targets.every(t=>t.prop)?"造物":targets.every(t=>t.npc)?"角色":"目标";
+      nextTarget.textContent=(targets.indexOf(focus)+1)+"/"+targets.length+"　切换"+kind+" ›";
+    }
+  }
+  nextTarget.onclick=()=>{
+    if(targets.length<2)return;
+    focus=targets[(targets.indexOf(focus)+1)%targets.length];
     describeFocus();
     update();
   };
@@ -184,19 +210,22 @@
     const world=window.__campusWorld, p=world?.getPlayer()?.position;
     if(!state || document.hidden)return;
     const info=[];
-    const prop=focused();
-    let entry=state.entry || (prop && [prop.x,prop.y,prop.z]);
-    if(p && state.questStatus && state.entries?.length) {
+    const {npc,prop}=focus || {}, item=npc || prop;
+    let entry=focus?.entry || (item && [item.x,item.y,item.z]);
+    if(focus?.entry && p && state.questStatus && state.entries?.length) {
       const gap=q=>Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2]);
       entry=state.entries.reduce((a,b)=>gap(a)<gap(b)?a:b);
     }
-    if(entry && p && (!state.finished || prop)) {
+    if(entry && p && (!state.finished || item)) {
       const [x,y,z]=entry, dx=x-p[0], dz=z-p[2];
-      const target=world.project(x,y+(!state.entry && prop ? prop.height+.45 : 1.2),z), dist=Math.ceil(Math.hypot(dx,y-p[1],dz))+" m";
+      const distance=Math.hypot(dx,y-p[1],dz), dist=Math.ceil(distance)+" m";
       info.push((Math.abs(dx)>Math.abs(dz)?(dx>0?"东":"西"):(dz>0?"南":"北"))+" "+dist);
+      // Near the actor, leave its face and native nameplate unobstructed.
+      const offset=npc ? (npc.appearance?.height || 1.8)+.85 : prop ? prop.height+.45 : 1.2;
+      const target=npc && distance<9 ? null : world.project(x,y+offset,z);
       if(target?.visible && target.x>42 && target.x<innerWidth-42 && target.y>72 && target.y<innerHeight-92) {
         pin.hidden=false;
-        pin.textContent=(state.questStatus?"◇ 入口 ":"◇ ")+dist;
+        pin.textContent=(npc?"◇ 角色 ":focus.entry && state.questStatus?"◇ 入口 ":"◇ ")+dist;
         pin.style.left=target.x+"px"; pin.style.top=target.y+"px";
       }
     }
@@ -219,16 +248,12 @@
     if(option){e.preventDefault();e.stopImmediatePropagation();choose(option);}
   },true);
   window.__roomDream={health,sync(next,socket) {
-    const incoming=next?.sdk==="2" ? next : null;
-    if(incoming===state)return;
     channel=socket;
-    if(incoming?.instance!==state?.instance)focusId=null;
-    if(incoming?.props?.length && state?.revision!==incoming.revision) {
-      const previous=new Map((state?.props || []).map(p=>[p.id,p]));
-      const changed=incoming.props.find(p=>JSON.stringify(p)!==JSON.stringify(previous.get(p.id)));
-      if(changed)focusId=changed.id;
-    }
-    state=incoming;
+    const previous=state;
+    state=next?.sdk==="2" ? next : null;
+    window.__dreamActors?.sync(state?.npcLocations || []);
+    if(state===previous)return;
+    navigation(previous);
     if(!state?.maxEnemies)health(null);
     else drawLife();
     received=performance.now();
@@ -238,8 +263,7 @@
     atmosphere(state);
     task.hidden=pin.hidden=choices.hidden=true;
     if(!state)return;
-    task.hidden=!state.objective && !state.maxEnemies && !state.props?.length && !Object.keys(state.timers).length;
-    approach.hidden=!state.approach || state.questStatus!=="inactive";
+    task.hidden=!state.objective && !state.maxEnemies && !targets.length && !Object.keys(state.timers).length;
     track.hidden=!state.questStatus;
     if(!track.hidden) {
       const n=state.visited.length;
@@ -248,7 +272,6 @@
       $("dreamProgress").value=n;
     }
     task.querySelector("b").textContent=(state.finished?"已结束 · ":"")+state.title;
-    const prop=focused();
     describeFocus();
     choices.hidden=!state.options.length;
     choices.querySelector("section").replaceChildren(...state.options.map((option,i)=>{
@@ -259,6 +282,6 @@
       return button;
     }));
     update();
-    if(!task.hidden && (!state.finished || prop))interval=setInterval(update,150);
+    if(!task.hidden && (!state.finished || targets.some(t=>!t.entry)))interval=setInterval(update,150);
   }};
 })();
