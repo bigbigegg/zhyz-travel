@@ -104,7 +104,7 @@
 - 本机服务自动检测 `~/ai-project/ai-game-ds-sk`，也可用 `WORLD_AGENT_KEY_FILE` 指定路径，设为空字符串关闭自动检测。密钥文件放在仓库和静态目录外，仅含一行密钥，建议只允许服务端用户读取。
 - 默认仅本机直连可使用文件中的 DeepSeek 密钥。开放给远端管理员需显式配置 `WORLD_AGENT_KEY_FILE` 与 `WORLD_AGENT_REMOTE_ADMIN=1`。文件凭据仅用于 `https://api.deepseek.com/chat/completions`，模型名 `deepseek-flash`，禁止请求重定向。
 - 自定义兼容接口需同时设置 `WORLD_AGENT_URL` 和 `WORLD_AGENT_MODEL`，可选 `WORLD_AGENT_KEY`。三者中任一非空都会关闭本机密钥文件发现。兼容服务需在 `choices[0].message.content` 返回含 `answer`、`suggestions` 和 `script` 的 JSON 字符串，纯讨论时 `script` 为 `null`。
-- AI 请求会产生 API 用量。模型接收本轮输入、最近最多 12 条消息、当前草稿或已发布脚本、地图目录、已识别区域、选中目标摘要和对局状态。请勿输入隐私信息。单次模型请求超时 18 秒、响应上限 64 KiB。内容校验失败时最多额外请求一次修复。
+- AI 请求会产生 API 用量。模型接收本轮输入、最近最多 12 条消息、当前草稿或已发布脚本、地图目录、已识别区域、选中目标摘要和对局状态。请勿输入隐私信息。单次模型请求超时 40 秒、响应上限 64 KiB。内容校验失败时最多额外请求一次修复。
 - [脚本解释器](../server/extensions/logic.py)只支持白名单动作，不能访问文件、网络或运行系统命令。运行时与游戏共用 Python 进程，每房独立持有状态。SDK 2 每轮最多 384 个动作、8 条广播，处理后检查 5 毫秒线程 CPU 预算。SDK 1 检查 2 毫秒预算。这里没有独立进程的硬内存上限。
 
 ## 联机协议与验证

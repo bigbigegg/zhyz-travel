@@ -60,7 +60,7 @@ async def complete(config, messages):
                        temperature=0.1, stream=False)
     headers = {"Authorization": "Bearer " + key} if key else {}
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=18)) as client:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40, connect=8)) as client:
             async with client.post(config.url, json=payload, headers=headers, allow_redirects=False) as response:
                 if response.status != 200:
                     reason = {401: "模型鉴权失败，请检查服务端配置", 402: "模型账户余额不足",

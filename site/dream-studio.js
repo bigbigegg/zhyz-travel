@@ -432,7 +432,8 @@
     controls(true);
     feedback.textContent = cmd === "ext_chat" ? modelName + " 正在构思…" :
       cmd === "ext_preview" ? "正在校验并模拟玩法…" : "正在更新…";
-    timer = setTimeout(() => fail("响应超时，请检查房间状态"), 45000);
+    // Chat can include one validation repair, with up to 40 seconds per request.
+    timer = setTimeout(() => fail("响应超时，请检查房间状态"), cmd === "ext_chat" ? 90000 : 45000);
   }
   function submit() {
     if (!available() || pending) return;
@@ -585,6 +586,7 @@
         resetDraft();
         selectPlace();
         if (available()) {
+          if (pending !== "ext_publish") ideas = [];
           line("note", a.version ? "当前房间已切换至 v" + a.version : "已停用玩法，可回滚恢复");
           finish("");
         }
