@@ -658,8 +658,8 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
   });
   window.__campusActionReady = window.__campusEntry.then(function(){
     return Promise.all([window.__campusActionAudio?.preload(actionRemote, actionPath),
-      window.__campusRoomId>=100000 && window.__campusActionAudio?.loadGuns(),
-      window.__campusRoomId>=100000 && window.__dfBrief?.preload()]);
+      !window.__campusDream && window.__campusRoomId>=100000 && window.__campusActionAudio?.loadGuns(),
+      !window.__campusDream && window.__campusRoomId>=100000 && window.__dfBrief?.preload()]);
   });
   var cover = document.getElementById("cover");
   var carMeta = document.querySelector('meta[name="car-model"]');
@@ -895,6 +895,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
       <div class="promo-actions">
         <button type="button" id="promoEscape" class="promo-mode"><span class="mode-hot">推荐</span>生化大逃亡</button>
         <button type="button" id="promoGo" class="promo-mode"><span class="mode-hot">推荐</span>校园防线 2126</button>
+        <button type="button" id="promoDream" hidden>✦　造梦师　<span>AI 共创 · 管理员专属</span></button>
         <button type="button" id="promoSkip">其他模式 <span>自由漫游 / 僵尸</span></button>
         <button type="button" id="promoCopy" hidden>复制电脑端链接</button>
       </div>
@@ -943,6 +944,18 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         </svg>
         <span class="mode-opt-head"><b>僵尸模式</b></span>
         <span class="mode-desc">和同学一起打怪</span><span class="mode-online" data-online="1"></span>
+      </button>
+      <button type="button" id="dreamMode" class="mode-opt" data-room="4" hidden>
+        <svg viewBox="0 0 230 100" aria-hidden="true">
+          <g id="dreamMoon">
+            <ellipse cx="128" cy="56" rx="102" ry="14" transform="rotate(-16 128 56)" fill="none" stroke="#76e5ff" opacity=".5"/>
+            <path fill="#ffe8ae" d="M132 13a36 36 0 1 0 42 45 32 32 0 0 1-42-45"/>
+            <path fill="#edfcff" d="M158 10q1 13 13 14-12 1-13 14-1-13-13-14 12-1 13-14M64 29q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9M192 57q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10"/>
+            <g fill="#93ffeb"><circle cx="86" cy="14" r="2"/><circle cx="42" cy="75" r="3"/><circle cx="182" cy="40" r="2"/><circle cx="69" cy="85" r="1.5"/></g>
+          </g>
+        </svg>
+        <span class="mode-opt-head"><b>造梦师</b><span class="mode-online" data-online="4"></span></span>
+        <span class="mode-desc">指向万物，开口造梦。AI 共创 · 仅限管理员。</span>
       </button>
       <div class="coopLabel"><b>合作挑战</b>电脑横屏 · 1–6 人<button id="posterLink" type="button">查看海报 ↗</button></div>
     <button class="mode-opt" type="button" data-room="3">
@@ -995,9 +1008,14 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         <p id="campusEmpty" role="status" hidden>找不到匹配的地图，请换个校名或城市试试。</p>
         <div id="campusReview" aria-live="polite"></div>
         <div class="mapFacts"><span id="missionRoutes" aria-live="polite"></span><p data-pack-info hidden></p></div>
-        <div id="roomAIOptions" hidden>
-          <label class="access"><input id="roomAI" type="checkbox" autocomplete="off" aria-describedby="roomAIHelp">AI 玩法房 · 仅管理员</label>
-          <span id="roomAIHelp">进房后，房主连按两次 Esc 即可打开「房主创作台」。</span>
+        <div id="dreamSetup" hidden>
+          <div class="dreamSky">
+            <svg viewBox="0 0 230 100" aria-hidden="true"><use href="#dreamMoon"/></svg>
+            <span>珠海一中 · 梅华西路校本部</span>
+            <h3>指向万物，开口造梦</h3>
+            <p>“让星雨落进校园。十秒后，让大家选择迎接天亮，还是继续做梦。”</p>
+          </div>
+          <p>房主可以用魔法棒指向场景，也可以点「找小愿」或按 <kbd>F2</kbd> 与 AI 对话。确认发布后，房间里的每个人都能体验。</p>
         </div>
         <div class="roomSetup">
           <input id="roomName" type="text" maxlength="14" autocomplete="off" aria-label="房间名称" placeholder="房间名称（可选）">
@@ -1007,12 +1025,13 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
         </div>
       </form>
       <aside class="missionRooms">
-        <div class="missionHead"><h3>加入房间</h3><button id="roomRefresh" type="button">刷新</button></div>
+        <div class="missionHead"><h3 id="joinTitle">加入房间</h3><button id="roomRefresh" type="button">刷新</button></div>
         <p id="roomMessage" role="status" aria-live="polite"></p>
+        <a id="dreamLogin" href="/admin" target="_blank" rel="noopener" hidden>前往管理员登录 ↗</a>
         <div id="roomList" aria-label="行动房间"></div>
       </aside>
     </div>
-    <footer><div class="mapThanks" aria-label="校园地图贡献项目"></div><span>双按 Esc 管理房间　·　空房保留 10 分钟</span></footer>
+    <footer><div class="mapThanks" aria-label="校园地图贡献项目"></div><span id="roomTip">双按 Esc 管理房间　·　空房保留 10 分钟</span></footer>
   </section>
 </div>
 <style>
@@ -1084,6 +1103,8 @@ body[data-campus]:not([data-campus="zhyz"]) #tourBox.map-only.map-expanded #tour
 #dfPromo .promo-mode:after{content:"";width:7px;height:7px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
 #dfPromo #promoSkip{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:12px;padding:11px 8px;background:#0b2439dc;color:#e5fcff}
 #dfPromo #promoSkip span{font-size:13px;color:#a7dcdf;font-weight:500}
+#dfPromo #promoDream{grid-column:1/-1;background:linear-gradient(115deg,#214262,#574895);color:white;border-color:#a8d5ff66}
+#promoDream span{font:500 13px system-ui;color:#d3f8ff}
 #dfPromo #promoSkip:after{content:"";width:6px;height:6px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
 #dfPromo #promoCopy{grid-column:1/-1;justify-self:center;color:#b4d0e2;font-size:13px;background:none;border:0;padding:6px 12px;text-decoration:underline;text-underline-offset:3px}
 #dfPromo .promo-mode:disabled{opacity:1;cursor:not-allowed;background:#344958;color:#cedce5;border-color:#678093;box-shadow:none}
@@ -1248,11 +1269,6 @@ body.mode-defense #campusLive #look .bottom{display:none}
 #roomCreate .roomSetup .roomTheme{flex-basis:auto}
 #roomCreate .access{font-size:14px;gap:6px}
 #roomCreate .access input{accent-color:#4bdac4;width:18px;height:18px}
-#roomAIOptions{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;border:1px solid var(--rim);
-  padding:9px 12px;border-radius:9px;background:#84f7e108;color:var(--teal)}
-#roomAIOptions:has(:checked){border-color:var(--teal);background:#84f7e112}
-#roomAIHelp{color:var(--sub);font:500 13px/1.5 system-ui}
-#defenseLobby .roomRow .aiBadge{display:block;color:var(--teal);font:700 13px/1.6 system-ui;margin-bottom:3px}
 #defenseLobby #roomCreate button[type=submit],#defenseLobby .roomRow button:enabled{color:#15252c;background:linear-gradient(110deg,#ffdd95,#ffae51);font-weight:850}
 #defenseLobby #roomCreate button[type=submit]{font-size:18px;padding:13px clamp(16px,2.4vw,42px)}
 #defenseLobby button:enabled:hover{filter:brightness(1.13)}
@@ -1312,6 +1328,44 @@ body.mode-defense #campusLive #look .bottom{display:none}
 #modeSelectModal .mode-board .mode-opt{position:relative;overflow:hidden;background:#173452;color:#fff;
  border:0;box-shadow:inset 0 -4px #0001;border-radius:19px;padding:18px;gap:7px;transition:transform .18s}
 #modeSelectModal .mode-board .mode-opt[data-room="2"]{background:#2f4766}
+#modeSelectModal .mode-board #dreamMode{grid-column:1/-1;padding-right:31%;background:
+ radial-gradient(ellipse at 80% 150%,#479eab,transparent 57%),linear-gradient(110deg,#222d50,#4f457f)}
+#dreamMode svg,#dreamSetup svg{position:absolute;right:0;top:0;height:100%;max-width:35%;pointer-events:none}
+#modeSelectModal #defenseLobby.dreamLobby{width:min(1040px,96vw);--teal:#99f3dc;
+ background:radial-gradient(ellipse at 0 -20%,#40396d,transparent 68%),linear-gradient(130deg,#14283d,#10172b)}
+#defenseLobby.dreamLobby #roomCreate>:not(#dreamSetup,.roomSetup),
+#defenseLobby.dreamLobby .roomTheme,#defenseLobby.dreamLobby footer .mapThanks{display:none}
+#defenseLobby.findingRoom :is(#lobbyTitle,#lobbyTeam,#roomCreate,#roomList,footer),
+#defenseLobby.dreamLobby:has(#dreamLogin:not([hidden])) :is(#roomCreate,#roomList,footer){display:none}
+#defenseLobby.findingRoom .missionRooms,#defenseLobby:has(#dreamLogin:not([hidden])) .missionRooms{
+ grid-column:1/-1;grid-template-columns:auto;grid-template-rows:auto;border:none;padding:0}
+#dreamLogin{justify-self:start;color:var(--teal);text-decoration:underline;text-underline-offset:4px}
+#dreamLogin:hover{background:transparent}
+#defenseLobby.dreamLobby .missionGrid{grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr)}
+#defenseLobby.dreamLobby header #lobbyTitle{transform:none}
+#defenseLobby.dreamLobby #roomList:empty:after{content:"还没有梦境，来创造第一个吧"}
+#defenseLobby.dreamLobby #roomCreate button[type=submit],#defenseLobby.dreamLobby .roomRow button:enabled{
+ background:linear-gradient(120deg,#a1f2e2,#92ddfd);font-size:15px;padding:12px 17px}
+#defenseLobby .dreamSky{position:relative;isolation:isolate;overflow:hidden;border:1px solid #b7e8ff40;border-radius:18px;
+ padding:clamp(18px,3vw,42px) 22px;background:radial-gradient(ellipse at 90% 14%,#685a9e,transparent 67%),#192e53}
+#dreamSetup .dreamSky:before{content:"";position:absolute;inset:0;z-index:-1;
+ background:url("maps/lineup-2126.webp") left center / 300% auto no-repeat;mix-blend-mode:luminosity;opacity:.24}
+#dreamSetup svg{height:auto;top:4%;right:2%;width:36%}
+#dreamSetup span{font:700 13px system-ui;color:#a2f4e8}
+#dreamSetup h3{margin:38px 0 12px;font:850 clamp(21px,2.25vw,32px)/1.35 system-ui;text-wrap:balance}
+#defenseLobby #dreamSetup p{font:500 14px/1.75 system-ui;margin:14px 0 0;color:#cedfeb}
+#defenseLobby #dreamSetup .dreamSky p{margin:0;max-width:23em;color:#fff;text-shadow:0 1px 4px #13192c}
+#dreamSetup kbd{font:600 12px system-ui;border:1px solid #dbeaff66;border-radius:5px;padding:1px 5px}
+@media(max-width:920px){
+ #defenseLobby.dreamLobby .missionGrid{grid-template-columns:1fr}
+ #defenseLobby.dreamLobby .roomSetup #roomName{flex-basis:100%}
+ #modeSelectModal #defenseLobby.dreamLobby{padding:16px}
+ #defenseLobby.dreamLobby .missionRooms{grid-template-columns:1fr}
+ #defenseLobby.dreamLobby #roomList{grid-template-columns:1fr}
+}
+@media(min-width:921px) and (max-width:1080px){
+ #defenseLobby.dreamLobby .missionRooms{grid-template-columns:1fr;align-items:start;align-content:start}
+}
 #modeSelectModal .mode-board .trip,#modeSelectModal .mode-board .chase{min-height:140px;justify-content:center;background:#cdf4da;color:#145849}
 #modeSelectModal .mode-board .chase{background:#e9e3ff;color:#564287}
 #modeSelectModal .mode-board .mode-opt:not(:disabled):hover{transform:translateY(-3px);filter:brightness(1.035)}

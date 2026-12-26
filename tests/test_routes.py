@@ -49,7 +49,13 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(assets["extra"], len(bundle) + sum(p.stat().st_size for p in extra))
         shared = [site / "index.html", site / "maps/awakening-blue-v3.webp", site / "mob-marker.svg",
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
-        shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense"))
+        # Dream scripts are lazy-loaded by their own lobby, outside both downloads.
+        dream = set(site.glob("dream-*.js"))
+        lobby = (site / "mode-lobby.js").read_text(encoding="utf-8")
+        self.assertTrue(dream)
+        self.assertEqual(dream, {site / (name + ".js") for name in re.findall(r'"(dream-[a-z]+)"', lobby)})
+        self.assertNotRegex(entry, r'src=["\x27]/?dream-')
+        shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense") and p not in dream)
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
 
     def test_zhyz_model_matches_preallocated_buffer_and_snapshot(self):

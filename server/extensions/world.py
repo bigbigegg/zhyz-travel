@@ -40,3 +40,14 @@ def locate(spaces, position, previous=None):
         if abs(u) < space["width"]/2 + margin and abs(v) < space["depth"]/2 + margin:
             return index
     return None
+
+
+def describe_position(position):
+    """Only transmit the named space to the editor, never raw player coordinates."""
+    if position is not None:
+        for key, building in BUILDINGS.items():
+            for level, spaces in building["floors"].items():
+                zone = locate(spaces, position)
+                if zone:
+                    return dict(building=key, name=building["name"], floor=int(level), zone=zone)
+    return None

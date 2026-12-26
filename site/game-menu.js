@@ -110,7 +110,7 @@
     // Release only held directions. The simulation, including jumps, keeps ticking.
     for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
     movement.clear();
-    menu.querySelector("header small").textContent = battle ? (window.__defense.escape ? "生化大逃亡" : "校园防线 2126") :
+    menu.querySelector("header small").textContent = window.__campusDream ? "造梦师" : battle ? (window.__defense.escape ? "生化大逃亡" : "校园防线 2126") :
       (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId % 2 === 1 ? "僵尸模式 · " : "自由漫游 · ") +
       (window.__DEPLOY_CONFIG__?.campuses?.[document.body.dataset.campus]?.name || "珠海一中");
     menu.querySelector("header > span").hidden = !battle;
@@ -154,9 +154,27 @@
 
   function keydown(e) {
     const esc = e.code === "Escape" || e.key === "Escape";
+    const studio = window.__roomStudio;
+    if (studio?.panel.open) {
+      e.stopImmediatePropagation();
+      if (!e.isComposing && e.keyCode !== 229) studio.keydown(e);
+      return;
+    }
+    if (e.code === "F2" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.isComposing &&
+        studio?.available() && window.__campusDream && (menu.open || eligible())) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) {
+        if (!menu.open) {
+          resumeLook = !!window.__campusDesktop?.locked();
+          open();
+        }
+        studio.show();
+      }
+      return;
+    }
     if (menu.open) {
       e.stopImmediatePropagation();
-      if (e.target?.matches("input,textarea,select") && !esc) return;
       if(e.code==="KeyC"&&!$("dfPerspective").hidden&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)$("dfPerspective").click();
       if (e.repeat && (e.code === "Space" || e.code === "Enter")) e.preventDefault();
       if (esc) {
@@ -216,9 +234,9 @@
   }
   window.addEventListener("keyup", e => {
     if (movement.size) movement.delete(e.code);
-    if (menu.open) e.stopImmediatePropagation();
+    if (menu.open || window.__roomStudio?.panel.open) e.stopImmediatePropagation();
   }, true);
-  window.addEventListener("keypress", e => { if (menu.open) e.stopImmediatePropagation(); }, true);
+  window.addEventListener("keypress", e => { if (menu.open || window.__roomStudio?.panel.open) e.stopImmediatePropagation(); }, true);
   window.addEventListener("pointerdown", clear, true);
   window.addEventListener("blur", () => { clear(); movement.clear(); });
   document.addEventListener("visibilitychange", clear);
@@ -226,6 +244,7 @@
     clear();
     movement.clear();
     if (menu.open) menu.close();
+    if (window.__roomStudio?.panel.open) window.__roomStudio.panel.close();
   }
   window.__gameMenu = {keydown, unlocked, resume, reset};
 })();

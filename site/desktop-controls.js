@@ -61,6 +61,7 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
     !body.matches(".fc-aiming,.bb-aiming");
   const weapon = () => window.__campusHands?.weapon || "sword";
   function cycle(step) {
+    if (window.__campusDream) return;
     if (window.__defense?.active) return window.__defense.cycle(step);
     if (!window.__campusHands) return;
     window.__rocket?.cancel?.();
@@ -169,7 +170,7 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
       if (!e.repeat) window.__defense.showBoard();
       return;
     }
-    if (e.code === "KeyQ" && canSwitch()) {
+    if (e.code === "KeyQ" && !window.__campusDream && canSwitch()) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!e.repeat) cycle(1);
@@ -202,7 +203,7 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
   }, true);
   let dragStart;
   canvas.addEventListener("pointerdown", e => {
-    if (e.pointerType !== "mouse" || e.ctrlKey || !available()) return;
+    if (e.pointerType !== "mouse" || e.ctrlKey || !available() || window.__campusDream) return;
     // Keep compatibility mouse events for button chords. Pointer events alone
     // only report down for the first button and up for the last.
     if (e.button === 2 && window.__defenseADS?.start()) {
@@ -253,7 +254,7 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
     if (e.pointerType === "mouse") window.__campusHands?.cancel("mouse");
   });
   canvas.addEventListener("wheel", e => {
-    if (e.ctrlKey || e.metaKey || !available()) return;
+    if (e.ctrlKey || e.metaKey || !available() || window.__campusDream) return;
     if (e.shiftKey || !e.deltaY) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -281,7 +282,7 @@ window.__initDesktopLook = function (canvas, look, resetDrag) {
   window.__campusDesktop = {
     locked, release, refresh, capture,
     click() {
-      if (!available()) return;
+      if (!available() || window.__campusDream) return;
       capture();
       if (window.__defense?.active) return;
       if (weapon() === "sword") window.__campusHands?.release("mouse");

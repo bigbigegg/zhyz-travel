@@ -932,21 +932,44 @@ class JiangshiMode(GameMode):
         }
 
 
-class DefenseMode(defense.Defense, GameMode):
-    nav = _NAV_GRID
-    walkable = staticmethod(_nav_walkable)
+class HostedMode(GameMode):
+    """Shared room ownership and idle cleanup for independent hosted modes."""
 
     async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
         if room.runtime:
             room.runtime.enqueue("player.leave", player.id)
-        await defense.dismount(hub, room, player)
-        defense.store_kit(room, player)
+            if room.owner_id == player.id:
+                room.runtime.clear_editor()
         if room.owner_id == player.id:
             room.owner_id = None
             room.owner_deadline = time.monotonic() + DEFENSE_OWNER_GRACE_S
         if not hub._room_players(room.id):
             room.empty_since = time.monotonic()
             room.last_members = None
+
+
+class DefenseMode(defense.Defense, HostedMode):
+    nav = _NAV_GRID
+    walkable = staticmethod(_nav_walkable)
+
+    async def on_leave(self, hub: "CampusHub", room: Room, player: "Player") -> None:
+        await defense.dismount(hub, room, player)
+        defense.store_kit(room, player)
+        await HostedMode.on_leave(self, hub, room, player)
+
+
+class DreamMode(HostedMode):
+    id = "dream"
+    name = "造梦师"
+    allow_teams = allow_items = allow_coins = allow_npcs = False
+
+    def info(self, hub, room):
+        active = room.runtime.active
+        return {"title": active.plan.title if active else "", "revision": room.runtime.revision}
+
+
+HOSTED_MODES = (DefenseMode.id, DreamMode.id)
+DREAM_MAX_ROOMS = 10
 
 
 class CampusHub:
@@ -961,7 +984,7 @@ class CampusHub:
         self.blast_tasks: set[asyncio.Task] = set()
         self.ball_tasks: set[asyncio.Task] = set()
         self.rooms: dict[int, Room] = {}
-        self.modes: dict[str, GameMode] = {"free": FreeMode(), "jiangshi": JiangshiMode(), "defense": DefenseMode()}
+        self.modes: dict[str, GameMode] = {"free": FreeMode(), "jiangshi": JiangshiMode(), "defense": DefenseMode(), "dream": DreamMode()}
         self._init_rooms()
         self.coins: dict[int, Coin] = {}
         self.next_coin_id = 1
@@ -1787,7 +1810,7 @@ class CampusHub:
         counts = {key: [0] * len(online_history.MODES) for key in ("", *defense.CAMPUSES)}
         for player in self._joined_players(self):
             room = self.rooms.get(player.room_id)
-            if room and not player.ws.closed:
+            if room and not player.ws.closed and room.mode_id != DreamMode.id:
                 i = online_history.MODES.index(self._admin_mode(room))
                 counts[""][i] += 1
                 counts[room.campus][i] += 1
@@ -1932,7 +1955,7 @@ class CampusHub:
                 raise web.HTTPBadRequest()
         elif (set(audience) - {"campus", "mode", "roomId"}
               or "campus" in audience and (not isinstance(campus, str) or campus not in defense.CAMPUSES)
-              or "mode" in audience and mode not in online_history.MODES
+              or "mode" in audience and mode not in (*online_history.MODES, DreamMode.id)
               or "roomId" in audience and type(rid) is not int):
             raise web.HTTPBadRequest()
         def matches(room):
@@ -3687,7 +3710,7 @@ class CampusHub:
             payload = compact_json(["list", entries, room.max_players])
             for player in players:
                 await self._send_text(player.ws, payload)
-            if room.mode_id == DefenseMode.id:
+            if room.mode_id in HOSTED_MODES:
                 await self._defense_members_locked(room, players)
 
     async def send_snapshots(self, target: Player) -> None:
@@ -3910,7 +3933,7 @@ class CampusHub:
                 await self.broadcast_fun(["spray", player.id, player.name, False], room_id=rid)
             await mode.on_leave(self, room, player)
             # 同一连接可先离开再加入别的房间。各房间敌人 ID 有重叠，先移除旧模型。
-            if mode.id == DefenseMode.id:
+            if mode.id in HOSTED_MODES:
                 await self._send_text(player.ws, compact_json(["list", [], 0]))
             await self.broadcast_roster(rid)
             player.room_id = ROOM_DEFAULT_ID
@@ -3996,7 +4019,7 @@ class CampusHub:
         # 僵尸模式只保留 鞭炮(throw) / 未名气体(gas) / 挥剑(sword)：水枪/篮球/火箭/冰盾/激光直接拒绝
         if command in ("spray", "basketball", "rocket", "shield", "laser"):
             room_early = self._room_of(player)
-            if player.joined and room_early.mode_id in ("jiangshi", "defense"):
+            if player.joined and room_early.mode_id in ("jiangshi", "defense", "dream"):
                 err_name = {
                     "spray": "", "basketball": "basketball_error",
                     "rocket": "rocket_error", "shield": "shield_error", "laser": "laser_error",
@@ -4086,7 +4109,7 @@ class CampusHub:
                 player.color, player.uniform = color, uniform
                 player.room_id = room_id
                 player.hp = 100
-                player.weapon = "empty" if mode.id == "defense" else "sword"
+                player.weapon = "empty" if mode.id in HOSTED_MODES else "sword"
                 player.charge_start = None
                 player.mode_stats = {}
                 player.joined = True
@@ -4100,7 +4123,7 @@ class CampusHub:
                 # 统一 WS 下同一条连接可能多次 join/leave，每次 join 都回传 self。
                 await self._send_text(player.ws, compact_json(["self", player.id]))
                 info = ["room_info", room.id, mode.id, "生化大逃亡" if room.escape else mode.name, room.max_players]
-                if mode.id == DefenseMode.id:
+                if mode.id in HOSTED_MODES:
                     self._update_owner(room, self._room_players(room.id))
                     info.extend([room.name, room.visibility, room.owner_id])
                 await self._send_text(player.ws, compact_json(info))
@@ -4164,7 +4187,7 @@ class CampusHub:
             return
 
         if command == "throw":
-            if player.joined and self._room_of(player).mode_id == "defense":
+            if player.joined and self._room_of(player).mode_id in HOSTED_MODES:
                 return
             if not player.joined:
                 await self._send_text(player.ws, compact_json(["throw_error", "not_joined"]))
@@ -4320,6 +4343,8 @@ class CampusHub:
             await self._send_text(player.ws, compact_json(["team_error", "disabled"]))
             return
 
+        if mode_ctx.id == DreamMode.id and command in ("equip", "sword", "wave", "sword_charge"):
+            return
         if command == "equip":
             if len(data) != 2 or data[1] not in ("sword", "firecracker", "empty"):
                 return
@@ -4459,8 +4484,9 @@ class CampusHub:
             async with self.lock:
                 if self._room_of(player).mode_state.get("escape"):
                     return  # Timed survival has server-authoritative damage and respawns.
-                if player.hp > 0 and not hpval and self._room_of(player).mode_id == DefenseMode.id:
-                    player.mode_stats["deaths"] = player.mode_stats.get("deaths", 0) + 1
+                if player.hp > 0 and not hpval:
+                    if room_ctx.mode_id == DefenseMode.id:
+                        player.mode_stats["deaths"] = player.mode_stats.get("deaths", 0) + 1
                     if room_ctx.runtime:
                         room_ctx.runtime.enqueue("player.death", player.id)
                 player.hp = hpval
@@ -5229,7 +5255,7 @@ class CampusHub:
             player = self.find_by_name(name)
             if player is None:
                 return web.json_response({"ok": False, "error": "not_joined"}, status=404)
-            if self._room_of(player).mode_id == "defense":
+            if self._room_of(player).mode_id in HOSTED_MODES:
                 return web.json_response({"ok": False, "error": "disabled"}, status=400)
             # 鞭炮限流：0.5 秒一个，避免瞬间大量事件导致卡顿。
             now = time.monotonic()
@@ -5351,7 +5377,7 @@ class CampusHub:
 
     def _expire_defense_rooms_locked(self, now: float) -> None:
         for room in list(self.rooms.values()):
-            if room.mode_id != DefenseMode.id:
+            if room.mode_id not in HOSTED_MODES:
                 continue
             for ws, deadline in list(room.reservations.items()):
                 if ws.closed or deadline <= now:
@@ -5410,7 +5436,7 @@ class CampusHub:
 
     async def _manage_defense_locked(self, player: Player, data: list[Any]) -> None:
         room = self._room_of(player)
-        if (not player.joined or room.mode_id != DefenseMode.id
+        if (not player.joined or room.mode_id not in HOSTED_MODES
                 or room.owner_id != player.id or room.owner_guest != player.guest):
             await self._send_text(player.ws, compact_json(["room_error", "not_owner"]))
             return
@@ -5445,7 +5471,7 @@ class CampusHub:
         # Admission and direct join must agree, even if privacy changed while
         # downloading the world. Hold a disconnected host's seat for reconnect.
         held = 0
-        if room.mode_id == DefenseMode.id:
+        if room.mode_id in HOSTED_MODES:
             owner = room.owner_guest == player.guest
             if room.kicked_until.get(player.guest, 0) > time.monotonic():
                 return "kicked"
@@ -5461,7 +5487,14 @@ class CampusHub:
         now = time.monotonic()
         command = data[0]
         self._expire_defense_rooms_locked(now)
-        if command == "room_create" and len(data) >= 3 and data[2] == DefenseMode.id:
+        if command == "room_create" and len(data) >= 3 and data[2] in HOSTED_MODES:
+            dream = data[2] == DreamMode.id
+            if dream and not self._ai_access(player.admin_session_key):
+                await self._send_text(player.ws, compact_json(["room_error", "admin_required"]))
+                return True
+            if dream and len(data) != 4:
+                await self._send_text(player.ws, compact_json(["room_error", "invalid_mode"]))
+                return True
             if len(data) >= 5 and data[4] not in ("classic", "dusk"):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_theme"]))
                 return True
@@ -5470,12 +5503,8 @@ class CampusHub:
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_campus"]))
                 return True
             variant = data[6] if len(data) == 7 else None
-            if len(data) > 7 or (len(data) == 7 and variant not in ("escape", "ai")) or (
-                    variant == "ai" and data[5] != "zhyz"):
+            if len(data) > 7 or (len(data) == 7 and variant != "escape"):
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_mode"]))
-                return True
-            if variant == "ai" and not self._ai_access(player.admin_session_key):
-                await self._send_text(player.ws, compact_json(["room_error", "admin_required"]))
                 return True
             if len(data) >= 4 and type(data[3]) is not bool:
                 await self._send_text(player.ws, compact_json(["room_error", "invalid_visibility"]))
@@ -5487,14 +5516,15 @@ class CampusHub:
             if now - player.last_room_create < 2:
                 await self._send_text(player.ws, compact_json(["room_error", "slow"]))
                 return True
-            if sum(r.mode_id == DefenseMode.id for r in self.rooms.values()) >= self._defense_max_rooms():
+            limit = DREAM_MAX_ROOMS if dream else self._defense_max_rooms()
+            if sum(r.mode_id == data[2] for r in self.rooms.values()) >= limit:
                 await self._send_text(player.ws, compact_json(["room_error", "limit"]))
                 return True
             rid = 100000 + secrets.randbelow(900000)
             while rid in self.rooms:
                 rid = 100000 + secrets.randbelow(900000)
-            title = {"escape": "生化大逃亡", "ai": "AI 玩法"}.get(variant, "校园防线 2126")
-            room = Room(rid, name or f"{title} {rid}", DefenseMode.id, system=False,
+            title = "生化大逃亡" if variant == "escape" else self.modes[data[2]].name
+            room = Room(rid, name or f"{title} {rid}", data[2], system=False,
                         owner_id=player.id, owner_name=player.name)
             room.owner_guest = player.guest
             room.owner_deadline = now + DEFENSE_SEAT_S
@@ -5505,17 +5535,17 @@ class CampusHub:
                 room.theme = data[4]
             if len(data) >= 4 and not data[3]:
                 room.visibility = "private"
-            if variant == "ai":
+            if dream:
                 room.runtime = runtime.RoomRuntime()
             room.max_players = DEFENSE_CAPACITY
             room.empty_since = now
             self.rooms[rid] = room
             player.last_room_create = now
             event = ["room_created", rid, room.name]
-            log("defense room created id=%s", rid)
+            log("%s room created id=%s", room.mode_id, rid)
         elif command == "room_join" and len(data) == 2 and type(data[1]) is int and data[1] >= 100000:
             room = self.rooms.get(data[1])
-            if room is None or room.mode_id != DefenseMode.id:
+            if room is None or room.mode_id not in HOSTED_MODES:
                 await self._send_text(player.ws, compact_json(["room_error", "not_found"]))
                 return True
             error = self._join_error(room, player)
@@ -5577,6 +5607,7 @@ class CampusHub:
                 "defenseRoomsEnabled": True,
                 "defenseMaxRooms": self._defense_max_rooms(),
                 "canCreateAI": allow_ai,
+                "dreamMaxRooms": DREAM_MAX_ROOMS,
                 "rooms": self._rooms_list_payload(_defense_guest(request), allow_ai),
             }, headers={"Cache-Control": "private, no-store"})
 
@@ -5669,7 +5700,7 @@ def _server_env() -> str:
 DEFENSE_MODULES = (
     "audio", "dial", "cast", "brief", "creatures", "view", "arch", "art", "map", "rifts",
     "intel", "recoil", "ui", "store", "platforms", "interact", "decals", "guard", "tutorial",
-    "defense", "menu", "extensions", "restart",
+    "defense", "menu", "restart",
 )
 
 

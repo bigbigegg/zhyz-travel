@@ -150,6 +150,7 @@
   }
 
   function select(kind) {
+    if (window.__campusDream && kind !== "empty") return;
     if (window.__defense?.active && kind !== "empty" && !(kind === "sword" && window.__defense.sword)) return;
     if (weapon === kind) return;
     cancel();
@@ -2003,7 +2004,7 @@
   });
 
   function inputBlocked() {
-    return document.hidden || window.__campusModeOpen || window.__defense?.placing || document.querySelector("dialog[open]") || window.__campusHealth?.isDead() ||
+    return window.__campusDream || document.hidden || window.__campusModeOpen || window.__defense?.placing || document.querySelector("dialog[open]") || window.__campusHealth?.isDead() ||
       window.__campusWorld?.isCarMode?.() || window.__rocket?.isPlacing?.() || document.body.matches(".fc-aiming,.bb-aiming") ||
       document.querySelector("#name-prompt,#teamPanel:not([hidden]),#touchMenu:not([hidden]),#liveCard:not([hidden]),#tourBox.map-expanded") ||
       document.activeElement?.matches("input,textarea,[contenteditable=true]");

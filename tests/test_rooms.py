@@ -36,7 +36,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         hub.admin_fail = {}
         hub.next_id = 1
         hub.lock = asyncio.Lock()
-        hub.modes = {m.id: m for m in (app.FreeMode(), app.JiangshiMode(), app.DefenseMode())}
+        hub.modes = {m.id: m for m in (app.FreeMode(), app.JiangshiMode(), app.DefenseMode(), app.DreamMode())}
         hub._load_room_state = lambda: None
         hub._init_rooms()
         server = web.Application()
@@ -102,6 +102,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         replies = await self.read_until(ws, "gas_state")
         events = [reply[0] for reply in replies]
         self.assertLess(events.index("df_init"), events.index("list"))
+        self.assertNotIn("ext_init", events)
         info = replies[events.index("room_info")]
         self.assertEqual(info[1:5], [rid, "defense", "校园防线 2126", 6])
         self.assertEqual(info[6:], replies[events.index("room_members")][2:4])
@@ -200,6 +201,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             (["join", "测试", 1, 2], ["error", "bad_room"]),
             (["room_create", "自由房间"], ["room_error", "disabled"]),
             (["room_create", "a<>", "defense"], ["room_error", "invalid_name"]),
+            (["room_create", "测试", "defense", True, "classic", "zhyz", "ai"], ["room_error", "invalid_mode"]),
             (["room_join", 183731], ["room_error", "not_found"]),
         ):
             await ws.send_json(command)

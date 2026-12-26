@@ -48,6 +48,8 @@ class Plan:
         return self.script["building"], self.script["floor"]
 
     def compatible(self, other):
+        if not isinstance(other, Plan):
+            return False
         def bindings(plan):
             return {e: [a["type"] for a in actions] for e, actions in plan.actions.items()}
         return self.location == other.location and self.zones == other.zones and bindings(self) == bindings(other)
@@ -164,6 +166,7 @@ class Release:
     version: int
     plan: Plan
     state: State
+    paused: float = 0.
 
 
 class RoomRuntime:
@@ -173,6 +176,10 @@ class RoomRuntime:
         self.active = None
         self.history = deque(maxlen=10)
         self.draft = None
+        self.dialogue = deque(maxlen=12)
+        self.editor_epoch = 0
+        self.choice = None
+        self.choice_id = 0
         self.busy = False
         self.next_preview = 0.
         self.next_model = 0.
@@ -194,6 +201,8 @@ class RoomRuntime:
                     self.draft = None
                 if self.change and self.change[0].id == pid:
                     self.change = None
+                if self.choice and self.choice[0] == pid:
+                    self.choice = None
             if event in ("player.leave", "player.death"):
                 self.moves.pop(pid, None)
                 self.inside.pop(pid, None)
@@ -203,30 +212,68 @@ class RoomRuntime:
     def _migrate(self, plan):
         old = self.active
         state = State()
-        if old and old.plan.compatible(plan):
+        if old and self.compatible(plan):
             state = old.state.copy()
             if plan.goal > len(state.visited):
                 state.fired.discard("quest.complete")
         return state
 
-    def activate(self, plan, players):
-        self._switch(Release(self.revision + 1, plan, self._migrate(plan)), players)
+    def activate(self, plan, players, anchor=None, target=None):
+        resume = False
+        if plan.script["sdk"] == "2":
+            from . import logic
+            resume = self.compatible(plan, target)
+            if resume:
+                state = self.active.state.copy()
+            else:
+                state = logic.State(anchor=anchor or (0, 0, 0, 0), target=target if plan.uses_target else None)
+        else:
+            state = self._migrate(plan)
+        self._switch(Release(self.revision + 1, plan, state), players, resume=resume)
 
-    def _switch(self, release, players):
+    def clear_editor(self):
+        self.editor_epoch += 1
+        self.draft = None
+        self.dialogue.clear()
+
+    def compatible(self, plan, target=None):
+        return bool(self.active and self.active.plan.script["sdk"] == plan.script["sdk"]
+                    and (target is None or target == getattr(self.active.state, "target", None))
+                    and self.active.plan.compatible(plan))
+
+    def choose(self, pid, value):
+        if not self.active or self.active.plan.script["sdk"] != "2" or self.choice:
+            return
+        if not isinstance(value, dict) or type(value.get("id")) is not int or value["id"] != self.choice_id:
+            return
+        if any(o["id"] == value.get("option") for o in self.active.state.options):
+            self.choice = (pid, value["option"])
+
+    def _switch(self, release, players, *, resume=False, restore=False):
         if self.active:
+            self.active.paused = time.monotonic()
             self.history.append(self.active)
         self.revision += 1
         self.active = release
         self.draft = None
+        self.choice = None
+        self.choice_id += 1
+        self.new_release = bool(release)
+        if resume:
+            return
         self.moves.clear()
         self.pending.clear()
         self.inside.clear()
-        self.new_release = bool(release)
         if release:
-            self.pending.update(("room.start", "player.enter"))
+            if not restore:
+                self.pending.update(("room.start", "player.enter"))
             for p in players:
                 if p.hp > 0 and p.position() is not None:
-                    self.moves[p.id] = p.position()
+                    if restore:
+                        # Restore progress without fabricating a second entry or rearming timers.
+                        self.inside[p.id] = self._locate(release.plan, p.position(), None)
+                    else:
+                        self.moves[p.id] = p.position()
 
     def rollback(self, players, *, recover=False):
         if not self.history:
@@ -234,15 +281,22 @@ class RoomRuntime:
         target = self.history.pop()
         # Manual compatible edits keep progress made since publication.
         # Fault recovery always uses the last known good state.
-        if not recover and self.active and self.active.plan.compatible(target.plan):
-            target.state = self._migrate(target.plan)
+        sdk2 = target.plan.script["sdk"] == "2"
+        resume = not recover and self.compatible(target.plan, getattr(target.state, "target", None))
+        if resume:
+            target.state = self.active.state.copy() if sdk2 else self._migrate(target.plan)
+        elif sdk2:
+            elapsed = time.monotonic() - target.paused
+            target.state.timers = {k: end + elapsed for k, end in target.state.timers.items()}
         self.active = None
-        self._switch(target, players)
+        self._switch(target, players, resume=resume and sdk2, restore=sdk2)
 
     def disable(self):
         self._switch(None, ())
 
     def tick(self):
+        if self.active and self.active.plan.script["sdk"] == "2":
+            return self._logic_tick()
         if not self.active or not (self.pending or self.moves or self.new_release):
             return None
         start = time.thread_time()
@@ -274,7 +328,58 @@ class RoomRuntime:
         self.new_release = False
         return messages if changed else None
 
+    @staticmethod
+    def _locate(plan, pos, before):
+        for location, spaces in plan.locations.items():
+            previous = before[2] if before and before[:2] == location else None
+            zone = world.locate(spaces, pos, previous)
+            if zone:
+                return (*location, zone)
+        return None
+
+    def _logic_tick(self):
+        from . import logic
+        plan, old = self.active.plan, self.active.state
+        now = time.monotonic()
+        if not (self.new_release or self.pending or self.moves or self.choice
+                or any(end <= now for end in old.timers.values())):
+            return None
+        start = time.thread_time()
+        events = [(e, None, None, None, None) for e in EVENTS if e in self.pending]
+        self.pending.clear()
+        if self.choice:
+            events.append(("player.choice", None, None, None, self.choice[1]))
+            self.choice = None
+            self.choice_id += 1
+        for pid, pos in self.moves.items():
+            before = self.inside.get(pid)
+            current = self._locate(plan, pos, before)
+            if current != before:
+                if before:
+                    events.append(("zone.leave", *before, None))
+                if current:
+                    if not before or current[:2] != before[:2]:
+                        events.append(("building.enter", *current, None))
+                    events.append(("zone.enter", *current, None))
+                self.inside[pid] = current
+        self.moves.clear()
+        if not events and not self.new_release and not any(end <= now for end in old.timers.values()):
+            return None
+        state = old.copy()
+        messages = logic.dispatch(plan, state, events, now)
+        if time.thread_time() - start > .005:
+            raise RuntimeError("扩展计算超时")
+        if state.options != old.options:
+            self.choice_id += 1
+        changed = self.new_release or state != old or messages or any(e[0] == "player.choice" for e in events)
+        self.active.state = state
+        self.new_release = False
+        return messages if changed else None
+
     def entities(self):
+        if self.active and self.active.plan.script["sdk"] == "2":
+            from . import logic
+            return logic.entities(self.active.plan, self.active.state)
         if not self.active or not self.active.state.spawned:
             return []
         plan = self.active.plan
@@ -288,6 +393,10 @@ class RoomRuntime:
                    previous=self.history[-1].version if self.history else 0)
         if live:
             state = live.state
+            if live.plan.script["sdk"] == "2":
+                from . import logic
+                out.update(logic.snapshot(live.plan, state, time.monotonic()), choiceId=self.choice_id)
+                return out
             out.update(live.plan.summary(), started=state.started, spawned=state.spawned,
                        visited=sorted(state.visited), entries=[s["entry"] for s in live.plan.spaces])
         return out

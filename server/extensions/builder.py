@@ -82,7 +82,7 @@ def local(text, building, floor, current):
     return exploration(building, floor, count, goal)
 
 
-def messages(text, building, floor, current):
+def catalog():
     # Share floor limits and room types without sending coordinates or player state.
     catalog = world.catalog()
     for key, info in catalog.items():
@@ -91,8 +91,13 @@ def messages(text, building, floor, current):
             limit = min(MAX_NPCS, len(world.spawn_points(spaces)))
             kinds = ["教室" if s["kind"] == "classroom" else "办公室" for s in spaces]
             info["floors"][level] = [size, limit, kinds[0] if len(set(kinds)) == 1 else kinds]
-    size, limit, _ = catalog[building]["floors"][str(floor)]
-    context = dict(map=catalog, example=exploration(building, floor, min(5, limit), min(3, size)),
+    return catalog
+
+
+def messages(text, building, floor, current):
+    locations = catalog()
+    size, limit, _ = locations[building]["floors"][str(floor)]
+    context = dict(map=locations, example=exploration(building, floor, min(5, limit), min(3, size)),
                    selected=dict(building=building, floor=floor),
                    current=current.script if current else None, request=text)
     prompt = (
@@ -114,6 +119,8 @@ def messages(text, building, floor, current):
 
 
 async def preview(request, current, *, local_client=False):
+    if current and current.script["sdk"] == "2":
+        current = None
     if type(request) is dict and "script" in request:
         fields(request, "script")
         script = request["script"]
@@ -133,6 +140,14 @@ async def preview(request, current, *, local_client=False):
             script = local(text, building, floor, current)
         else:
             raise ValueError("尚未配置模型服务")
+    return validate(script)
+
+
+def validate(script):
+    if isinstance(script, dict) and script.get("sdk") == "2":
+        from . import logic
+        plan = logic.compile_script(script)
+        return plan, logic.simulate(plan)
     plan = compile_script(script)
     report = simulate(plan)
     if plan.goal and report["visited"] < plan.goal:

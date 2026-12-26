@@ -139,7 +139,7 @@
     startDashboard();
   }
 
-  const modes = {escape:"生化大逃亡", defense:"校园防线", free:"自由漫游", jiangshi:"僵尸模式"};
+  const modes = {dream:"造梦师", escape:"生化大逃亡", defense:"校园防线", free:"自由漫游", jiangshi:"僵尸模式"};
   const titles = {home:"全服总览", rooms:"房间管理", players:"在线玩家", chat:"聊天与公告", settings:"玩法设置"};
   const phases = {ready:"准备中", fight:"战斗中", countdown:"倒计时", break:"休整中", lost:"已结束"};
   const campus = $("campus"), mode = $("mode"), room = $("room"), search = $("search");
@@ -208,7 +208,7 @@
       actions.append(button("成员",()=>openRoom(r,"players")), button("公告",()=>openRoom(r,"chat")));
       const state = r.system ? (r.count ? "进行中" : "待加入") : phases[r.phase] || r.phase;
       const wave = !r.system && r.wave > 0 ? "第 "+r.wave+" 波 · " : "";
-      const meta = r.mode === "free" ? (r.npcs ? r.npcAlive+" 个 NPC" : "") : wave+r.enemies+" 个敌人";
+      const meta = r.mode === "dream" ? "管理员专属" : r.mode === "free" ? (r.npcs ? r.npcAlive+" 个 NPC" : "") : wave+r.enemies+" 个敌人";
       return [
         detail(r.name,"#"+r.id+" · "+(r.system?"常驻":(r.visibility==="private"?"私有":"公开")+" · "+(r.owner||"等待房主"))),
         detail(names[r.campus],r.theme==="dusk"?"末日主题":""), badge(r), detail(r.count+" / "+r.max,r.loading ? r.loading+" 人加载中" : ""),
@@ -240,7 +240,7 @@
   }
   function render() {
     if (!live) return;
-    const used = rooms.filter(r=>!r.system).length;
+    const used = rooms.filter(r=>!r.system && r.mode!=="dream").length;
     if (page==="settings") renderNpcCampuses();
     $("capacity").textContent = "全服合作房 "+used+" / "+live.defenseMaxRooms+" · 调整上限 →";
     if (page==="home") renderHome();

@@ -48,7 +48,7 @@ def _read_key(path):
 
 
 async def complete(config, messages):
-    payload = dict(model=config.model, max_tokens=1400, messages=messages)
+    payload = dict(model=config.model, max_tokens=4200, messages=messages)
     if config.key_file is not None:
         if config.url != DEEPSEEK_URL:
             raise ValueError("DeepSeek 接口配置不匹配")

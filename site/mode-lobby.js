@@ -1,4 +1,4 @@
-// Lobby choices 2 and 3 share the defense protocol. Only the server assigns room numbers.
+// Defense (2, 3) and Dream (4) share room reservations, not their game modules.
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -6,6 +6,7 @@
   const promo = $("dfPromo"), promoGo = $("promoGo"), promoEscape = $("promoEscape"), promoCopy = $("promoCopy"), promoLink = $("promoLink"), promoResult = $("promoResult");
   const lobby = $("defenseLobby"), list = $("roomList"), message = $("roomMessage");
   const enter = $("modeEnter"), name = $("roomName"), create = $("roomCreate");
+  const dreamCard = $("dreamMode"), promoDream = $("promoDream");
   const coopCards = [...modes.querySelectorAll('[data-room="2"],[data-room="3"]')];
   const descriptions = coopCards.map(card => card.querySelector(".mode-desc").textContent);
   const search = $("campusSearch"), choices = $("campusChoice"), submit = create.querySelector("button[type=submit]");
@@ -146,8 +147,8 @@
     }
   }
   function selectCampus() {
+    if (selected === 4) return;
     const id = chosenCampus(), map = campuses[id];
-    updateAIOptions();
     $("missionRoutes").textContent = !map ? "" : selected === 3 ? "出生点　" + map.home + "　·　买枪 / 补弹" :
       "进攻方向　" + map.gates.join(" / ");
     const review = $("campusReview");
@@ -180,12 +181,21 @@
     paint();
   }
   function updateMission() {
-    const escape = selected === 3;
+    const escape = selected === 3, dream = selected === 4;
+    lobby.classList.toggle("dreamLobby", dream);
+    $("dreamSetup").hidden = !dream;
+    $("roomBack").textContent = dream && current?.[2] === "dream" ? "‹　返回梦境" : "‹　返回";
+    $("joinTitle").textContent = dream ? "加入梦境" : "加入房间";
+    $("roomPublicLabel").textContent = dream ? "允许其他管理员加入" : "允许他人加入";
+    $("roomTip").textContent = dream ? "仅管理员可进入 · 每个房间独立运行" : "双按 Esc 管理房间　·　空房保留 10 分钟";
+    name.placeholder = dream ? "为梦境取名（可选）" : "房间名称（可选）";
+    submit.textContent = dream ? "创建梦境" : "创建并进入";
     const emphasis = document.createElement("em");
-    emphasis.textContent = escape ? "大逃亡" : "2126";
-    $("lobbyTitle").replaceChildren(escape ? "生化" : "校园防线 ", emphasis);
-    $("lobbyTeam").textContent = (escape ? "限时生存" : "合作防守") + "　/　1 – 6 人";
+    emphasis.textContent = dream ? "梦师" : escape ? "大逃亡" : "2126";
+    $("lobbyTitle").replaceChildren(dream ? "造" : escape ? "生化" : "校园防线 ", emphasis);
+    $("lobbyTeam").textContent = dream ? "管理员专属" : (escape ? "限时生存" : "合作防守") + "　/　1 – 6 人";
     $("escapeRules").hidden = !escape;
+    if (dream) return;
     for (const {map,tag,tip} of cards) {
       tag.textContent = escape ? map.city + " · 生存" : map.city + " · " + map.tag;
       tip.textContent = escape ? "出生点 · 武器与补给" : map.hint;
@@ -206,21 +216,10 @@
   const restricted = "请在电脑上横屏进入合作模式。";
   const access=$("roomPublic");
   access.checked=true;
-  const ai = $("roomAI");
-  ai.checked = false;
   let canCreateAI = false;
-  const offersAI = () => canCreateAI && selected === 2 && chosenCampus() === "zhyz";
-  function updateAIOptions() {
-    const available = offersAI();
-    $("roomAIOptions").hidden = !available;
-    ai.disabled = !available || name.disabled;
-    if (!available) ai.checked = false;
-    $("roomPublicLabel").textContent = ai.checked ? "允许其他管理员加入" : "允许他人加入";
-    submit.textContent = ai.checked ? "创建 AI 玩法房" : "创建并进入";
-  }
-  let limit=5;
+  let limit=5, dreamLimit=10;
   const errors = {
-    admin_required:"AI 玩法房仅限管理员进入。请先在 /admin 登录，再刷新本页。",
+    admin_required:"造梦师仅限管理员进入。请先在 /admin 登录，再刷新本页。",
     private:"这是私有房间，房主公开后才可加入。",kicked:"房主已将你移出房间，请选择其他房间。",
     full:"房间已满，请换一个房间。", bad_room:"原房间已关闭，请重新选择。",
     not_found:"房间已关闭，请重新选择。", invalid_name:"名称限 14 个汉字、字母、数字或下划线。",
@@ -228,10 +227,13 @@
     disabled:"当前服务器未开放行动房间。", timeout:"暂时连不上服务器，请重试。"
   };
   const phases = {countdown:"即将来袭", ready:"准备中", fight:"战斗中", break:"布防中", lost:"已结束"};
-  let selected = invite ? 2 : roomParam === null ? 3 : [1,2,3].includes(query) ? query : 0;
-  let resolveInvite = !!invite;
-  const matchesMode = (room, mode) => (room.escape === true) === (mode === 3);
-  const activeMode = () => document.body.dataset.escape === "1" ? 3 : 2;
+  let selected = invite ? 2 : roomParam === null ? 3 : [1,2,3,4].includes(query) ? query : 0;
+  let resolveInvite = !!invite, resumeInvite = false;
+  const modeFor = room => room.modeId === "dream" ? 4 : room.escape === true ? 3 : 2;
+  const activeMode = () => window.__campusDream ? 4 : document.body.dataset.escape === "1" ? 3 : 2;
+  const roomCount = () => rooms.filter(r => (r.modeId === "dream") === (selected === 4)).length;
+  const roomLimit = () => selected === 4 ? dreamLimit : limit;
+  const canEnter = () => selected === 4 ? canCreateAI : supported();
   function setEscape(enabled) {
     if (enabled) document.body.dataset.escape = "1";
     else delete document.body.dataset.escape;
@@ -243,6 +245,7 @@
   };
   function paint() {
     const allowed = supported();
+    $("dreamLogin").hidden = selected !== 4 || canCreateAI || lobby.hidden;
     if (!promo.hidden) {
       promoEscape.disabled = promoGo.disabled = !allowed;
       promoCopy.hidden = allowed;
@@ -259,39 +262,36 @@
     drawTrip();
     $("roomBack").disabled = !!pending;
     search.disabled = !!pending;
-    name.disabled = access.disabled = $("roomTheme").disabled = !!pending || !allowed || rooms.length >= limit;
-    updateAIOptions();
-    submit.disabled = name.disabled || !chosenCampus();
+    name.disabled = access.disabled = $("roomTheme").disabled = !!pending || !!resolveInvite || !canEnter() || roomCount() >= roomLimit();
+    submit.disabled = name.disabled || (selected !== 4 && !chosenCampus());
     for (const {label,radio} of cards) radio.disabled = name.disabled || label.hidden;
     $("roomRefresh").disabled = !!pending;
     for (const button of list.querySelectorAll("button")) {
-      button.disabled = !!pending || !allowed || button.dataset.full === "yes";
+      button.disabled = !!pending || !canEnter() || button.dataset.full === "yes";
     }
     const blocked = current?.[2] === "defense" && !allowed;
     $("roomOrientation").hidden = !blocked;
     if (blocked) window.__campusDesktop?.release();
-    if (!lobby.hidden && !allowed) say(restricted, true);
+    if (!lobby.hidden && !allowed && selected !== 4 && !resolveInvite) say(restricted, true);
   }
   function renderRooms() {
     const fragment = document.createDocumentFragment();
-    const visibleRooms = rooms.filter(r => matchesMode(r, selected));
+    const visibleRooms = rooms.filter(r => modeFor(r) === selected);
     for (const r of visibleRooms) {
       const row = document.createElement("div"), detail = document.createElement("div");
       row.className = "roomRow" + (r.id === invite ? " invite" : "");
       const title = document.createElement("b"), meta = document.createElement("small");
-      if (r.aiRoom) {
-        const badge = document.createElement("span");
-        badge.className = "aiBadge";
-        badge.textContent = "AI 玩法房 · 仅管理员" + (r.extension ? " · 玩法已启用" : "");
-        detail.append(badge);
-      }
       title.textContent = r.name;
       const me = current?.[1] === r.id, full = r.online + r.loading >= r.max && !me;
       const locked = r.visibility === "private" && !r.isOwner && !me;
-      const phase = r.escape && r.info.phase === "break" ? "补给中" : phases[r.info.phase] || "准备中";
-      meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":r.aiRoom?"管理员可加入":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
-        (r.loading ? " · " + r.loading + " 人加载中" : "") +
-        (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (" · "+(campuses[r.campus]||campuses.zhyz).name) + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
+      meta.textContent = (r.isOwner?"我的 · ":"") + (r.visibility==="private"?"私有":"公开") + " · #" + r.id + " · " + r.online + "/" + r.max + " 人" +
+        (r.loading ? " · " + r.loading + " 人加载中" : "");
+      if (r.modeId === "dream") {
+        meta.textContent += r.extension ? " · 梦境已发布" : " · 自由创作中";
+      } else {
+        const phase = r.escape && r.info.phase === "break" ? "补给中" : phases[r.info.phase] || "准备中";
+        meta.textContent += (r.info.wave ? " · 第 " + r.info.wave + " 波" : "") + " · " + phase + (" · "+(campuses[r.campus]||campuses.zhyz).name) + (r.theme === "dusk" ? " · 末日主题" : " · 原版校园");
+      }
       const join = document.createElement("button");
       join.type = "button";
       join.textContent = me ? "返回" : locked ? "私有" : full ? "已满" : "加入";
@@ -301,8 +301,9 @@
     }
     list.replaceChildren(fragment);
     if (!pending && !message.classList.contains("error")) {
-      say("本模式 " + visibleRooms.length + " 间 · 合作房间共 " + rooms.length + "/" + limit +
-        (rooms.length >= limit ? " · 已达上限，可加入开放的房间" : " · 跟随房主地图"));
+      const total = selected === 4 ? "梦境房间 " : "本模式 " + visibleRooms.length + " 间 · 合作房间共 ";
+      say(total + roomCount() + "/" + roomLimit() +
+        (roomCount() >= roomLimit() ? " · 已达上限，可加入开放的房间" : selected === 4 ? " · 珠海一中" : " · 跟随房主地图"));
     }
     paint();
   }
@@ -314,15 +315,16 @@
       const data = await res.json();
       if (ticket !== sequence || modal.hidden) return;
       limit = data.defenseMaxRooms || 5;
+      dreamLimit = data.dreamMaxRooms || 10;
       canCreateAI = data.canCreateAI === true;
-      if (!canCreateAI && ai.checked) say(errors.admin_required, true);
-      publicRooms = new Map(data.rooms.filter(r => r.modeId !== "defense").map(r => [r.id,r]));
+      dreamCard.hidden = promoDream.hidden = !canCreateAI;
+      publicRooms = new Map(data.rooms.filter(r => r.modeId !== "defense" && r.modeId !== "dream").map(r => [r.id,r]));
       drawTrip();
-      rooms = data.rooms.filter(r => r.modeId === "defense" && (!r.aiRoom || canCreateAI)).sort((a,b) =>
+      rooms = data.rooms.filter(r => r.modeId === "defense" || (r.modeId === "dream" && canCreateAI)).sort((a,b) =>
         Number(b.id === invite) - Number(a.id === invite) || b.online - a.online);
       for (const el of modes.querySelectorAll("[data-online]")) {
         const id = +el.dataset.online;
-        const count = id >= 2 ? rooms.filter(r => matchesMode(r,id)).reduce((n, r) => n + r.online, 0) :
+        const count = id >= 2 ? rooms.filter(r => modeFor(r) === id).reduce((n, r) => n + r.online, 0) :
           tripCards.reduce((sum,card) => sum + (publicRooms.get(roomNumber(card.index,id))?.online || 0),0);
         el.textContent = count + " 人在线";
       }
@@ -332,11 +334,17 @@
           const room = rooms.find(r => r.id === invite);
           if (!room) say(errors.not_found, true);
           else {
-            selected = room.escape === true ? 3 : 2;
-            updateMission();
+            selected = modeFor(room);
           }
+          lobby.classList.remove("findingRoom");
+          updateMission();
         }
+        if (selected === 4 && !canCreateAI && !message.classList.contains("error")) say(errors.admin_required, true);
         renderRooms();
+        if (resumeInvite && !resolveInvite) {
+          resumeInvite = false;
+          if (rooms.some(r => r.id === invite)) request(["room_join",invite]);
+        }
       }
     } catch {
       if (ticket === sequence && !lobby.hidden && !pending) say("列表加载失败，请点刷新。", true);
@@ -350,30 +358,31 @@
     lobby.hidden = !showRooms;
     if (showRooms) {
       list.replaceChildren();
+      lobby.classList.toggle("findingRoom",resolveInvite);
       updateMission();
-    } else resolveInvite = false;
+    } else resolveInvite = resumeInvite = false;
     modal.setAttribute("aria-labelledby", showRooms ? "lobbyTitle" : "modeTitle");
     say(error || "正在查找房间…", !!error);
     clearInterval(reload);
-    if (showRooms) reload = setInterval(() => { if (!document.hidden && !pending) refresh(); }, 6000);
+    reload = setInterval(() => { if (!document.hidden && !pending) refresh(); }, 6000);
     paint();
     refresh();
   }
   function close() {
     modal.hidden = true;
-    ai.checked = false;
-    canCreateAI = false;
     window.__campusModeOpen = false;
     clearInterval(reload);
   }
   function setOnline() {
-    // A saved solo preference must not strand a player in an offline defense session.
+    // A saved solo preference must not strand a player in an offline private room.
     const toggle = $("mode");
     if (window.__campusRoomId >= 100000 && toggle?.textContent === "加入联机") toggle.click();
   }
   function start(id, dusk = false, campus = "zhyz", escape = false) {
-    if (id >= 100000 && !supported()) return paint();
-    if ((started && (document.body.dataset.campus !== campus || (activeMode() === 3) !== escape)) ||
+    const dream = selected === 4, defense = id >= 100000 && !dream;
+    if (defense && !supported()) return paint();
+    if ((started && (document.body.dataset.campus !== campus || (activeMode() === 3) !== escape ||
+        !!window.__campusDream !== dream)) ||
         !window.__campusTheme.select(dusk)) {
       // The scene's texture arrays are immutable. Rebuild once on a cross-theme transfer.
       const next = new URL(location.href);
@@ -383,10 +392,12 @@
       return;
     }
     document.body.dataset.campus = campus;
+    window.__campusDream = dream;
+    document.body.classList.toggle("mode-dream",dream);
     setEscape(escape);
     if (id >= 100000) selected = activeMode();
     const {name:school,home:objective,osm} = campuses[campus];
-    if (id>=100000 || campus!=="zhyz") {
+    if (defense || campus!=="zhyz") {
       $("credit").querySelector("span").replaceChildren("地图鸣谢 ",credit(campus,true));
     }
     if (campus !== "zhyz" || escape) {
@@ -401,7 +412,7 @@
         (id%2 ? '<span style="color:#ff6576">◆ 僵尸</span>' : '') : '<span>▲ 自己</span><span style="color:#67ff9e">● 队友</span><span style="color:#ff6576">◆ 敌人</span>' +
         (escape ? '<span style="color:#47ffe3">◆ 出生点</span>' : '<span style="color:#47ffe3">◆ 水晶</span><span style="color:#9fcbff">◆ 工事</span>');
     }
-    if(id>=100000 || campus!=="zhyz"){
+    if(defense || campus!=="zhyz"){
       const box=$("tourBox");
       let credits=$("dfMapSources");
       if(!credits){credits=document.createElement("div");credits.id="dfMapSources";box.append(credits)}
@@ -409,10 +420,14 @@
       if(osm)credits.append(" · ",$("credit").querySelector("a").cloneNode(true));
     }
     if ($("loadSize") && assets) $("loadSize").textContent = "本模式资源约 " +
-      mb(baseBytes() + (id >= 100000 ? assets.extra : 0)) + " · 已缓存的资源会复用";
+      mb(baseBytes() + (defense ? assets.extra : 0)) + " · 已缓存的资源会复用";
+    if (dream) {
+      const coverTitle = document.querySelector("#cover .loading > strong");
+      if (coverTitle) coverTitle.textContent = "造梦师";
+    }
     window.__campusRoomId = id;
     close();
-    if (id >= 100000) window.__dfBrief.link(() => { selected = activeMode(); open(true); });
+    if (defense) window.__dfBrief.link(() => { selected = activeMode(); open(true); });
     if (!started) {
       started = true;
       const observer = new MutationObserver(() => {
@@ -424,7 +439,7 @@
       window.dispatchEvent(new Event("campus-enter"));
       return;
     }
-    if (current?.[1] === id) return;
+    if (current?.[1] === id) return setOnline();
     const look = window.__campusAppearance.profile();
     const {color, uniform} = window.__campusAppearance.normalize(look);
     const nick = $("liveName")?.textContent.trim() || look.name || "";
@@ -450,27 +465,49 @@
       document.head.append(script);
     });
   }
+  const dreamModules = new Map();
+  async function loadDream() {
+    for (const file of ["dream-guide", "dream-wand", "dream-terrain", "dream-studio", "dream-world", "dream-host"]) {
+      if (!dreamModules.has(file)) {
+        dreamModules.set(file, new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "/" + file + ".js?v=" + encodeURIComponent(deploy.version || Date.now());
+          script.onload = resolve;
+          script.onerror = () => {
+            dreamModules.delete(file);
+            script.remove();
+            reject();
+          };
+          document.head.append(script);
+        }));
+      }
+      await dreamModules.get(file);
+    }
+  }
   async function request(data) {
-    if (pending || !supported()) return;
-    // Browsing rooms (including invite links) never fetches the combat pack.
+    if (pending || !canEnter()) return;
+    const dream = selected === 4;
+    // Browsing rooms (including invite links) never fetches play modules.
     // Install socket listeners before reserving a seat, even on a slow connection.
     const ticket = pending = setTimeout(() => {
       done();
       say("下载超时，请重试。", true);
     }, 20000);
     paint();
-    say("正在加载合作战斗包…");
+    say(dream ? "正在准备梦境…" : "正在加载合作战斗包…");
     try {
-      await loadDefense();
+      if (dream) await loadDream();
+      else await loadDefense();
     } catch {
       if (pending !== ticket) return;
       done();
-      say("合作战斗包加载失败，请重试或刷新页面。", true);
+      say((dream ? "梦境" : "合作战斗包") + "加载失败，请重试或刷新页面。", true);
       return;
     }
     if (pending !== ticket) return;
     done();
-    if (!supported() || lobby.hidden) return;
+    if (!canEnter() || lobby.hidden) return;
+    if (dream) return reserve(data);
     const campus = (data[0] === "room_create" ? data[5] : rooms.find(r=>r.id===data[1])?.campus) || "zhyz";
     const escape = data[0] === "room_create" ? data[6] === "escape" : rooms.find(r => r.id === data[1])?.escape === true;
     const mission = (escape ? "escape:" : "defense:") + campus;
@@ -489,7 +526,7 @@
     reserve(data);
   }
   function reserve(data) {
-    if (pending || !supported()) return;
+    if (pending || !canEnter()) return;
     pending = setTimeout(() => { done(); say(errors.timeout, true); }, 8000);
     paint();
     say("正在预留席位…");
@@ -524,9 +561,16 @@
       };
       actions.append(label, button);panel.append(actions);
     }
-    actions.hidden = info[2] !== "defense";
+    actions.hidden = info[2] !== "defense" && info[2] !== "dream";
     actions.firstChild.textContent = info[5] ? info[5] + " · #" + info[1] : "";
   }
+  window.__campusDreamLobby = () => {
+    if (!window.__campusDream) return;
+    window.__gameMenu.reset();
+    window.__campusDesktop?.release();
+    selected = 4;
+    open(true);
+  };
   window.addEventListener("campus-room-reply", e => {
     const data = e.detail, [kind, value] = data;
     if (kind === "room_kicked") {
@@ -545,7 +589,11 @@
       paint();
     } else if (kind === "error" && window.__campusRoomId >= 100000 && ["bad_room","full","private","kicked","admin_required"].includes(value)) {
       current = null;
-      window.__dfBrief.ready();
+      window.__dfBrief?.ready();
+      if (window.__campusDream) {
+        window.__gameMenu.reset();
+        window.__campusDesktop?.release();
+      }
       selected = activeMode();
       const restart = window.__defenseRestart?.visible;
       if (restart) {
@@ -568,6 +616,9 @@
     modal.hidden = promo.hidden = false;
     trip.hidden = lobby.hidden = modes.hidden = true;
     modal.setAttribute("aria-labelledby", "dfPromoTitle");
+    clearInterval(reload);
+    reload = setInterval(() => { if (!document.hidden) refresh(); }, 6000);
+    refresh();
     paint();
     (supported() ? promoEscape : $("promoSkip")).focus({preventScroll:true});
   }
@@ -590,6 +641,7 @@
   }
   promoEscape.onclick = () => enterCoop(3);
   promoGo.onclick = () => enterCoop(2);
+  promoDream.onclick = () => dreamCard.click();
   promoCopy.onclick = async () => {
     // Preserve explicit mode links. The homepage advertises both choices.
     const url = new URL(location.pathname, location.origin);
@@ -620,21 +672,21 @@
     try {
       const reason = sessionStorage.getItem("dfRemoved");
       if (reason === "1") kicked = errors.kicked;
-      if (reason === "admin_required") kicked = "管理员登录已过期，已退出 AI 玩法房。请在 /admin 重新登录，再刷新本页。";
+      if (reason === "admin_required") kicked = "管理员登录已过期，已退出 造梦师。请在 /admin 重新登录，再刷新本页。";
       sessionStorage.removeItem("dfRemoved");
     } catch {}
     const promote = firstVisit && !kicked && !invite &&
-      (roomParam === null || location.hash === "#poster" || (selected >= 2 && !supported()));
+      (roomParam === null || location.hash === "#poster" || ([2,3].includes(selected) && !supported()));
     firstVisit = false;
     let resume = false;
     try {
       resume = !kicked && sessionStorage.getItem("dfTransfer") === roomParam && roomParam !== null;
       sessionStorage.removeItem("dfTransfer");
     } catch {}
-    if (resume && invite && supported()) {
+    if (resume && invite) {
       briefed = true;
-      open(true);
-      return request(["room_join",invite]);
+      resumeInvite = true;
+      return open(true);
     }
     const destination = roomParam !== null && query >= 0 && tripCards.find(c => roomNumber(c.index,query%2) === query && Number.isInteger(query));
     if (destination && !kicked) {
@@ -644,13 +696,13 @@
     }
     if (promote) return showPromo();
     if (roomParam === null && !supported()) selected = 0;
-    open((kicked || roomParam !== null && selected >= 2) && supported(), kicked);
+    open(!!invite || selected === 4 || ((kicked || roomParam !== null && selected >= 2) && supported()), kicked);
   };
   window.__campusModeRefresh = refresh;
   modes.querySelectorAll(".mode-opt").forEach(button => {
     button.onclick = () => {
       selected = +button.dataset.room;
-      if (selected >= 2 && supported()) open(true);
+      if (selected >= 2 && canEnter()) open(true);
       else if (selected < 2) {
         chooseTrip(selected,tripChoice() || tripCards[0]);
         $("tripBack").focus({preventScroll:true});
@@ -662,15 +714,19 @@
     if (!choice || trip.hidden || enter.disabled || selected >= 2) return;
     start(roomNumber(choice.index,selected),false,choice.id);
   };
-  $("roomBack").onclick = () => open();
+  $("roomBack").onclick = () => {
+    if (selected === 4 && current?.[2] === "dream") close();
+    else open();
+  };
   $("roomRefresh").onclick = () => { say("正在刷新…");refresh(); };
   create.onsubmit = e => {
     e.preventDefault();
+    if (submit.disabled) return;
+    if (selected === 4) return request(["room_create", name.value.trim(), "dream", access.checked]);
     const campus = chosenCampus();
-    if (submit.disabled || !campus || selected < 2) return;
+    if (!campus || selected < 2) return;
     const data = ["room_create", name.value.trim(), "defense", access.checked, $("roomTheme").value, campus];
     if (selected === 3) data.push("escape");
-    else if (offersAI() && ai.checked) data.push("ai");
     request(data);
   };
   function blockGame(e) {
@@ -694,7 +750,7 @@
         } else $("tripBack").click();
       } else if (!promo.hidden) dismissPromo();
       else if ($("dfBrief")?.hidden === false) window.__dfBrief.back();
-      else if (!lobby.hidden) open();
+      else if (!lobby.hidden) $("roomBack").click();
     }
   }
   for (const type of ["keydown","keypress","keyup"]) window.addEventListener(type, blockGame, true);
