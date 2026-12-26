@@ -1,0 +1,156 @@
+// Use the game's actual GLTFLoader, campus batcher and Three.js. Bypass only
+// image decoding and pixel uploads, preserving the PNG dimensions and material groups.
+const assert=require("node:assert/strict");
+const fs=require("node:fs"), path=require("node:path"), vm=require("node:vm"), zlib=require("node:zlib");
+const read=(file,encoding="utf8")=>fs.readFileSync(path.join(__dirname,"../site",file),encoding);
+const tour=read("tour-3c5557f5aaed.js");
+const glb=zlib.gunzipSync(read("large/campus-fffea98764ad63f8.glb",null));
+const end=20+glb.readUInt32LE(12), data=JSON.parse(glb.toString("utf8",20,end));
+const dims=data.images.map(image=>{
+  assert.equal(image.mimeType,"image/png");
+  const offset=end+8+data.bufferViews[image.bufferView].byteOffset;
+  return {width:glb.readUInt32BE(offset+16),height:glb.readUInt32BE(offset+20)};
+});
+function section(start,end) {
+  const from=tour.indexOf(start), to=tour.indexOf(end,from);
+  assert(from>=0 && to>from);
+  return tour.slice(from,to);
+}
+const window={__campusDream:true,__campusWorld:{}};
+const K=vm.runInNewContext(tour.slice(0,tour.indexOf("var Vt=S2.clamp;function y9("))+
+  section('var Ul={type:"change"}',"var ec,T0,h2,Wr,Y=")+
+  "var Os=()=>0;"+section("var pl=i=>/Window","/* zh1z-navigation */")+
+  section("var dreamBuildings,dreamCamera;","function cl({solid:")+
+  section("window.__campusWorld.dreamBuilding=","window.__campusWorld.dreamCaptureSource=")+
+  read("dream-panels.js")+`
+  return {Group:D2,Mesh:m2,Vector3:C,BufferGeo:E2,loader:new _i(),merge:$m,
+    bind:bindDreamBuildings,proxy:Qm,Scene:O5,Texture:W5};})();`,
+  {window,self:{},console,TextDecoder,URL,Blob,ArrayBuffer,be(){},
+    document:{createElement:()=>({getContext:()=>({
+      clearRect(){},drawImage(){},getImageData:()=>({data:new Uint8Array()})
+    })})}});
+K.loader.register(parser=>({name:"headless",loadTexture(i) {
+  const t=new K.Texture(dims[parser.json.textures[i].source]);
+  t.flipY=false;
+  return Promise.resolve(t);
+}}));
+
+// Integrate both surface area and a linear combination of UV, color, normals and
+// custom coating data. Clipping preserves these integrals for each source material.
+function measure(mesh,stats) {
+  const {index,attributes}=mesh.geometry;
+  const values=new Float64Array(attributes.position.count);
+  let weight=0;
+  for (const attr of Object.values(attributes)) {
+    const scale=++weight/(attr.normalized?255:1);
+    for (let i=0; i<values.length; i++) {
+      for (let k=0; k<attr.itemSize; k++) values[i]+=attr.array[i*attr.itemSize+k]*(k+1)*scale;
+    }
+  }
+  const a=new K.Vector3(), b=a.clone(), c=a.clone();
+  for (let i=0; i<index.count; i+=3) {
+    const u=index.array[i], v=index.array[i+1], w=index.array[i+2];
+    a.fromBufferAttribute(attributes.position,u);
+    b.fromBufferAttribute(attributes.position,v);
+    c.fromBufferAttribute(attributes.position,w);
+    const area=b.sub(a).cross(c.sub(a)).length()*.5;
+    stats.area+=area;
+    stats.value+=area*(values[u]+values[v]+values[w])/3;
+  }
+}
+
+function verify(map,depth,id,pivot,yaw,rootCount,instanceCount,proxyCount,triangles) {
+  const {roots,setHidden}=window.__campusWorld.dreamBuilding(id);
+  assert.equal(roots.length,rootCount);
+  assert.equal(roots[0].userData.osm,id==="27"?"255616033":"255616035");
+  const original=new Map();
+  let total=0, borrowedDisposed=0;
+  for (const root of roots) root.traverse(mesh=>{
+    if (!mesh.isMesh) return;
+    assert(!mesh.isInstancedMesh);
+    total+=mesh.geometry.index.count/3;
+    for (const resource of [mesh.geometry,mesh.material]) resource.addEventListener("dispose",()=>borrowedDisposed++);
+    const before={area:0,value:0};
+    measure(mesh,before);
+    original.set(mesh.material,{mesh,before,after:{area:0,value:0}});
+  });
+  assert.equal(total,triangles);
+  const start=performance.now();
+  const {pieces,dispose}=window.__dreamPanels.build(K,roots,pivot,yaw);
+  const ms=performance.now()-start;
+  assert.equal(pieces.length,18);
+  assert.equal(new Set(pieces.map(p=>p.ix+3*p.iy+9*p.iz)).size,18);
+  const parent=new K.Group();
+  parent.position.fromArray(pivot);
+  parent.rotation.y=yaw;
+  for (const {node} of pieces) parent.add(node);
+  parent.updateMatrixWorld(true);
+  let uploaded=0, disposed=0, faces=0;
+  const rows=[];
+  for (const {node,ix,iy,iz,center,size} of pieces) {
+    assert(node.position.equals(new K.Vector3(...center)));
+    assert(node.scale.equals(new K.Vector3(1,1,1)));
+    assert.equal(node.quaternion.w,1);
+    assert(size.every(d=>d>3 && d<29));
+    const min=[Infinity,Infinity,Infinity], max=min.map(v=>-v);
+    const point=new K.Vector3();
+    for (const part of node.children) {
+      const {mesh,after}=original.get(part.material);
+      assert(part.matrixWorld.elements.every((v,i)=>Math.abs(v-mesh.matrixWorld.elements[i])<1e-8));
+      assert(part.layers.isEnabled(0));
+      for (const [key,attr] of Object.entries(mesh.geometry.attributes)) {
+        const copy=part.geometry.attributes[key];
+        assert.equal(copy.normalized,attr.normalized);
+        assert.equal(copy.itemSize,attr.itemSize);
+        assert.equal(copy.array.constructor,attr.array.constructor);
+        assert.notEqual(copy.array.buffer,attr.array.buffer);
+      }
+      const positions=part.geometry.attributes.position;
+      for (let i=0; i<positions.count; i++) {
+        point.fromBufferAttribute(positions,i).applyMatrix4(part.matrix).add(node.position);
+        for (let k=0; k<3; k++) {
+          min[k]=Math.min(min[k],point.getComponent(k));
+          max[k]=Math.max(max[k],point.getComponent(k));
+        }
+      }
+      faces+=part.geometry.index.count/3;
+      measure(part,after);
+      uploaded++;
+      part.geometry.addEventListener("dispose",()=>disposed++);
+    }
+    for (let k=0; k<3; k++) {
+      assert(Math.abs(max[k]-min[k]-size[k])<1e-4);
+      assert(Math.abs((max[k]+min[k])/2-center[k])<1e-4);
+    }
+    rows.push({ix,iy,iz,center:center.map(x=>+x.toFixed(2)),size:size.map(x=>+x.toFixed(2))});
+  }
+  for (const {before,after} of original.values()) {
+    assert(Math.abs(before.area-after.area)<1e-5*Math.max(1,before.area));
+    assert(Math.abs(before.value-after.value)<1e-5*Math.max(1,before.area,Math.abs(before.value)));
+  }
+  setHidden(true);
+  assert.equal(map.children.filter(r=>!r.visible).length,rootCount+instanceCount);
+  assert.equal(depth.children.filter(r=>!r.visible).length,proxyCount);
+  assert(roots.every(r=>r.parent===map&&!r.visible));
+  dispose();
+  dispose();
+  assert.equal(parent.children.length,0);
+  assert.equal(disposed,uploaded);
+  assert.equal(borrowedDisposed,0);
+  setHidden(false);
+  assert([...map.children,...depth.children].every(n=>n.visible));
+  if (process.argv.includes("--details")) console.table(rows);
+  console.log(id,triangles,"→",faces,"triangles,",uploaded,"meshes, 18 panels,",ms.toFixed(1),"ms");
+}
+
+(async()=>{
+  const {scene}=await K.loader.parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),"");
+  // Keep surrounding shared structures in the scene when checking visibility.
+  scene.remove(...scene.children.filter(n=>!/厚德楼|图书馆|创美泉/.test(n.userData.name)));
+  const renderer={getContext:()=>({getParameter:()=>256}),shadowMap:{}};
+  K.merge(scene,renderer,[],[]);
+  K.bind(scene,renderer);
+  const depth=K.proxy(scene,new K.Scene());
+  verify(scene,depth,"27",[-138.4875,12.25,-181.4554],.402791,3,6,2,84804);
+  verify(scene,depth,"29",[-78.2824,12.25,-227.65],.402791+Math.PI/2,8,4,6,153292);
+})().catch(error=>{console.error(error);process.exitCode=1});

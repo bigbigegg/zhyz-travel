@@ -17,7 +17,8 @@ const navigator={clipboard:{writeText:async text=>{if(denied)throw Error("unavai
 vm.runInNewContext(code,{window,document,navigator,setTimeout,clearTimeout});
 const api=window.__dreamInventory.mount(panel,{
   chat:()=>chat,busy:()=>false,request:()=>++calls,fill:value=>inputs.push(value),
-  locationOf:item=>item.building ? "厚德楼① "+item.floor+" 层" :
+  flightNotice:()=>"厚德楼① · 正在变形起飞",
+  locationOf:item=>item.type==="building.transform" ? "厚德楼①" : item.building ? "厚德楼① "+item.floor+" 层" :
     item.origin==="here" ? "房主身前约 4 米" : item.origin==="target" ? "魔杖命中点" :
     item.origin==="canteen2" ? "二饭堂门廊" : "",
   describeRule:r=>r.when+(r.timer || "")+(r.if?.[0].quest || ""),
@@ -141,6 +142,23 @@ const snapshot={version:1,revision:5,instance:"here",enemies:5,questStatus:"acti
   assert.match(content(dom.invActive),/向导01.*导航/s);
   api.sync({...actual,npcLocations:[]});
   assert.equal(api.npcNotice(),"");
+  const flight={sdk:"2",title:"机甲",vars:{},rules:[{when:"room.start",actions:[
+    {type:"building.transform",building:"27",form:"robot",motion:"takeoff"},
+    {type:"object.create",id:"pig",name:"小猪",motion:"walk"}]}]};
+  const launch={version:1,revision:8,instance:"here",buildingFlight:{building:"27",elapsedMs:0,durationMs:16000}};
+  api.sync(launch);
+  dom.extInventory.onclick();
+  api.receive("here",8,flight);
+  switchTo(1);
+  assert.match(content(dom.invRows),/building.transform/);
+  assert.doesNotMatch(content(dom.invRows),/undefined|已标注室内空间/);
+  assert.match(dom.invAllowed.textContent,/厚德楼①.*空地.*召回/);
+  assert.match(dom.invActive.textContent,/厚德楼①.*正在变形起飞/);
+  switchTo(4);
+  assert.match(content(dom.invRows),/厚德楼①.*机器人起飞.*召回.*小猪.*来回走动/s);
+  assert.doesNotMatch(dom.invActive.textContent,/小猪/,"a declared walk alone is not a live object");
+  api.sync({...launch,props:[{id:"pig",name:"小猪",walk:{elapsedMs:220}}]});
+  assert.match(dom.invActive.textContent,/小猪.*来回走动/);
   api.sync(null);
   assert.equal(api.open(),false);
   assert.equal(dom.invRows.children.length,0);

@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
-from . import provider, world, worldspec
+from . import flight, provider, world, worldspec
 from .runtime import compile_script, simulate, fields, clean_text, EVENTS, MAX_NPCS
 
 MAX_SCRIPT_BYTES = 48 * 1024
@@ -42,7 +42,9 @@ def quantity(token):
 
 def local(text, building, floor, current):
     from . import conversation
-    result = conversation.local_world(text, source(current), dict(here=dict(building=building, floor=floor)))
+    result = (conversation.pig_response(re.sub(r"\s+", "", text), source(current), {}) or
+              conversation.flight_response(re.sub(r"\s+", "", text), source(current), {}, local=True) or
+              conversation.local_world(text, source(current), dict(here=dict(building=building, floor=floor))))
     if result:
         if result[2] is None:
             raise ValueError(result[0])
@@ -138,6 +140,20 @@ def source(plan):
 
 
 async def preview(request, current, *, local_client=False):
+    if type(request) is dict and request.get("template") == "walk":
+        from .characters import walking_pig
+        if request.keys() - {"template", "origin"} or request.get("origin", "here") not in ("here", "fountain"):
+            raise ValueError("散步示例请选择面前或创美泉")
+        if current:
+            raise ValueError("散步演示只适用于空房间，请通过对话修改当前作品")
+        return validate(walking_pig(request.get("origin", "here")))
+    if type(request) is dict and request.get("template") == "takeoff":
+        fields(request, "template", "building")
+        if current:
+            raise ValueError("起飞演示只适用于空房间，请通过对话修改当前作品")
+        return validate(flight.demo(request["building"]))
+    if request == {"template": "recall"}:
+        return validate(flight.recall(source(current)))
     if request == {"template": "guard"}:
         return validate(dict(sdk="2", title="二饭堂 · 门廊保安", vars={}, rules=[
             dict(when="room.start", actions=[

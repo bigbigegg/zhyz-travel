@@ -10,7 +10,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import builder, combat, logic, provider, speech, world
+from . import builder, combat, flight, logic, provider, speech, walking, world
 from .runtime import clean_text, fields
 
 LOG = logging.getLogger("campus")
@@ -136,26 +136,37 @@ async def joined(hub, room, player):
 
 
 def wand_target(value, player, rt):
-    optional = ("object",) if isinstance(value, dict) and "object" in value else ()
+    optional = tuple(k for k in ("object", "building") if isinstance(value, dict) and k in value)
     fields(value, "point", "label", "npc", "terrain", *optional)
     point, pos = value["point"], player.position()
     if (not pos or type(point) is not list or len(point) != 3
             or any(type(v) not in (float, int) or not -6400 <= v <= 6400 for v in point)
             or not -655 <= point[1] <= 655 or math.dist(point, pos) > 160):
         raise ValueError("请在附近重新指一个位置")
-    selected = sum(value.get(k) is not None for k in ("npc", "terrain", "object"))
+    selected = sum(value.get(k) is not None for k in ("npc", "terrain", "object", "building"))
     if selected > 1 or (value["npc"] is not None and type(value["npc"]) is not int):
         raise ValueError("请只选择一个目标")
     info = dict(label=clean_text(value["label"], 60), space=world.describe_position(point),
                 distance=round(math.dist(point, pos), 1))
     live = rt.active
+    if "building" in value:
+        building = value["building"]
+        if (type(building) is not str or building not in flight.BOUNDS
+                or not flight.contains(building, point, margin=.1)
+                or live and getattr(live.plan, "flying", None) == building):
+            raise ValueError("楼号与当前位置不符或该楼已起飞，请重新指向厚德楼①或②")
+        info.update(building=building, label=world.BUILDINGS[building]["name"])
     if "object" in value:
         key = clean_text(value["object"], 24)
         item = getattr(live.state, "props", {}).get(key) if live else None
         radius = 2 if item and item["kind"] == "model" else .75
         rise = 1.15 if item and item.get("motion") in ("float", "floatSpin") else 1
-        if (not item or math.hypot(point[0] - item["x"], point[2] - item["z"]) > item["height"] * radius + .1
-                or not -.1 <= point[1] - item["y"] <= item["height"] * rise + .1):
+        if not item:
+            raise ValueError("选中的物体已改变，请重新指向")
+        x, y, z = walking.position(item, time.monotonic())
+        slack = .45 if "_path" in item else .1
+        if (math.hypot(point[0] - x, point[2] - z) > item["height"] * radius + slack
+                or not -.1 <= point[1] - y <= item["height"] * rise + .1):
             raise ValueError("选中的物体已改变，请重新指向")
         info.update(object=key, kind=item["kind"])
     if value["terrain"] is not None:
@@ -194,7 +205,8 @@ def wand_target(value, player, rt):
     return info, (*point, yaw)
 
 
-def _placements(plan, previous, *, target=None, anchor=None, actor_pose=None, hit=None, move_group=None):
+def _placements(plan, previous, *, target=None, anchor=None, actor_pose=None, hit=None, move_group=None,
+                move_props=()):
     """Bind each object once. Coordinates stay server-side, outside model-generated scripts."""
     placements = {}
     if isinstance(plan, logic.Plan):
@@ -206,7 +218,9 @@ def _placements(plan, previous, *, target=None, anchor=None, actor_pose=None, hi
                     point = previous.get(key, point)
             elif action["type"] == "object.create":
                 key = action["id"], action["origin"]
-                point = previous.get(key, target if key[1] == "target" else anchor)
+                point = (hit or target) if key[1] == "target" else (actor_pose or anchor)
+                if action["id"] not in move_props:
+                    point = previous.get(key, point)
             else:
                 continue
             if point is not None:
@@ -221,12 +235,15 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     repaired = False
     current = rt.active.plan if rt.active else None
     draft = rt.draft if rt.draft and rt.draft[0] == player.id else None
-    base = draft[2] if draft and (chat or isinstance(request, dict) and "script" in request) else current
+    editing_draft = chat or isinstance(request, dict) and (
+        "script" in request or request.get("template") in ("takeoff", "recall", "walk"))
+    base = draft[2] if draft and editing_draft else current
     answer, suggestions = "", []
     target = draft[3] if draft else getattr(rt.active.state, "target", None) if rt.active else None
     previous = draft[4] if draft else getattr(rt.active.state, "placements", {}) if rt.active else {}
     old_target = target
     actor_pose = hit = move_group = None
+    move_props = set()
     plan = None
 
     def valid():
@@ -274,6 +291,9 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
             if pointed:
                 phase = "target"
                 scene["target"], hit = wand_target(request["target"], player, rt)
+                if (previous and "object" not in scene["target"] and not any(
+                        k[1] == "target" and v[:3] == hit[:3] for k, v in previous.items())):
+                    scene["target"]["freshPoint"] = True
                 # Selecting an existing creation identifies the object to edit, not a new origin.
                 editing = bool({"platform", "npc", "object"} & scene["target"].keys())
                 if target is None or (hit[:3] != target[:3] and not editing):
@@ -303,23 +323,42 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                     moving = conversation.moving_groups(text, builder.source(base), scene)
                     if len(moving) == 1:
                         move_group = next(iter(moving))
+                    intent, selected, destination = conversation.prop_intent(text, builder.source(base), scene)
+                    if intent in ("move", "replace") and destination:
+                        move_props = selected
         else:
             phase = "provider" if source == "model" else "validation"
             plan, report = await builder.preview(request, base, local_client=player.local_client)
         if plan is not None:
-            placements = _placements(plan, previous, target=target, actor_pose=actor_pose, hit=hit, move_group=move_group)
+            placements = _placements(plan, previous, target=target, actor_pose=actor_pose, hit=hit,
+                                      move_group=move_group, move_props=move_props)
+            if chat and isinstance(plan, logic.Plan) and any(
+                    a["type"] == "object.create" and a["origin"] == "here" and (a["id"], "here") not in placements
+                    for a in plan.actions.values()):
+                raise ValueError("请先进入校园，确定你面前的放置位置")
             # Pointing elsewhere to add a sculpture must not drag an existing
             # walkway along with it. Terrain segments still share their own start.
-            if (old_target and any(k[1] == "target" and previous.get(k) != v for k, v in placements.items())
-                    and isinstance(base, logic.Plan)
-                    and any(a["type"] == "terrain.create" and a["origin"] == "target"
-                            for a in base.actions.values())):
-                target = old_target
+            if old_target and isinstance(base, logic.Plan) and isinstance(plan, logic.Plan):
+                old_decks = {a["id"] for a in base.actions.values()
+                             if a["type"] == "terrain.create" and a["origin"] == "target"}
+                same_deck = any(a["type"] == "terrain.create" and a["origin"] == "target"
+                                and a["id"] in old_decks for a in plan.actions.values())
+                if same_deck and (any(previous.get(k) != v for k, v in placements.items())
+                                  or chat and not re.search(r"平台|地形|桥|坡|浮岛", text)):
+                    target = old_target
             if not isinstance(plan, logic.Plan) or not plan.uses_target:
                 target = None
             elif target is None:
                 phase = "target"
                 raise ValueError("请用魔法棒先指向放置点")
+            # Detect blocked floors before replacing a usable draft. Publication
+            # checks again with the definitive anchor for unbound "here" items.
+            if isinstance(plan, logic.Plan) and any(a.get("motion") == "walk" for a in plan.actions.values()):
+                pos = player.position()
+                if plan.here_ids and pos is None:
+                    raise ValueError("请先进入校园，选择小动物的散步地点")
+                anchor = (*pos, player.yaw / 1000) if pos is not None else (0, 0, 0, 0)
+                logic.prepare_walks(plan, logic.State(anchor=anchor, target=target, placements=placements))
         async with hub.lock:
             if valid():
                 if chat:
@@ -338,7 +377,15 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                 if getattr(plan, "world", None):
                     summary.update(compiled=plan.script)
                 summary.update(preserve=rt.compatible(plan, target, placements), answer=answer, suggestions=suggestions)
-                trace("preview", actions=summary["permissions"], expected=_expected(plan), preserve=summary["preserve"])
+                bindings = {k: v for k, v in placements.items() if not k[0].startswith("npc:") and k[1] in ("here", "target")}
+                kept = [k for k, v in bindings.items() if previous.get(k) == v]
+                if kept:
+                    summary["keptOrigins"] = kept
+                # Diagnostic counts only. Never include the hit, keys, or names.
+                trace("preview", actions=summary["permissions"], expected=_expected(plan), preserve=summary["preserve"],
+                      bindings=dict(new=sum(k not in previous for k in bindings),
+                                    moved=sum(k in previous and previous[k] != v for k, v in bindings.items()),
+                                    kept=len(kept)))
                 await reply(hub, player, "ext_preview", revision, token, summary, builder.source(plan), report)
             else:
                 trace("discarded")
@@ -475,9 +522,11 @@ async def tick(hub, room, dt=.1, *, defer_moves=False):
                 elif cmd == "ext_replay":
                     rt.replay(members)
                 elif cmd == "ext_disable":
-                    rt.disable()
+                    rt.disable(members)
                 else:
                     rt.rollback(members)
+            except flight.Occupied as exc:
+                await reply(hub, player, "ext_error", str(exc))
             except Exception:
                 _debug(room, "failed", failure="switch")
                 await reply(hub, player, "ext_error", "版本切换失败，已保留当前玩法")
@@ -502,8 +551,8 @@ async def tick(hub, room, dt=.1, *, defer_moves=False):
             messages = ["扩展异常，已恢复上一版本"]
         except Exception:
             # No valid fallback, or it could not be restored. Retain all saved versions.
-            rt.disable(discard_failed=True)
-            messages = ["扩展异常，已停用"]
+            rt.disable(members, discard_failed=True)
+            messages = ["扩展异常，已暂停其他规则。请所有人离开教学楼原址后再召回。" if rt.active else "扩展异常，已停用"]
         await combat.reset(hub, room)
     if not action and messages is None:
         return

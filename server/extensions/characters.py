@@ -1,6 +1,45 @@
 """Original NPC appearances built from the same bounded solids as Dream Maker props."""
 
 
+def pig_parts():
+    """Pink piglet, facing +Z. Four separate pairs of legs and dark hooves."""
+    pink, rose, blush = "#FFA3B5", "#F36B87", "#FFCCD0"
+    parts = []
+
+    def add(color, at, size, shape="sphere", rotate=None):
+        part = dict(shape=shape, at=list(at), size=list(size), color=color)
+        if rotate:
+            part["rotate"] = list(rotate)
+        parts.append(part)
+
+    add(pink, (0, .49, -.10), (.83, .71, 1.12))
+    add(blush, (0, .34, -.10), (.73, .39, .92))
+    add("#FFADBE", (0, .57, .37), (.84, .74, .73))
+    add("#B3415D", (0, .407, .698), (.143, .084, .029), "torus", (24, 0, 0))
+    add(rose, (0, .513, .723), (.39, .26, .176))
+    add("#FF91A2", (0, .52, .762), (.355, .219, .118))
+    for s in (-1, 1):
+        add("#82364B", (s*.083, .525, .815), (.053, .095, .027))
+        add("#372432", (s*.22, .633, .677), (.085, .112, .061))
+        add("#FFFAF1", (s*.22-.011, .656, .704), (.028, .033, .016))
+        add("#FF6883", (s*.29, .50, .618), (.136, .071, .04), rotate=(0, s*41, 0))
+        add(rose, (s*.268, .86, .344), (.245, .32, .148), "cone", (12, 0, -s*24))
+        add("#FFCCD4", (s*.28, .87, .385), (.17, .222, .107), "cone", (12, 0, -s*24))
+        for z in (-.384, .246):
+            add(pink, (s*.225, .191, z), (.195, .336, .209))
+            add("#79434F", (s*.225, .057, z+.012), (.172, .114, .201))
+    add(rose, (0, .536, -.668), (.055, .056, .154), rotate=(22, 0, 0))
+    add(rose, (.008, .613, -.728), (.155, .151, .046), "torus", (0, 26, 0))
+    add(rose, (.066, .624, -.761), (.073, .039, .049), rotate=(0, 0, 35))
+    return parts
+
+
+def walking_pig(origin="here", key="小猪"):
+    action = dict(type="object.create", id=key, name="粉红小猪", origin=origin,
+                  kind="model", height=1.1, motion="walk", parts=pig_parts())
+    return dict(sdk="2", title="小猪散步", vars={}, rules=[dict(when="room.start", actions=[action])])
+
+
 def guard_appearance(height=1.8, uniform="#304F79"):
     """Return a fresh, front-facing (+Z) campus guard in metres."""
     navy, blue, leather = "#192D50", uniform, "#101C2E"

@@ -83,6 +83,13 @@
       approach.blur();
     }
   };
+  function propDefinition(prop) {
+    // A walker's live X/Z and clock change on every snapshot. Compare the
+    // route itself, retaining its origin, endpoints, floor and appearance.
+    if(!prop.walk)return JSON.stringify(prop);
+    const {x,z,walk:{elapsedMs,...route},...rest}=prop;
+    return JSON.stringify({...rest,walk:route});
+  }
   function navigation(previous) {
     targets=[];
     if(state?.entry)targets.push({key:"entry",entry:state.entry});
@@ -92,7 +99,8 @@
     if(state?.entry && !previous?.entry)key="entry";
     if(!state?.entry && state?.props?.length && state.revision!==previous?.revision) {
       const old=new Map((previous?.props || []).map(p=>[p.id,p]));
-      const changed=state.props.find(p=>JSON.stringify(p)!==JSON.stringify(old.get(p.id)));
+      const changed=state.props.find(p=>!old.has(p.id)) ||
+        state.props.find(p=>propDefinition(p)!==propDefinition(old.get(p.id)));
       if(changed)key="prop:"+changed.id;
     }
     focus=targets.find(t=>t.key===key) || targets[0];
@@ -211,7 +219,7 @@
     if(!state || document.hidden)return;
     const info=[];
     const {npc,prop}=focus || {}, item=npc || prop;
-    let entry=focus?.entry || (item && [item.x,item.y,item.z]);
+    let entry=focus?.entry || (prop?.walk && window.__dreamProps.position?.(prop.id)) || (item && [item.x,item.y,item.z]);
     if(focus?.entry && p && state.questStatus && state.entries?.length) {
       const gap=q=>Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2]);
       entry=state.entries.reduce((a,b)=>gap(a)<gap(b)?a:b);
@@ -251,6 +259,7 @@
     channel=socket;
     const previous=state;
     state=next?.sdk==="2" ? next : null;
+    window.__dreamFlight?.sync(state);
     window.__dreamActors?.sync(state?.npcLocations || []);
     if(state===previous)return;
     navigation(previous);

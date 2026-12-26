@@ -39,6 +39,17 @@
           <div id="extHistory" role="log" aria-label="创作对话"></div>
           <div id="extSuggestions" aria-label="试试这些想法"></div>
         </div>
+        <div id="extFlightControls" hidden>
+          <div class="extRow">
+            <select id="extWing" aria-label="起飞楼栋">
+              <option value="27">厚德楼①</option><option value="29">厚德楼②</option>
+            </select>
+            <span id="extFlightLive" role="status" hidden></span>
+            <button type="button" id="extTakeoff">预览整栋变形起飞</button>
+            <button type="button" id="extRecall" hidden>预览召回</button>
+          </div>
+          <small id="extFlightHelp"></small>
+        </div>
         <div id="extFeedback" role="status"></div>
         <div id="extComposer">
           <div id="extPlace" class="extRow" hidden>
@@ -89,6 +100,8 @@
         <div id="extDraft" hidden>
           <div class="extRow"><strong>草稿预览</strong><span id="extStats"></span></div>
           <h3 id="extTitle"></h3>
+          <div id="extFlightPlan" hidden></div>
+          <div id="extObjectPlan" hidden></div>
           <div id="extNpcPlan" hidden></div>
           <button id="extInspect">分类查看草稿与能力边界</button>
           <div id="extDiff" hidden></div>
@@ -196,6 +209,14 @@
     #extSuggestions button:before{content:"↗";margin-right:9px;color:var(--mint)}
     #extFeedback{color:#ffd597;font-size:13px}
     #extFeedback:not(:empty){margin-bottom:10px}
+    #extFlightControls{margin-bottom:10px;padding:10px 12px;border-radius:12px;
+      border:1px solid #83ebdc42;background:linear-gradient(110deg,#113638,#112b46)}
+    #extFlightControls .extRow{flex-wrap:wrap;justify-content:start;gap:7px}
+    #extFlightControls :is(#extTakeoff,#extRecall){background:#1b5057;color:#b2ffed;border-color:#80ead676}
+    #extFlightHelp{display:block;color:#bdd2df;margin-top:4px}
+    #extFlightLive{color:var(--mint);font-size:13px;flex:1 1 170px}
+    #extEditor.pointed #extFlightControls{background:none;border:none;margin-bottom:6px;padding:0}
+    #extEditor.pointed :is(#extFlightHelp,#extWing){display:none}
     #extComposer{border:1px solid #729baa88;padding:12px 14px;border-radius:14px;background:#061622}
     #extComposer:focus-within{border-color:#80dace;box-shadow:0 0 0 3px #60ecc711}
     #extComposer #extText{display:block;resize:none;width:100%;padding:0;margin:0 0 7px;background:none;
@@ -210,10 +231,10 @@
     #extSharing,#extKeys,#extStats,#extMigration{font-size:12px;color:var(--sub)}
     #extSharing{margin-top:8px}
     #extCurrent{margin:8px 0 10px;color:#bfd0da;font-size:13px}
-    #extNpcPlan,#extNpcLive{font-size:13px;line-height:1.6;padding:8px 11px;margin:6px 0;
+    #extFlightPlan,#extObjectPlan,#extNpcPlan,#extNpcLive{font-size:13px;line-height:1.6;padding:8px 11px;margin:6px 0;
       border-left:3px solid currentColor;border-radius:3px 9px 9px 3px;white-space:pre-line}
     #extNpcLive{color:var(--mint);background:#12303a}
-    #extNpcPlan{color:#ffda91;background:#3a3028}
+    #extFlightPlan,#extObjectPlan,#extNpcPlan{color:#ffda91;background:#3a3028}
     #extEditor aside:has(#extDraft:not([hidden])) #extNpcLive{display:none}
     #extEditor #extControls{justify-content:start;flex-wrap:wrap;border-bottom:1px solid var(--rim);padding-bottom:14px}
     #extEditor #extReplay{color:var(--mint);border-color:#79d7c758}
@@ -285,9 +306,46 @@
   const feedback = $("extFeedback"), quest = $("extQuest"), marker = $("extMarker"), toast = $("extToast");
   const scroll = $("extScroll"), timeline = $("extHistory"), suggestions = $("extSuggestions");
   const opening = ["在我面前造一架红白火箭，有蓝色舷窗和三片尾翼。走近 5 米时，天空下起星雨。",
-    "在我面前造一台圆头小机器人。走近 4 米时，它用童声说「你也在等星星吗？」，让我选看星星还是看雪。",
+    "在我面前生成一只会走来走去的粉红小猪。",
     "从我脚下建一条 30 米的玻璃斜坡，升高 9 米，末端连一座草地浮岛。"];
   const localPrompts = ["厚德楼①一层生成5只丧尸，探索3间办公室，每60秒一批", "改为每30秒刷新"];
+  const wings={"27":"厚德楼①","29":"厚德楼②"};
+  const pointedWing=()=>Object.hasOwn(wings,window.__dreamHost?.target?.building) ? window.__dreamHost.target.building : null;
+  const wingSelect=$("extWing");
+  let draftWing, flightTimer, flightEnd=0, flightSnapshot;
+  function flightNotice(){
+    const flight=state?.buildingFlight;
+    return !flight ? "" : wings[flight.building]+(performance.now()<flightEnd ?
+      " · 正在变形起飞" : " · 已飞离，原址保留空地");
+  }
+  function syncFlight(){
+    const flight=state?.buildingFlight;
+    if(flight===flightSnapshot)return;
+    flightSnapshot=flight;
+    clearTimeout(flightTimer);
+    const remaining=flight ? Math.max(0,flight.durationMs-flight.elapsedMs) : 0;
+    flightEnd=performance.now()+remaining;
+    // A completed flight stays in the snapshot. No further room update is required.
+    if(remaining)flightTimer=setTimeout(()=>{
+      flightControls();
+      if(available())inventory.sync(state);
+    },Math.ceil(remaining)+1);
+  }
+  function flightControls(){
+    const live=available() && state.buildingFlight, target=pointedWing();
+    const launch=available() && !state.version && !draft;
+    const compact=panel.classList.contains("pointed");
+    $("extFlightControls").hidden=(!live && !launch) || (compact && !target);
+    $("extFlightLive").hidden=!live;
+    $("extFlightLive").textContent=live ? flightNotice() : "";
+    $("extRecall").hidden=!live || !!draft && !draftWing;
+    $("extRecall").textContent=live ? "预览召回"+wings[live.building] : "";
+    wingSelect.hidden=!launch || !!target;
+    $("extTakeoff").hidden=!launch;
+    $("extTakeoff").textContent=target ? "预览"+wings[target]+"变成机器人起飞" : "预览整栋变形起飞";
+    $("extFlightHelp").textContent=live ? "召回前，请所有人离开原址空地。" :
+      "整栋楼变成机器人飞走，原址保持空地，直到召回。";
+  }
   let socket, room, state, catalog, owner, draft, timer, pending, toastTimer;
   let modelName = "", ideas = opening;
   let selfId;
@@ -295,6 +353,7 @@
   $("extHint").onclick = show;
   function expand() {
     panel.classList.remove("pointed");
+    flightControls();
     window.__dreamGuide?.hide();
     scroll.scrollTop = scroll.scrollHeight;
     text.focus();
@@ -309,6 +368,7 @@
     panel.classList.toggle("pointed", quick);
     if (quick) window.__dreamGuide?.show();
     updateInput();
+    prompts();
     window.__campusDesktop?.release();
     $("dfMenu").close();
     panel.showModal();
@@ -359,8 +419,11 @@
     const chat = mode.value === "chat";
     $("extWelcome").hidden = !chat || !!timeline.childElementCount;
     if (pending) return;
-    const choices = chat ? (modelName || ideas!==opening && ideas.length ? ideas : localPrompts) :
+    let choices = chat ? (modelName || ideas!==opening && ideas.length ? ideas : localPrompts) :
       mode.value === "local" ? ["首次进入时生成 5 名幸存者，全队探索 3 个房间。"] : [];
+    const target=pointedWing();
+    if(chat && target && !clarifying && !state?.buildingFlight && !draftWing)
+      choices=["让"+wings[target]+"整栋变成机器人飞走，原址保持空地，直到我召回。",...choices];
     for (const label of choices) {
       const option = document.createElement("button");
       option.textContent = label;
@@ -373,6 +436,7 @@
     return mode.value === "script" || /^(?:\{|\[|\x60{3})/.test(text.value.trimStart());
   }
   function updateInput() {
+    flightControls();
     const script = direct(), chat = !script && mode.value === "chat";
     $("extPlace").hidden = script || chat;
     $("extModelName").textContent = chat ? modelName || "小愿 · 本地对话" : script ? "手动输入脚本" : "本地探索模板";
@@ -380,10 +444,11 @@
       chat ? (clarifying ? "回答小愿 ↑" : "发送 ↑") : "生成预览";
     $("extKeys").textContent = mode.value === "script" ? "Ctrl / ⌘ + Enter 预览" : "Enter 发送 · Shift + Enter 换行";
     text.placeholder = chat && clarifying ? "选择一个建议或输入你的回答…" :
+      chat && pointedWing() && !state?.buildingFlight && !draftWing ? "试试「让这栋楼变成机器人飞走」" :
       chat && window.__dreamHost?.target ? "想让我对这里做什么？" : chat ? (draft ? "接着修改这份草稿，或先问问我的想法…" : "从一个想法开始，不必先选地点…") :
       script ? "粘贴世界、补丁或 SDK 1 / 2 的 JSON，生成预览后再确认发布…" : "描述幸存者人数与探索目标…";
     $("extSharing").textContent = chat && !modelName ?
-      "未接入模型。本地对话支持指定楼层的丧尸探索和修改刷新间隔，其他愿望可能无法识别。" : chat ?
+      "未接入模型。本地对话支持厚德楼变形起飞与召回、丧尸探索和修改刷新间隔，其他愿望可能无法识别。" : chat ?
       "发送后，模型会收到本轮输入、近期对话、脚本、地图目录、所在区域、魔杖所指物体与区域信息、对局状态。请勿输入隐私信息。" :
       (modelName ? "" : mode.value==="local" ? "切换到「小愿 · 本地对话」可以创建丧尸探索。" : "此连接未启用模型。") +
       "本次预览仅由游戏服务器处理。";
@@ -398,9 +463,10 @@
     inventory.setDraft(null);
     draftTrace = null;
     draft = null;
+    draftWing = null;
     $("extDraft").hidden = $("extApply").hidden = true;
     $("extEmpty").hidden = false;
-    for (const id of ["extScript","extTitle","extStats","extMigration","extPermissions","extNpcPlan"]) $(id).textContent = "";
+    for (const id of ["extScript","extTitle","extStats","extMigration","extPermissions","extNpcPlan","extObjectPlan","extFlightPlan"]) $(id).textContent = "";
     window.__dreamPreview?.show([]);
     window.__dreamVoice?.preview([]);
     $("extSummary").replaceChildren();
@@ -432,6 +498,8 @@
   }
   const canReplay=()=>state?.sdk==="2" && !draft && (state.finished || state.questStatus==="complete");
   function render() {
+    syncFlight();
+    flightControls();
     inventory.sync(available() ? state : null);
     window.__dreamVoice?.sync(room, state);
     window.__dreamDebug?.sync(available() ? state.instance : null);
@@ -590,6 +658,7 @@
   }
   function reset() {
     state = owner = room = null;
+    wingSelect.value="27";
     modelName = "";
     clearChat();
     finish("");
@@ -649,6 +718,18 @@
   $("extOutbreak").onclick = () => send("ext_preview",{template:"outbreak"},"预览示例 · 厚德楼① · 丧尸探索");
   $("extRain").onclick = () => send("ext_preview",{template:"rain-night"},"预览《雨夜突围》");
   $("extGuard").onclick = () => send("ext_preview",{template:"guard"},"预览「二饭堂门廊保安」");
+  $("extTakeoff").onclick = () => {
+    if(!available() || state.version || draft || pending)return;
+    const building=pointedWing() || wingSelect.value;
+    if(!Object.hasOwn(wings,building))return;
+    if(panel.classList.contains("pointed"))expand();
+    send("ext_preview",{template:"takeoff",building},"预览"+wings[building]+"整栋变成机器人起飞");
+  };
+  $("extRecall").onclick = () => {
+    if(!available() || !state.buildingFlight || draft && !draftWing || pending)return;
+    if(panel.classList.contains("pointed"))expand();
+    send("ext_preview",{template:"recall"},"预览召回"+wings[state.buildingFlight.building]);
+  };
   $("extPublish").onclick = () => { if (draft) send("ext_publish", draft); };
   $("extRollback").onclick = () => send("ext_rollback", null);
   $("extReplay").onclick = () => { if(canReplay())send("ext_replay", null); };
@@ -665,6 +746,7 @@
     "enemy.contact":"接触扣血","quest.explore":"探索计数","clock.use":"计时","state.write":"写入本局数值",
     "ui.notify":"发送通知","environment.set":"切换环境"};
   function locationOf(item) {
+    if(item.type==="building.transform")return wings[item.building];
     if(item.type==="npc.spawn" && item.origin==="here")return "房主身前约 4 米";
     if(item.type==="npc.spawn" && item.origin==="target")return "魔杖命中点";
     if(item.type==="npc.spawn" && item.origin==="canteen2")return "二饭堂门廊";
@@ -672,14 +754,19 @@
     const place = item.building ? (catalog[item.building]?.name || item.building) + " " + item.floor + " 层" : "";
     return place + (item.zone ? " 第 " + item.zone + " 间" : "");
   }
-  function describe(a) {
+  function objectPlace(a,keptOrigins) {
+    const kept=keptOrigins?.some(([id,origin])=>id===a.id && origin===a.origin);
+    const place=kept ? "沿用原始定位点" : {here:"房主前方约 8 米",target:"魔杖命中点",fountain:"创美泉中心"}[a.origin];
+    const offset=(a.offset || []).map((n,i)=>n ? (n<0 ? "西下北" : "东上南")[i]+Math.abs(n)+" 米" : "").filter(Boolean);
+    return [place,...offset].join(" · ");
+  }
+  function describe(a,keptOrigins) {
     switch (a.type) {
+      case "building.transform": return locationOf(a)+"整栋变成机器人起飞，原址保持空地直到召回";
       case "object.create": {
-        const place = {here:"房主前方约 8 米",target:"魔杖所指处",fountain:"创美泉中心"}[a.origin];
-        const offset = (a.offset || []).map((n,i) => n ? (n<0 ? "西下北" : "东上南")[i]+Math.abs(n)+" 米" : "").filter(Boolean);
-        const motion = {spin:"自转",float:"上下浮动",floatSpin:"浮动并自转"}[a.motion];
+        const motion = {spin:"自转",float:"上下浮动",floatSpin:"浮动并自转",walk:"来回走动"}[a.motion];
         const parts = a.parts?.reduce((n,p) => n+(p.radial || 1),0);
-        return ["在"+[place,...offset].join(" · ")+"放置「"+(a.name || a.id)+"」", "高 "+a.height+" 米",
+        return ["放置「"+(a.name || a.id)+"」 · "+objectPlace(a,keptOrigins), "高 "+a.height+" 米",
           parts ? parts+" 个部件" : "便便", motion, a.bubbles && "冒泡"].filter(Boolean).join(" · ");
       }
       case "object.remove": return "移除物体「" + a.id + "」";
@@ -734,7 +821,7 @@
     return trigger+(conditions.length ? "，且 "+conditions.join("、") : "");
   }
   const inventory=window.__dreamInventory.mount(panel,{
-    describe,describeRule,locationOf,chat:()=>!!modelName,busy:()=>!!pending,
+    describe:a=>describe(a),describeRule,locationOf,flightNotice,chat:()=>!!modelName,busy:()=>!!pending,
     request:()=>available() && socket?.send(JSON.stringify(["ext_inventory",state.instance,state.revision,null])),
     fill(value) {
       if(!available() || pending)return;
@@ -751,7 +838,21 @@
     $("extDraft").hidden = $("extApply").hidden = false;
     $("extClear").textContent = "放弃草稿并清空对话";
     const actions = script.rules.flatMap(r=>r.actions);
-    const models = actions.filter(a=>a.type==="object.create" && a.kind==="model");
+    const objects=actions.filter(a=>a.type==="object.create");
+    const models=objects.filter(a=>a.kind==="model");
+    const objectPlan=$("extObjectPlan");
+    objectPlan.hidden=!objects.length;
+    objectPlan.textContent=objects.map(a=>(a.name || a.id)+" · "+(a.motion==="walk" ? "来回走动，起点" : "落点")+
+      " · "+objectPlace(a,summary.keptOrigins)).join("\n");
+    draftWing=actions.find(a=>a.type==="building.transform")?.building;
+    const liveWing=state.buildingFlight?.building;
+    const flightPlan=$("extFlightPlan");
+    flightPlan.hidden=!liveWing && !draftWing;
+    flightPlan.textContent=[
+      liveWing && liveWing!==draftWing && "确认后召回"+wings[liveWing]+"，请所有人先离开原址空地。",
+      draftWing && draftWing!==liveWing && wings[draftWing]+"将整栋变为机器人起飞，跟拍约 16 秒。原址保持空地，直到召回。\n请所有人先离开楼内、楼顶和原址范围。",
+      liveWing && liveWing===draftWing && "保留"+wings[liveWing]+"的起飞状态，原址保持空地直到召回。"
+    ].filter(Boolean).join("\n");
     const actors = actions.filter(a=>a.type==="npc.spawn" && script.sdk==="2");
     const portraits = actors.filter(a=>a.appearance).map(a=>({
       kind:"model",id:"npc_"+a.group,name:a.name || a.group,height:a.appearance.height,parts:a.appearance.parts
@@ -787,7 +888,7 @@
     for (const rule of rules) {
       const item = document.createElement("li");
       item.textContent = describeRule(rule,script) +
-        "\n" + rule.actions.map(a => "→ " + describe(a)).join("\n");
+        "\n" + rule.actions.map(a => "→ " + describe(a,summary.keptOrigins)).join("\n");
       list.append(item);
     }
     $("extScript").textContent = JSON.stringify(source, null, 2);
@@ -870,6 +971,9 @@
       const changed = state.revision !== a.revision;
       const justSpawned = a.npcLocations?.length && (changed || !state.npcLocations?.length);
       const recovery = detail === "auto_rollback";
+      const follow = changed && !recovery && available() && pending==="ext_publish" && a.version &&
+        a.buildingFlight && a.buildingFlight.building!==state.buildingFlight?.building &&
+        a.buildingFlight.elapsedMs<a.buildingFlight.durationMs;
       const cue = changed && available() && (recovery ? "failure" :
         pending === "ext_publish" && a.version ? "publish" : pending === "ext_rollback" ? "rollback" : "");
       const after = changed && available() ? window.__dreamDebug?.begin(room, state, a, socket) : null;
@@ -889,6 +993,7 @@
           clarifying = false;
           failed = recovery;
           if (pending !== "ext_publish") ideas = [];
+          else if (follow) ideas = ["召回"+wings[a.buildingFlight.building]];
           line("note", a.version ? "当前房间已切换至 v" + a.version : "已停用玩法，可回滚恢复");
           if (!recovery && a.overhead?.length) {
             const {object, platform, lift} = a.overhead[0];
@@ -900,6 +1005,7 @@
         }
       }
       render();
+      if(follow && panel.open)leave();
       if (available() && justSpawned) line("note",inventory.npcNotice());
       if (c?.length) window.__dreamVoice?.play(c);
       else if (cue) window.__dreamVoice?.cue(cue);

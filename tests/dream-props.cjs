@@ -213,3 +213,54 @@ sync([]);
 assert.equal(kit.scene.children.length,0);
 assert.equal(frames.size,0);
 console.log("Dream model: six solids, winding, fitting, ray hits, batching, animation and limits passed");
+
+// Use the server's real preset and route, including the same alternating hooves
+// the browser shader draws. No renderer or provider secrets are needed.
+const {execFileSync}=require("node:child_process");
+const pig=JSON.parse(execFileSync("python3",["-B","-c",`
+import json
+from server.extensions import characters, logic
+plan = logic.compile_script(characters.walking_pig("fountain"))
+state = logic.State()
+logic.dispatch(plan, state, [("room.start", None, None, None, None)], 0)
+print(json.dumps(logic.snapshot(plan, state, 1.25)["props"][0]))
+`],{cwd:path.join(__dirname,".."),encoding:"utf8"}));
+let clock=10000;
+window.performance={now:()=>clock};
+assert.equal(sync([{...pig,walk:null}]),0);
+assert.equal(sync([pig]),1);
+const [pet]=kit.scene.children, [x,y,z]=[pig.walk.x,pig.y,pig.walk.z];
+assert.equal(pet.material.defines.WALKING,1);
+const signs=pet.geometry.attributes.diagonal.array;
+assert(signs.includes(-1) && signs.includes(1) && signs.includes(0));
+close(pet.position.x,x+1.25);
+close(pet.position.y,y);
+close(pet.rotation.y,Math.PI/2);
+function advance(elapsed) {
+  clock=10000+elapsed-1250;
+  const fn=frames.get(frame);
+  frames.clear();
+  fn(clock);
+  close(pet.position.z,z);
+  close(pet.position.y,y);
+}
+const gait=pet.material.uniforms.gait.value;
+advance(1400);
+assert(gait[1]===0 && gait[2]>0);
+advance(1708);
+assert(gait[1]>0 && gait[2]===0);
+advance(6350);
+close(pet.position.x,x+6);
+close(pet.rotation.y,Math.PI);
+advance(8700);
+close(pet.position.x,x+4);
+close(window.__dreamProps.position(pig.id)[0],x+4);
+close(pet.rotation.y,Math.PI*1.5);
+sync([{...pig,walk:{...pig.walk,elapsedMs:8700}}]);
+assert.equal(kit.scene.children[0],pet);
+close(pet.position.x,x+4);
+advance(13400);
+close(pet.position.x,x);
+sync([]);
+assert.equal(frames.size,0);
+console.log("Dream walk: shared piglet, diagonal gait, timed turns and late join passed");

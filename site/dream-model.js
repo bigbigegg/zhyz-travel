@@ -102,7 +102,7 @@
   }
 
   function batch() {
-    return {positions:[],normals:[],paints:[],indices:[]};
+    return {positions:[],normals:[],paints:[],indices:[],solids:[]};
   }
 
   function append(out,part,bounds) {
@@ -135,18 +135,35 @@
         out.normals.push(ax*a+ay*b+az*f,yx*a+yy*b+yz*f,bx*a+by*b+bz*f);
         out.paints.push(color[0],color[1],color[2],finish);
       }
-      if(out)for(const index of indices)out.indices.push(offset+index);
+      if(out) {
+        out.solids.push({offset,end:out.positions.length/3,x:c*x+s*z,y,z:c*z-s*x,w,d});
+        for(const index of indices)out.indices.push(offset+index);
+      }
     }
   }
 
   const vertexShader=`
+    #ifdef WALKING
+      attribute float diagonal;
+      uniform vec4 gait;
+    #endif
     attribute vec4 paint;
     varying vec4 tint;
     varying vec3 n,eye;
     void main(){
       tint=paint;
       n=normalMatrix*normal;
-      vec4 p=modelViewMatrix*vec4(position,1.);
+      vec3 point=position;
+      #ifdef WALKING
+        // Alternate planted and swinging diagonal pairs. Keep the torso's
+        // weight shift separate so the planted hooves remain on the ground.
+        if(diagonal==0.) point.y+=gait.w;
+        else {
+          point.z+=diagonal*gait.x;
+          point.y+=diagonal>0. ? gait.y : gait.z;
+        }
+      #endif
+      vec4 p=modelViewMatrix*vec4(point,1.);
       eye=-p.xyz;
       gl_Position=projectionMatrix*p;
     }`;
@@ -178,11 +195,12 @@
 
   function mesh(kit,out,bounds,item,glass) {
     const {positions:p,normals:n,paints,indices}=out;
-    const vertical=item.height/(bounds.high-bounds.low);
-    const horizontal=Math.min(vertical,2*item.height/Math.sqrt(bounds.radius2));
+    // Internal articulated joints have a fixed local pivot and dimensions.
+    const vertical=item ? item.height/(bounds.high-bounds.low) : 1;
+    const horizontal=item ? Math.min(vertical,2*item.height/Math.sqrt(bounds.radius2)) : 1;
     for(let i=0;i<p.length;i+=3) {
       p[i]*=horizontal;
-      p[i+1]=(p[i+1]-bounds.low)*vertical;
+      if(item)p[i+1]=(p[i+1]-bounds.low)*vertical;
       p[i+2]*=horizontal;
       n[i+1]*=horizontal/vertical;
       const inv=1/Math.hypot(n[i],n[i+1],n[i+2]);
@@ -193,10 +211,23 @@
     geometry.setAttribute("normal",new kit.F32(n,3));
     geometry.setAttribute("paint",new kit.F32(paints,4));
     geometry.setIndex(indices);
-    const material=new kit.Shader({vertexShader,fragmentShader,transparent:glass,depthWrite:!glass});
+    const options={vertexShader,fragmentShader,transparent:glass,depthWrite:!glass};
+    if(item?.motion==="walk") {
+      // Group whole low, narrow solids by quadrant. Feet and legs in the
+      // same corner share one transform, including separate hoof details.
+      const signs=new Float32Array(p.length/3), unit=bounds.high-bounds.low;
+      for(const {offset,end,x,y,z,w,d} of out.solids) {
+        if(y-bounds.low<unit*.31 && Math.abs(x)>unit*.04 && Math.max(w,d)<unit*.56)
+          signs.fill(x*(z||1)>0 ? 1 : -1,offset,end);
+      }
+      geometry.setAttribute("diagonal",new kit.F32(signs,1));
+      options.defines={WALKING:1};
+      options.uniforms={gait:{value:new Float32Array(4)}};
+    }
+    const material=new kit.Shader(options);
     const result=new kit.Mesh(geometry,material);
     // Wand picking visits child meshes as well as roots.
-    result.name="DreamProp-"+item.id;
+    result.name=item ? "DreamProp-"+item.id : "DreamFlightArmor";
     return result;
   }
 
@@ -214,5 +245,10 @@
     for(const part of item.parts)append(null,part,bounds);
     return item.height*Math.min(2,Math.sqrt(bounds.radius2)/(bounds.high-bounds.low));
   }
-  window.__dreamModel={cost,build,radius};
+  function rigid(kit,parts) {
+    const group=batch(), bounds={low:Infinity,high:-Infinity,radius2:0};
+    for(const part of parts)append(group,part,bounds);
+    return mesh(kit,group,bounds,null,false);
+  }
+  window.__dreamModel={cost,build,radius,rigid};
 })();

@@ -31,6 +31,9 @@
   }
 
   function focusPoint(prev, next) {
+    if(prev.buildingFlight?.building!==next.buildingFlight?.building && window.__dreamFlight) {
+      return window.__dreamFlight.focus((next.buildingFlight || prev.buildingFlight).building);
+    }
     const prop = changed(prev.props, next.props);
     if (prop?.kind==="model" && window.__dreamModel?.radius) {
       // Both shots use the new subject's framing (the deleted model on removal).

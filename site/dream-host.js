@@ -100,7 +100,7 @@
     $("extText").oninput();
   };
   function armed(){
-    return session && window.__campusDream && !window.__campusModeOpen &&
+    return session && window.__campusDream && !window.__dreamFlight?.tracking && !window.__campusModeOpen &&
       !document.querySelector('dialog[open],#cover,#name-prompt,#liveCard:not([hidden]),#tourBox.map-expanded');
   }
   function cast(x,y){

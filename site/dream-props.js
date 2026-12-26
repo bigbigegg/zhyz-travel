@@ -145,8 +145,32 @@
     return mesh;
   }
 
+  function validWalk(path) {
+    return path && [path.x,path.z,path.dx,path.dz,path.legMs,path.turnMs,path.elapsedMs].every(Number.isFinite) &&
+      path.legMs>=2000 && path.legMs<=6000 && path.turnMs===700 && path.elapsedMs>=0 &&
+      Math.abs(Math.hypot(path.dx,path.dz)-path.legMs/1000)<.001;
+  }
+  function walk(item,now) {
+    const {mesh,height,route:r}=item, half=r.legMs+r.turnMs;
+    const elapsed=Math.max(0,now-item.started);
+    const back=elapsed%(half*2)>=half, local=elapsed%half;
+    const turn=smooth(r.legMs,half,local), distance=Math.min(1,local/r.legMs);
+    const t=back ? 1-distance : distance;
+    mesh.position.set(r.x+t*r.dx,item.baseY,r.z+t*r.dz);
+    mesh.rotation.y=Math.atan2(r.dx,r.dz)+Math.PI*((back?1:0)+turn);
+    // Each stance slides the hoof backwards at the exact ground speed.
+    const stride=Math.max(.14,height*.28), phase=(local*.001/stride)%2;
+    const weight=smooth(0,150,local)*(1-smooth(r.legMs-150,r.legMs,local));
+    const step=Math.sin(Math.PI*phase), gait=mesh.material.uniforms.gait.value;
+    gait[0]=(Math.abs(phase-1)-.5)*stride*weight;
+    gait[1]=Math.max(0,-step)*height*.085*weight;
+    gait[2]=Math.max(0,step)*height*.085*weight;
+    gait[3]=step*step*height*.019*weight;
+    if(item.glass)item.glass.material.uniforms.gait.value.set(gait);
+  }
   function pose(item,seconds) {
     const {mesh,baseY,height,yaw,motion}=item;
+    if(motion==="walk")return walk(item,seconds*1000);
     const lift=motion==="float" || motion==="floatSpin";
     const turn=motion==="spin" || motion==="floatSpin";
     mesh.position.y=baseY+(lift ? height*.075*(1-Math.cos(seconds*1.8)) : 0);
@@ -178,9 +202,10 @@
       if(item.kind==="model") {
         const cost=window.__dreamModel?.cost(item.parts);
         if(!cost || cost>budget || item.height<.2 || item.height>40 ||
-           !Number.isFinite(item.yaw??0) || !["none","float","spin","floatSpin"].includes(item.motion??"none"))continue;
+           !Number.isFinite(item.yaw??0) || !["none","float","spin","floatSpin","walk"].includes(item.motion??"none") ||
+           (item.motion==="walk" && (!validWalk(item.walk) || item.height>3)))continue;
         budget-=cost;
-        key=JSON.stringify(item.parts);
+        key=(item.motion==="walk"?"walk:":"")+JSON.stringify(item.parts);
       } else if(item.kind!=="poop")continue;
       incoming.set(item.id,{...item,key});
     }
@@ -211,12 +236,17 @@
       if(item.glass)item.glass.userData.dreamLabel=mesh.userData.dreamLabel;
       const motion=data.kind==="model" ? data.motion??"none" : "none";
       const yaw=data.kind==="model" ? (data.yaw??0)*tau/360 : 0;
-      if(x!==p.x || y!==item.baseY || z!==p.z || yaw!==item.yaw || motion!==item.motion) {
+      if(motion==="walk" || x!==p.x || y!==item.baseY || z!==p.z || yaw!==item.yaw || motion!==item.motion) {
         p.set(x,y,z);
         item.baseY=y;
         item.yaw=yaw;
         item.motion=motion;
-        if(data.kind==="model")pose(item,lastDraw*.001);
+        if(motion==="walk") {
+          const now=window.performance?.now() ?? lastDraw;
+          item.route=data.walk;
+          item.started=now-item.route.elapsedMs;
+          walk(item,now);
+        } else if(data.kind==="model")pose(item,lastDraw*.001);
         changed=true;
       }
       if(!!effect!==!!bubbles) {
@@ -235,5 +265,9 @@
     if(changed)window.__campusRequestRender?.();
     return props.size;
   }
-  window.__dreamProps={sync};
+  function position(id) {
+    const p=props.get(id)?.mesh.position;
+    return p ? [p.x,p.y,p.z] : null;
+  }
+  window.__dreamProps={sync,position};
 })();

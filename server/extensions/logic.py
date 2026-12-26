@@ -8,7 +8,7 @@ from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from . import encounters, world
+from . import encounters, flight, walking, world
 
 REGIONS = ("building.enter", "zone.enter", "zone.leave")
 EVENTS = ("room.start", "player.enter", "player.leave", "player.death", *REGIONS,
@@ -16,6 +16,7 @@ EVENTS = ("room.start", "player.enter", "player.leave", "player.death", *REGIONS
 OPS = {"==": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
        "<": operator.lt, "<=": operator.le}
 ACTIONS = {
+    "building.transform": ("building", "form", "motion"),
     "set": ("var", "value"), "add": ("var", "value"),
     "timer.start": ("timer", "seconds"), "timer.cancel": ("timer",),
     "timer.interval": ("timer", "seconds"),
@@ -173,8 +174,10 @@ def _validate_prop(action):
         raise ValueError("不支持的物体类型")
     _number(action["height"], .2, 40)
     _number(action.get("yaw", 0), -360, 360)
-    if action.get("motion", "none") not in ("none", "spin", "float", "floatSpin"):
+    if action.get("motion", "none") not in ("none", "spin", "float", "floatSpin", "walk"):
         raise ValueError("不支持的模型动画")
+    if action.get("motion") == "walk" and action["height"] > 3:
+        raise ValueError("行走造物高度最多 3 米，请先缩小造物")
     parts = action["parts"]
     if type(parts) is not list or not 1 <= len(parts) <= 32:
         raise ValueError("每个模型需要 1 至 32 个部件")
@@ -235,7 +238,19 @@ def _prop_position(state, action):
     return x, y, z
 
 
-def _create_prop(state, action):
+def prepare_walks(plan, state, previous=None):
+    """Resolve each path before the first live tick, including delayed creations."""
+    state.routes = {}
+    for action in plan.actions.values():
+        if action["type"] == "object.create" and action.get("motion") == "walk":
+            key = action["id"]
+            path = walking.route(*_prop_position(state, action), action["height"], plan.flying)
+            prior = (previous or {}).get(key, {})
+            start = prior.get("_start") if prior.get("_path") == path else None
+            state.routes[key] = (path, start)
+
+
+def _create_prop(state, action, now):
     x, y, z = _prop_position(state, action)
     key = action["id"]
     prop = dict(id=key, kind=action["kind"], height=action["height"], bubbles=action.get("bubbles", False),
@@ -253,16 +268,23 @@ def _create_prop(state, action):
             else:
                 yaw = math.degrees(math.atan2(pose[0]-x, pose[2]-z))
         prop.update(parts=action["parts"], yaw=yaw or 0, motion=action.get("motion", "none"))
+        if prop["motion"] == "walk" and key in state.routes:
+            path, start = state.routes[key]
+            prior = state.props.get(key, {})
+            if prior.get("_path") == path:
+                start = prior["_start"]
+            prop.update(_path=path, _start=now if start is None else start)
+            state.routes[key] = (path, None)
         if prop == state.props.get(key):
             return
         prop = _copy_prop(prop)
     state.props[key] = prop
 
 
-def refresh_props(plan, state):
+def refresh_props(plan, state, now=0):
     for key, action in plan.unique_props.items():
         if key in state.props:
-            _create_prop(state, action)
+            _create_prop(state, action, now)
 
 
 def near_name(rule):
@@ -302,6 +324,7 @@ class Plan:
     quest: dict | None = None
     max_enemies: int = 0
     intervals: dict = field(default_factory=dict)
+    flying: str | None = None
 
     @property
     def unique_props(self):
@@ -383,6 +406,7 @@ def compile_script(script):
     props = set()
     model_costs, near = {}, {}
     voices = 0
+    flying = None
     capacity = {}
     for i, rule in enumerate(rules):
         if type(rule) is not dict or rule.get("when") not in EVENTS:
@@ -447,7 +471,13 @@ def compile_script(script):
             _fields(action, required, optional)
             if "text" in action:
                 _text(action["text"], 80, variables)
-            if kind == "voice.say":
+            if kind == "building.transform":
+                if flying or event != "room.start" or rule.get("if") or rule.get("repeat"):
+                    raise ValueError("只能在无条件且不重复的 room.start 中让一栋教学楼起飞")
+                flying = action["building"]
+                if action != flight.action(flying):
+                    raise ValueError("教学楼仅支持变为机器人并起飞")
+            elif kind == "voice.say":
                 voices += 1
                 if voices > 8:
                     raise ValueError("每份作品最多 8 条角色台词")
@@ -552,6 +582,13 @@ def compile_script(script):
                             raise ValueError("多组 NPC 超出该区域可用出生点")
             actions[i, j] = action
     _validate_terrain(actions)
+    creations = [a for a in actions.values() if a["type"] == "object.create"]
+    for action in creations:
+        if action.get("motion") == "walk" and sum(a["id"] == action["id"] for a in creations) != 1:
+            raise ValueError("行走造物只能有一条同编号创建动作")
+    if flying and (any(r.get("building") == flying for r in rules) or any(
+            a["type"] != "building.transform" and a.get("building") == flying for a in actions.values())):
+        raise ValueError("请先移除起飞楼内的事件、任务、目标和角色，或选择另一栋楼")
     if not quest and (needs_quest or "quest.complete" in handlers):
         raise ValueError("请先声明可启动的探索任务")
     if singles & intervals.keys() or timers - singles - intervals.keys():
@@ -574,7 +611,7 @@ def compile_script(script):
     # Copy only after strict depth and size validation. Action keys stay stable across text edits.
     script, actions, quest = deepcopy((script, actions, quest))
     return Plan(script, locations, handlers, actions, points, offsets, count, tuple(near),
-                quest=quest, max_enemies=max_enemies, intervals=intervals)
+                quest=quest, max_enemies=max_enemies, intervals=intervals, flying=flying)
 
 
 @dataclass
@@ -599,6 +636,8 @@ class State:
     positions: dict = field(default_factory=dict, compare=False)
     visited: set = field(default_factory=set)
     quest_status: str = "inactive"
+    flight_started: float | None = None
+    routes: dict | None = None
 
     def copy(self, *, for_tick=False):
         # Dispatch only replaces or removes whole props. Release/history copies and
@@ -608,11 +647,13 @@ class State:
                      self.objective, self.finished, self.light, self.weather, [o.copy() for o in self.options],
                      self.anchor, {k: v.copy() for k, v in self.terrain.items()}, self.target, props,
                      self.placements.copy(), {k: v.copy() for k, v in self.enemies.items()},
-                     self.serial, self.waves, self.positions.copy(), self.visited.copy(), self.quest_status)
+                     self.serial, self.waves, self.positions.copy(), self.visited.copy(), self.quest_status,
+                     self.flight_started, self.routes.copy() if self.routes is not None else None)
 
 
 def migrate(old, new, state, now):
-    refresh_props(new, state)
+    prepare_walks(new, state)
+    refresh_props(new, state, now)
     for key, period in new.intervals.items():
         if key in state.timers and old.intervals[key] != period:
             remaining = (state.timers[key] - now) / old.intervals[key]
@@ -623,6 +664,8 @@ def dispatch(plan, state, events, now, *, voices=None):
     """Caller supplies private state and commits only after the entire tick succeeds."""
     if state.finished:
         return []
+    if state.routes is None:
+        prepare_walks(plan, state)
     if not state.vars:
         state.vars.update(plan.script["vars"])
     if len(events) > 64:
@@ -675,7 +718,10 @@ def dispatch(plan, state, events, now, *, voices=None):
                 raise ValueError("单次更新动作过多")
             for j, action in enumerate(rule["actions"]):
                 kind = action["type"]
-                if kind in ("set", "add"):
+                if kind == "building.transform":
+                    if state.flight_started is None:
+                        state.flight_started = now
+                elif kind in ("set", "add"):
                     var = action["var"]
                     state.vars[var] = _integer(action["value"] + (state.vars[var] if kind == "add" else 0))
                 elif kind == "timer.start":
@@ -717,7 +763,7 @@ def dispatch(plan, state, events, now, *, voices=None):
                 elif kind == "object.create":
                     # Repeated events in this batch share a fixed origin per action.
                     if (i, j) not in created:
-                        _create_prop(state, action)
+                        _create_prop(state, action, now)
                         created[i, j] = state.props[action["id"]]
                     else:
                         state.props[action["id"]] = created[i, j]
@@ -842,8 +888,11 @@ def snapshot(plan, state, now):
                 timers={k: max(0, math.ceil(t - now)) for k, t in state.timers.items()},
                 spawned=sum(plan.actions[k]["count"] for k in state.groups.values()),
                 terrain=[platform.copy() for platform in state.terrain.values()], overhead=overhead(state),
-                props=[_copy_prop(prop) for prop in state.props.values()],
+                props=[walking.snapshot(_copy_prop(prop), now) for prop in state.props.values()],
                 light=state.light, weather=state.weather, options=[o.copy() for o in state.options])
+    if plan.flying and state.flight_started is not None:
+        view["buildingFlight"] = dict(building=plan.flying, durationMs=flight.DURATION_MS,
+                                      elapsedMs=max(0, int((now - state.flight_started) * 1000)))
     if state.groups:
         view["npcLocations"] = npc_locations(plan, state)
     if plan.max_enemies:
@@ -884,18 +933,32 @@ def snapshot(plan, state, now):
     return view
 
 
-def simulate(plan, *, anchor=(0, 0, 0, 0), target=(0, 0, 0, 0), placements=None):
+_UNPLACED = object()
+
+
+def simulate(plan, *, anchor=_UNPLACED, target=_UNPLACED, placements=None):
     """Bounded smoke run. Conditional branches are valid even if this trace never reaches them."""
-    state = State(anchor=anchor, target=target, placements=placements or {})
+    # A script-only preview has no real placement yet. The bridge runs another
+    # preflight at publication with the actual anchor and per-object bindings.
+    anonymous = anchor is _UNPLACED and target is _UNPLACED and placements is None
+    state = State(anchor=(0, 0, 0, 0) if anchor is _UNPLACED else anchor,
+                  target=(0, 0, 0, 0) if target is _UNPLACED else target, placements=placements or {},
+                  routes={} if anonymous else None)
     # Validate placements in dormant branches too: a live object may be refreshed
     # from a previously fired rule when an appearance-only edit is published.
     for action in plan.actions.values():
         if action["type"] == "object.create":
-            _prop_position(state, action)
+            point = _prop_position(state, action)
         elif action["type"] == "npc.spawn" and "origin" in action:
-            npc_point(state, action)
+            point = npc_point(state, action)
+        else:
+            continue
+        if plan.flying and flight.contains(plan.flying, point):
+            raise ValueError("起飞楼内不能放置角色或造物，请换一个位置")
     now = 0
     dispatch(plan, state, [("room.start", None, None, None, None), ("player.enter", None, None, None, None)], now)
+    if plan.flying and state.flight_started is None:
+        raise ValueError("请在玩法结束前执行教学楼起飞动作")
     if plan.near:
         dispatch(plan, state, [near_event(key) for key in plan.near], now)
     for (building, floor), spaces in plan.locations.items():

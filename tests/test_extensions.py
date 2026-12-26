@@ -219,6 +219,78 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("完成", update[3][0])
         self.assertEqual(len(self.room.extension_npcs), 5)
 
+    async def test_pig_walk_chat_old_floating_model_and_late_join(self):
+        from server.extensions import characters, logic
+        old = characters.walking_pig("target", "摆件1")
+        old["rules"][0]["actions"][0].update(motion="float")
+        await self.move(self.host, (-94, .12, -174))
+        # An unsupported hit must not leave a publishable draft.
+        bad = dict(label="天空", point=[-94, 45, -182], npc=None, terrain=None)
+        await self.send("ext_chat", dict(text="生成一只走来走去的小猪", target=bad))
+        self.assertIn("平地", (await self.last("ext_error"))[-1])
+        self.assertIsNone(self.rt.draft)
+        self.rt.next_model = 0
+        hit = dict(bad, point=list(logic.FOUNTAIN))
+        await self.send("ext_chat", dict(text="生成一只走来走去的小猪", target=hit))
+        await self.last("ext_preview")
+        original = await self.publish(dict(script=old))
+        self.assertNotIn("walk", original["props"][0])
+        self.rt.next_model = self.rt.next_change = 0
+        await self.send("ext_chat", dict(text="让小猪走来走去，不要漂浮"))
+        preview = await self.last("ext_preview")
+        await self.send("ext_publish", preview[3])
+        await self.tick()
+        pig = (await self.last("ext_state"))[2]["props"][0]
+        self.assertEqual((pig["id"], pig["walk"]["x"]), ("摆件1", logic.FOUNTAIN[0]))
+        self.rt.active.state.props["摆件1"]["_start"] -= 3
+        peer = await self.connect()
+        late = (await self.join(peer, self.rid))["props"][0]
+        self.assertEqual(late["walk"]["x"], pig["walk"]["x"])
+        self.assertGreater(late["x"], pig["x"] + 2.9)
+
+    async def test_building_flight_actor_enters_between_preview_and_switch(self):
+        point = self.spaces[0]["center"]
+        outside = world.get_spaces("29", 1)[0]["center"]
+        await self.move(self.host, outside)
+        await self.send("ext_preview", dict(template="takeoff", building="27"))
+        token = (await self.last("ext_preview"))[3]
+        await self.move(self.host, point)
+        await self.send("ext_publish", token)
+        await self.tick()
+        self.assertIn("离开", (await self.last("ext_error"))[-1])
+        self.assertFalse(self.rt.active)
+        await self.move(self.host, outside)
+        self.rt.next_change = 0
+        await self.send("ext_publish", token)
+        await self.tick()
+        state = (await self.last("ext_state"))[2]
+        self.assertEqual(state["buildingFlight"]["building"], "27")
+        self.rt.active.state.flight_started -= 20
+        peer = await self.connect()
+        late = await self.join(peer, self.rid)
+        self.assertGreaterEqual(late["buildingFlight"]["elapsedMs"], 20000)
+        await self.move(peer, [point[0], 0, point[2]])
+        self.rt.next_change = 0
+        await self.send("ext_disable")
+        await self.tick()
+        self.assertIn("原址", (await self.last("ext_error"))[-1])
+        await self.move(peer, outside)
+        recalled = await self.publish(dict(template="recall"))
+        self.assertNotIn("buildingFlight", recalled)
+        self.assertNotIn("buildingFlight", (await self.last("ext_state", peer))[2])
+        self.rt.next_change = 0
+        await self.send("ext_disable")
+        await self.tick()
+        disabled = (await self.last("ext_state"))[2]
+        self.assertEqual(disabled["version"], 0)
+        self.rt.next_change = 0
+        await self.send("ext_publish", token)
+        self.assertIn("过期", (await self.last("ext_error"))[-1])
+        fresh = await self.publish(dict(template="takeoff", building="27"))
+        self.assertEqual(fresh["instance"], late["instance"])
+        self.assertGreater(fresh["revision"], disabled["revision"])
+        self.assertLess(fresh["buildingFlight"]["elapsedMs"], 16000)
+
     async def test_hot_reload_rollback_disable_and_archive(self):
         await self.publish(request())
         await self.move(self.host, self.spaces[0]["center"])

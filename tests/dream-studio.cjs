@@ -12,8 +12,10 @@ const expectCues = (...expected) => assert.deepEqual(cues.splice(0), expected);
 const speech = {type:"voice.say",name:"守灯人",voice:"elder",text:"天就要亮了。"};
 const socket = {send(raw) { frames.push(JSON.parse(raw)); return true; }};
 function element() {
+  const classes=new Set();
   return {
-    classList:{add(){},toggle(){},remove(){},contains(){return false;}},
+    classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),
+      toggle(k,on=!classes.has(k)){if(on)classes.add(k);else classes.delete(k);}},
     hidden:false, open:false, children:[], value:"", textContent:"", style:{},
     get childElementCount() { return this.children.length; },
     append(...items) { this.children.push(...items); },
@@ -305,6 +307,8 @@ dom.extInventory.onclick();
 dom.extOutbreak.onclick();
 dom.extRain.onclick();
 dom.extGuard.onclick();
+dom.extTakeoff.onclick();
+dom.extRecall.onclick();
 assert.equal(frames.length,count);
 enter("deepseek-flash");
 dom.extRain.onclick();
@@ -375,4 +379,107 @@ assert.equal(audition[0].text,"欢迎回来");
 dom.extInspect.onclick();
 assert.match(dom.invRows.children[0].children[0].textContent,/二饭堂门廊/);
 assert.match(dom.invRows.children[0].children.at(-1).textContent,/靠近角色.*欢迎回来/);
+reply("room_kicked");
+enter("");
+dom.extOpen.onclick();
+assert.equal(dom.extFlightControls.hidden,false);
+dom.extTakeoff.onclick();
+assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:"27"}]);
+reply("ext_error","未能生成");
+dom.extWing.value="29";
+dom.extTakeoff.onclick();
+assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:"29"}]);
+reply("room_kicked");
+enter("deepseek-flash");
+dom.extOpen.onclick();
+assert.equal(dom.extSuggestions.children.length,3);
+assert.match(dom.extSuggestions.children[1].textContent,/走来走去的粉红小猪/);
+press("Escape");
+window.__dreamHost.target={...hit,building:"29"};
+window.__roomStudio.show(true);
+assert(dom.extEditor.classList.contains("pointed"));
+assert.equal(dom.extWing.hidden,true);
+assert.match(dom.extTakeoff.textContent,/厚德楼②.*机器人/);
+assert.match(dom.extSuggestions.children[0].textContent,/厚德楼②.*机器人/);
+dom.extTakeoff.onclick();
+assert(!dom.extEditor.classList.contains("pointed"));
+assert.deepEqual(last(),["ext_preview","room",0,{template:"takeoff",building:"29"}],"wand overrides selector");
+const takeoff={sdk:"2",title:"机甲起飞",vars:{},rules:[{when:"room.start",actions:[
+  {type:"building.transform",building:"29",form:"robot",motion:"takeoff"}]}]};
+reply("ext_preview",0,"wing",{count:0},takeoff);
+assert(dom.extEditor.open);
+assert.equal(dom.extFlightControls.hidden,true);
+assert.match(dom.extFlightPlan.textContent,/厚德楼②.*16 秒.*原址.*空地.*召回。\n.*楼内.*楼顶/);
+assert.match(dom.extSummary.children[0].textContent,/厚德楼②.*机器人起飞/);
+assert.doesNotMatch(dom.extSummary.children[0].textContent,/undefined|已飞离/);
+dom.extPublish.onclick();
+reply("ext_error","楼内还有玩家");
+assert.match(dom.extFeedback.textContent,/楼内还有玩家/);
+assert(dom.extEditor.open && !dom.extDraft.hidden);
+dom.extPublish.onclick();
+assert.deepEqual(last(),["ext_publish","room",0,"wing"]);
+const flying=(n,elapsedMs)=>({...state(n,n),buildingFlight:{building:"29",durationMs:16000,elapsedMs}});
+let now=0, timeout;
+context.performance={now:()=>now};
+context.setTimeout=(fn,ms)=>{if(ms===16001)timeout=fn;};
+reply("ext_state",flying(1,0),[]);
+assert.equal(dom.extEditor.open,false,"successful first takeoff resumes the game");
+dom.extOpen.onclick();
+assert.equal(dom.extRecall.hidden,false);
+assert.equal(dom.extSuggestions.children[0].textContent,"召回厚德楼②");
+assert.match(dom.extFlightLive.textContent,/厚德楼②.*正在变形起飞/);
+assert.doesNotMatch(dom.extFlightLive.textContent,/已飞离/);
+dom.extInventory.onclick();
+reply("ext_inventory","room",1,takeoff,null);
+assert.match(dom.invActive.textContent,/正在变形起飞/);
+now=16005;
+timeout();
+assert.match(dom.extFlightLive.textContent,/已飞离.*空地/);
+assert.match(dom.invActive.textContent,/厚德楼②.*已飞离.*空地/);
+press("Escape");
+send("现状如何");
+reply("ext_reply",1,"原址空地",[]);
+assert(dom.extEditor.open);
+send("换个标题");
+reply("ext_preview",1,"amend",{preserve:true},takeoff);
+dom.extPublish.onclick();
+reply("ext_state",flying(2,18250),[]);
+assert(dom.extEditor.open,"a later edit does not close the studio");
+assert.equal(dom.extTakeoff.hidden,true);
+dom.extRecall.onclick();
+assert.deepEqual(last(),["ext_preview","room",2,{template:"recall"}]);
+const recall={sdk:"2",title:"欢迎回来",vars:{},rules:[{when:"room.start",actions:[
+  {type:"ui.broadcast",text:"欢迎回来"}]}]};
+reply("ext_preview",2,"return",{count:0},recall);
+assert.match(dom.extFlightPlan.textContent,/召回厚德楼②.*离开原址空地/);
+assert.equal(dom.extRecall.hidden,true);
+dom.extPublish.onclick();
+reply("ext_state",state(3,3),[]);
+assert(dom.extEditor.open);
+assert.equal(dom.extFlightControls.hidden,true);
+assert.equal(dom.extFlightLive.textContent,"");
+dom.extRollback.onclick();
+reply("ext_state",flying(4,0),[]);
+assert(dom.extEditor.open,"rollback is not a takeoff publication");
+reply("room_kicked");
+enter("deepseek-flash");
+dom.extOpen.onclick();
+const pig={...sculpture,name:"粉红小猪",motion:"walk"};
+for(const [origin,where] of [["here",/前方约 8 米/],["target",/魔杖命中点/],["fountain",/创美泉中心/]]) {
+  send("让小猪来回走动");
+  reply("ext_preview",0,"pig",{},{sdk:"2",title:"小猪",rules:[
+    {when:"room.start",actions:[{...pig,origin,offset:[2,0,-3]}]}]});
+  assert.match(dom.extObjectPlan.textContent,/粉红小猪.*来回走动.*起点.*东2 米.*北3 米/);
+  assert.match(dom.extObjectPlan.textContent,where);
+  assert.match(dom.extSummary.children[0].textContent,/来回走动/);
+  assert.equal(dom.extFlightPlan.hidden,true);
+}
+dom.extPublish.onclick();
+reply("ext_state",state(1,1),[]);
+assert(dom.extEditor.open,"ordinary publication stays open");
+send("再加一盏莲花灯");
+reply("ext_preview",1,"lamp",{keptOrigins:[[pig.id,"target"]]}, {sdk:"2",title:"灯",rules:[
+  {when:"room.start",actions:[{...pig,origin:"target"},{...sculpture,id:"灯",origin:"target",name:"莲花灯"}]}]});
+assert.match(dom.extObjectPlan.textContent,/粉红小猪.*沿用原始定位点\n莲花灯.*魔杖命中点/);
+assert.match(dom.extSummary.children[0].textContent,/沿用原始定位点/);
 console.log("Room studio: dialogue, voice, publication, rollback, local SDK 1, WorldSpec, owner inventory and patches passed");

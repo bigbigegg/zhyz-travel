@@ -6,8 +6,8 @@
     ["实体与物品","组合立体装饰、自定义待机 NPC 的造型，或生成感染者。单名 NPC 可放在房主身前约 4 米或魔杖命中点，成组角色放在指定楼层。",
       "车的外形可以做成摆件，不能驾驶或拾取。背包与装备暂未开放。",
       "在我身前 4 米放一名穿深蓝制服、戴大檐帽的保安，让我能看见他的造型。"],
-    ["空间与区域","用魔法棒选定落点，搭桥、斜坡和浮岛。按楼层或室内房间设置范围。",
-      "一中底图只读。不能拆楼、挖洞、传送或自由圈地。装饰物不能承重。",
+    ["空间与区域","用魔法棒选定落点，搭桥、斜坡和浮岛。可让厚德楼①或②整栋变成机器人起飞，原址保持空地直到召回。",
+      "每次只支持一栋，起飞和召回前须清空楼内、楼顶与原址。不能任意拆楼、挖洞、传送或自由圈地。",
       "从我脚下向北搭一条长 12 米、宽 4 米、升高 3 米的玻璃斜坡。"],
     ["事件与触发器","进入室内、走近角色或造物、选择选项或计时结束时触发动作。",
       "进入楼层按已标注的室内空间判断。指向物体用于编辑，不能当作点击事件。",
@@ -15,7 +15,7 @@
     ["时间与调度","设置一次倒计时、周期计时或取消计时。到时可以触发下一幕。",
       "不支持日历提醒、跨房定时或离线补刷。",
       "玩法开始十秒后，让天空飘起雪花。"],
-    ["行为与能力","感染者会追逐同一房间内的玩家，接触时扣血，到期清理。同时最多 10 只。",
+    ["行为与能力","造物可旋转、漂浮或短程来回走动。感染者会追逐同一房间内的玩家，接触时扣血，到期清理。同时最多 10 只。",
       "普通 NPC 仍会待机。不能跨楼层追击，也没有玩家武器。",
       "厚德楼①一层生成5只丧尸，探索3间办公室，每60秒一批"],
     ["规则与逻辑","用条件控制分支，指定规则只执行一次或反复执行，设置不同结局。",
@@ -53,7 +53,7 @@
     switch(type) {
       case "object.create": case "object.remove": case "npc.spawn": case "npc.remove":
       case "wave.spawn": case "wave.clear": return 0;
-      case "terrain.create": case "terrain.remove": return 1;
+      case "terrain.create": case "terrain.remove": case "building.transform": return 1;
       case "timer.start": case "timer.interval": case "timer.cancel": return 3;
       case "finish": return 5;
       case "quest.start": case "quest.create": case "objective": return 6;
@@ -81,7 +81,8 @@
       definitions.get(key).values.push(value);
     }
     function place(a,ref) {
-      if(a.building)entry(1,JSON.stringify([a.building,a.floor,a.zone]),locationOf(a),"已标注室内空间",ref);
+      if(a.building && a.type!=="building.transform")
+        entry(1,JSON.stringify([a.building,a.floor,a.zone]),locationOf(a),"已标注室内空间",ref);
       if(a.type==="npc.spawn" && a.origin)
         entry(1,"npc:"+a.origin,locationOf(a),"单名待机角色 · "+(a.name || a.group),ref);
     }
@@ -129,8 +130,10 @@
         }
         if(a.type==="npc.spawn")entry(4,"npc:"+(a.group || ""),a.name || a.group || "幸存者",
           join(["原地待机",locationOf(a) || locationOf(script),a.appearance && "自定义造型 · 高 "+a.appearance.height+" 米"]),ref);
+        if(a.type==="building.transform")
+          entry(4,"flight:"+a.building,locationOf(a),"整栋变成机器人起飞 · 原址保持空地直到召回",ref);
         if(a.type==="object.create" && a.motion && a.motion!=="none")
-          entry(4,"motion:"+a.id,a.name || a.id,({float:"漂浮",spin:"旋转",floatSpin:"漂浮并旋转"})[a.motion],ref);
+          entry(4,"motion:"+a.id,a.name || a.id,({float:"漂浮",spin:"旋转",floatSpin:"漂浮并旋转",walk:"来回走动"})[a.motion],ref);
         place(a,name);
         for(const match of (a.text || "").matchAll(/\{([^{}]+)\}/gu))variable(match[1],ref);
       }
@@ -372,12 +375,16 @@
       out.textContent="";
       if(which!=="live" || !state?.version)return;
       const parts=[state.finished && "已结束",state.objective];
+      if(state.buildingFlight)parts.push(tools.flightNotice());
       const quest={active:"探索中",inactive:"尚未开始",complete:"已完成"};
       if(state.goal)parts.push((quest[state.questStatus] || "全队探索")+" "+(state.visited?.length || 0)+"/"+state.goal);
       if(state.enemies!=null)parts.push("感染者存活 "+state.enemies);
       if(state.waves!=null)parts.push("已生成 "+state.waves+" 批");
       if(state.spawned)parts.push("待机角色 "+(state.sdk==="2" ? state.spawned : state.count));
       if(selected===0 && state.props?.length)parts.push("已放置 "+state.props.map(p=>p.name || p.id).join("、"));
+      if(selected===4)for(const prop of state.props || []) {
+        if(prop.walk)parts.push((prop.name || prop.id)+" · 来回走动");
+      }
       if(selected===1 && state.terrain?.length)parts.push("已搭建 "+state.terrain.map(p=>p.id).join("、"));
       if(selected===3)for(const [key,n] of Object.entries(state.timers || {}))parts.push(key+" 剩余 "+n+" 秒");
       if(selected===7)for(const [key,n] of Object.entries(state.vars || {}))parts.push(key+" = "+n);

@@ -7,7 +7,7 @@ import math
 import secrets
 import time
 
-from . import world
+from . import flight, walking, world
 
 EVENTS = ("room.start", "player.enter", "player.leave", "player.move", "player.death",
           "zone.enter", "zone.leave", "building.enter", "npc.spawn", "quest.complete")
@@ -211,6 +211,11 @@ class RoomRuntime:
     def _shift(state, elapsed):
         from . import encounters
         state.timers = {k: end + elapsed for k, end in state.timers.items()}
+        if state.flight_started is not None:
+            state.flight_started += elapsed
+        for prop in state.props.values():
+            if "_start" in prop:
+                prop["_start"] += elapsed
         encounters.shift(state, elapsed)
 
     def resume(self):
@@ -270,6 +275,8 @@ class RoomRuntime:
             else:
                 state = logic.State(anchor=anchor or (0, 0, 0, 0), target=target if plan.uses_target else None,
                                     placements=dict(placements or {}))
+                previous = getattr(self.active.state, "props", None) if self.active else None
+                logic.prepare_walks(plan, state, previous)
         else:
             state = self._migrate(plan)
         run = self.active.run if resume else self.revision + 1
@@ -283,6 +290,7 @@ class RoomRuntime:
             raise ValueError("当前玩法尚未完成")
         old = self.active.state
         fresh = logic.State(anchor=old.anchor, target=old.target, placements=old.placements.copy())
+        logic.prepare_walks(self.active.plan, fresh)
         version = self.revision + 1
         self._switch(Release(version, self.active.plan, fresh, run=version), players)
 
@@ -296,7 +304,7 @@ class RoomRuntime:
                     and (target is None or target == getattr(self.active.state, "target", None))
                     and self.active.plan.compatible(plan)
                     and all(self.active.state.placements.get(key) == point
-                            for key, point in (placements or {}).items() if key[0].startswith("npc:")))
+                            for key, point in (placements or {}).items() if key[1] in ("target", "here")))
 
     def choose(self, pid, value):
         if not self.active or self.active.plan.script["sdk"] != "2" or self.choice:
@@ -306,8 +314,14 @@ class RoomRuntime:
         if any(o["id"] == value.get("option") for o in self.active.state.options):
             self.choice = (pid, value["option"])
 
-    def _switch(self, release, players, *, resume=False, rollback=False):
+    def _switch(self, release, players, *, resume=False, rollback=False, discard_failed=False):
         # Prepare the new membership before committing a revision or consuming history.
+        before = getattr(self.active.plan, "flying", None) if self.active else None
+        after = getattr(release.plan, "flying", None) if release else None
+        flight.check_change(before, after, players)
+        if before and before == after:
+            # Structural edits and replay can restart quests, never the same flight.
+            release.state.flight_started = self.active.state.flight_started
         restore = rollback and release.plan.script["sdk"] == "2"
         moves, inside, positions, nearby = {}, {}, {}, {}
         if release and not resume:
@@ -325,7 +339,7 @@ class RoomRuntime:
                     moves[p.id] = pos
         if rollback:
             self.history.pop()
-        elif self.active:
+        elif self.active and not discard_failed:
             self.active.paused = time.monotonic()
             self.history.append(self.active)
         self.revision += 1
@@ -368,10 +382,18 @@ class RoomRuntime:
         self._switch(Release(target.version, target.plan, state, run=target.run), players,
                      resume=resume and sdk2, rollback=True)
 
-    def disable(self, *, discard_failed=False):
-        if discard_failed:
-            self.active = None  # Do not push the broken release onto the rollback stack.
-        self._switch(None, ())
+    def disable(self, players=(), *, discard_failed=False):
+        try:
+            self._switch(None, players, discard_failed=discard_failed)
+        except flight.Occupied:
+            if not discard_failed:
+                raise
+            # Stop the faulty rules, but don't materialize walls around players.
+            # Keep only the original flight until a safe recall or disable.
+            from . import logic
+            plan = logic.compile_script(flight.demo(self.active.plan.flying))
+            safe = Release(self.revision + 1, plan, logic.State(), run=self.revision + 1)
+            self._switch(safe, players, discard_failed=True)
 
     def tick(self):
         self.voices = []
@@ -411,9 +433,11 @@ class RoomRuntime:
         return messages if changed else None
 
     @staticmethod
-    def _near_points(plan, state):
+    def _near_points(plan, state, now=None):
         from . import logic
-        points = {key: [(item["x"], item["y"], item["z"])] for key, item in state.props.items()}
+        if now is None:
+            now = time.monotonic()
+        points = {key: [walking.position(item, now)] for key, item in state.props.items()}
         if state.groups and "npc.near" in plan.handlers:
             for _, action, _, point in logic.npc_slots(plan, state):
                 points.setdefault("npc:" + action["group"], []).append(point)
@@ -435,15 +459,15 @@ class RoomRuntime:
                 inside.add((key, distance))
         return inside
 
-    def _approaches(self, plan, state):
+    def _approaches(self, plan, state, now, walking_near):
         from . import logic
         # Detect crossings per player, coalescing simultaneous entries for the
         # same room rule. Standing still or rotating in place cannot re-fire it.
         if not self.check_near:
             self._near_chain.clear()
         entered = set()
-        points = self._near_points(plan, state)
-        positions = self.positions | self.moves if self.check_near else self.moves
+        points = self._near_points(plan, state, now)
+        positions = self.positions | self.moves if self.check_near or walking_near else self.moves
         for pid, pos in positions.items():
             current = self._near(plan, state, pos, points)
             crossings = current.difference(self.nearby.get(pid, ()))
@@ -477,7 +501,9 @@ class RoomRuntime:
         now = time.monotonic()
         due = any(end <= now for end in old.timers.values()) or any(
             e["expires_at"] <= now for e in old.enemies.values())
-        if not (self.new_release or self.pending or self.moves or self.choice or self.check_near or due):
+        walking_near = bool(self.positions and not old.finished and old.routes and any(
+            "_path" in old.props.get(key, {}) for key, _ in plan.near))
+        if not (self.new_release or self.pending or self.moves or self.choice or self.check_near or due or walking_near):
             return None
         start = time.thread_time()
         events = [(e, None, None, None, None) for e in EVENTS if e in self.pending]
@@ -498,7 +524,7 @@ class RoomRuntime:
                     events.append(("zone.enter", *current, None))
                 self.inside[pid] = current
         if plan.near:
-            events.extend(self._approaches(plan, old))
+            events.extend(self._approaches(plan, old, now, walking_near))
         elif plan.max_enemies:
             self.positions.update(self.moves)
         self.moves.clear()
