@@ -207,8 +207,8 @@
   const common=track("/audio/dispatch-74cd2bb43a350f51.m4a",regions);
   const missions={
     zhyz:{name:"珠海一中",base:"三拱内院",opening:"brief",prefix:"",cues:regions,audio:common},
-    zh2z:{name:"珠海二中",base:"中心广场",opening:"plaza",prefix:"p",cues:regions,audio:common,
-      warning:"时空裂隙在教学区上空打开，异种正穿过架空层。",place:"中心广场"},
+    zh2z:{opening:"plaza",prefix:"p",cues:regions,audio:common,
+      warning:"时空裂隙在教学区上空打开，异种正穿过架空层。",place:"中心广场（孔子德广场）"},
     sysu:{name:"中大珠海",base:"教学楼草坪",opening:"university",prefix:"u",cues:universityCues,
       audio:track("/audio/zhuhai-0188a8ae73077bd6.m4a",universityCues),
       warning:"时空裂隙在唐家湾上空打开，异种正沿着逸仙大道逼近。",place:"教学楼东侧"},

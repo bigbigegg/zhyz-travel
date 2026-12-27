@@ -6,10 +6,10 @@
     "tag":"隘口阻击","hint":"守住台阶，封锁拱门","preview":"/maps/lineup-2126.webp","osm":true
   },
   "zh2z": {
-    "score":8.7,"review":"教学区与球场细节丰富，架空层可穿行，楼内探索有限。",
+    "score":8.7,"review":"可穿过架空球场、登上广场台阶，沿山道抵达图书馆，教室暂未开放。",
     "name":"珠海二中","full":"珠海市第二中学","city":"珠海","repo":"MiaoYoH/zh2z-campus",
-    "home":"中心广场","gates":["北校门","教学区","田径场"],"roads":["林荫道","架空层","球场南侧","篮球场","东南广场","球场北侧"],
-    "tag":"广场围攻","hint":"提防架空层绕袭","preview":"/maps/lineup-2126.webp","osm":true
+    "home":"孔子德广场","gates":["北校门","教学区","田径场"],"roads":["林荫大道","教学区台阶","鱼塘桥","礼堂","图书馆山道","田径场北侧"],
+    "tag":"广场围攻","hint":"守住广场台阶与鱼塘桥","preview":"/maps/zh2z-square-71587707ce6f.webp","osm":true
   },
   "sysu": {
     "score":8.6,"review":"湖岸与楼群覆盖广，适合沿湖探索，主要开放室外。",

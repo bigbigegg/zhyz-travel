@@ -54,7 +54,7 @@
 | 地图 | 防线守点 | 参考项目 |
 | --- | --- | --- |
 | 珠海一中 | 三拱内院 | [revalue-o/zh1z-campus](https://github.com/revalue-o/zh1z-campus) |
-| 珠海二中 | 中心广场 | [MiaoYoH/zh2z-campus](https://github.com/MiaoYoH/zh2z-campus) |
+| 珠海二中 | 孔子德广场 | [MiaoYoH/zh2z-campus](https://github.com/MiaoYoH/zh2z-campus) |
 | 中山大学珠海校区 | 公共教学楼东侧草坪 | [lichh53/sysu-zhuhai-3d](https://github.com/lichh53/sysu-zhuhai-3d) |
 | 中山大学东校园 | 图书馆前广场 | [xy3xy3/sysueast-blender](https://github.com/xy3xy3/sysueast-blender) |
 | 华南理工大学大学城校区 | 中心广场 | [Geezer565/scut-campus-walk](https://github.com/Geezer565/scut-campus-walk) |

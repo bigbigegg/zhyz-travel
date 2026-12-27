@@ -6,7 +6,7 @@ import math
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from server import app, stairs
+from server import app, stairs, escape
 from server import defense as df
 
 
@@ -39,8 +39,47 @@ class CampusTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(df.PLAZA.rifts[lane], 0)
             self.assertEqual(df.PLAZA.roads[lane][-1], df.PLAZA.home)
             for step in range(math.ceil(end*4)):
-                (x, _, z), _ = df.sample(step/4, lane, df.PLAZA)
+                (x, y, z), yaw = df.sample(step/4, lane, df.PLAZA)
                 self.assertTrue(df.second.walkable(x, z, .58), (lane, x, z))
+                self.assertAlmostEqual(y, df.second.terrain_height(x,z), delta=.001)
+                if step:
+                    self.assertLess(abs(y-last), .2)
+                last = y
+                if step % 4 == 0:
+                    for flank in (-8.4, 11):
+                        mob = dict(campus="zh2z", x=x, y=y, z=z, d=step/4, lane=lane, yaw=yaw, flank=flank)
+                        df.spread_plaza(mob)
+                        self.assertAlmostEqual(mob["y"], df.second.geometry.surface(mob["x"], mob["z"]), delta=.001)
+        self.assertGreater(max(y for x,y,z in df.PLAZA.roads[4]), 8)
+        for (x,y,z), *_ in df.PLAZA.barriers:
+            self.assertTrue(df.second.walkable(x,z,.85))
+            self.assertEqual(y, df.second.terrain_height(x,z))
+
+    def test_plaza_pursuit_and_survival_follow_slope(self):
+        height = df.second.terrain_height
+        # Library approach, arcade landing, upper grade parking aisle, then the bridge.
+        for x,z in [(39,73), (40,-4), (71,48), (-16,5.4)]:
+            self.assertEqual(escape.ground(df.PLAZA, df.second.walkable, x,z), height(x,z))
+        self.assertIsNone(escape.ground(df.PLAZA, df.second.walkable, 1.9,-.25))
+        hub, room, player = setup(326213)
+        room.campus = "zh2z"
+        df.fresh(room)
+        s = room.mode_state
+        df.start_wave(s,1)
+        df.spawn(room)
+        z = room.zombies[0]
+        start = (71, height(71,60), 60)
+        target = (71, height(71,65), 65)
+        z.update(x=start[0], y=start[1], z=start[2], type="infected", speed=1, drift=.5)
+        for step in range(24):
+            targets = {1:(player,target)} if step<10 else {}
+            s["clock"] += .1
+            df.pursuit(s,z,targets,.1,df.second.walkable,{1:{}},[])
+            self.assertAlmostEqual(z["y"], height(z["x"], z["z"]), delta=.001)
+            if step == 9:
+                self.assertGreater(z["y"], start[1]+.5)
+        self.assertNotIn("anchor",z)
+        self.assertEqual(df.position(z), start)
 
     def test_sysu_routes_and_depot(self):
         field = df.SYSU
@@ -56,8 +95,11 @@ class CampusTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(df.second.walkable(pos[0], pos[2], .85))
         self.assertTrue(df.second.supports((21, .08, -6), 2))
         self.assertFalse(df.second.supports((301, .08, 0), 2))
-        self.assertTrue(df.second.visible((34,.08,-5), (50,.08,-5), 1.1))
-        self.assertFalse(df.second.visible((34,6,-5), (50,6,-5), 1.1))
+        # The arcade has moved up 3.5 m. Walking-height rays pass under the
+        # slab, but rays below the staircase or in the first floor do not.
+        self.assertTrue(df.second.visible((37,3.58,-4), (46,3.58,-4), 1.1))
+        self.assertFalse(df.second.visible((37,.08,-4), (46,.08,-4), 1.1))
+        self.assertFalse(df.second.visible((37,6,-4), (46,6,-4), 1.1))
         hub, room, _ = setup(352488)
         room.campus = "zh2z"
         df.fresh(room)
