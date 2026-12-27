@@ -91,6 +91,24 @@ class CasualTests(unittest.IsolatedAsyncioTestCase):
                 await hub.handle_live_message(p, '["leave"]')
                 self.assertTrue(all("_paused" in mob for mob in room.npcs))
 
+    def test_zh2z_terraces_bridge_and_landings(self):
+        walk = self.hub.rooms[102].walk
+        self.assertEqual(walk.spawn, (-8,.08,-22))
+        self.assertEqual(walk.surface(*walk.spawn[::2]), .08)
+        for start, end in [((25,-3),(53,-3)), ((-22,5.4),(-12,5.4)),
+                           ((79,-27),(79,23)), ((71.3,71.9),(69.5,56))]:
+            self.assertTrue(walk.step(*start, *end))
+            self.assertTrue(walk.step(*end, *start))
+        self.assertFalse(walk.step(-22, 2, -12, 2))
+        self.assertIsNone(walk.surface(1.9,-.25))
+        levels = {round(walk.height(25+i*.1,-3), 3) for i in range(221)}
+        self.assertEqual(levels, {round(.08 + i*.175, 3) for i in range(21)})
+        self.assertAlmostEqual(walk.height(39,73)-walk.height(69.5,56), 3)
+        self.assertGreater(walk.height(69,110), walk.height(39,73))
+        self.assertGreater(walk.height(36.9960468,58.075446), 7)
+        for x,z in [(-48,-112), (49,-6), (-162,-20), (-48,-45), (39,73), (69,110), (-11,9)]:
+            self.assertIsNotNone(walk.surface(x,z))
+
     async def test_wide_move_and_room_isolation(self):
         hub = self.hub
         a, b, c, d = [await self.player(r) for r in (108,108,109,106)]

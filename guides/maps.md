@@ -77,6 +77,10 @@ PY
 
 分包变化后要同步 `maps/<id>/entry.js` 的模型地址、[地图目录](../maps/catalog.json)中的 `modelBytes` 以及部署环境的对象存储映射，再执行下文的构建和测试。新旧文件分开保存，便于回滚。
 
+## 珠海二中快照
+
+二中场景同步自 [MiaoYoH/zh2z-campus 的 f0f8514 版本](https://github.com/MiaoYoH/zh2z-campus/tree/f0f8514d8200ca5cdd934a7b95609f1606cc03a3)。保留上游的建筑、广场、北校门、球场、花园、地形与布局模块，游戏入口和战术地图分别在 `maps/zh2z/entry.js` 和 `radar.js`。安装地图依赖后可在项目根目录执行 `node maps/build.mjs zh2z`，同时更新二中的客户端包和服务端碰撞数据。修改地形后应检查孔子德广场台阶、鱼塘桥、架空层和图书馆山路，并同步核对六条合作路线。
+
 ## 珠海一中快照
 
 一中采用 [zh1z-campus V3.3.0](https://github.com/revalue-o/zh1z-campus/tree/bb16d5c) 所附的地图，保留[原项目 MIT 许可](../maps/zh1z/LICENSE)。上游地图标签为 `map-ac4e310893c70ff3`，压缩包 31,954,356 字节。**一中的文件名使用解压后 GLB 的 SHA-256 前 16 位**。更新时请核对上游 `assets/map.lock.json` 与 `assets/campus.map.json` 的摘要，保持 gzip 格式。

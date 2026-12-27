@@ -1,12 +1,12 @@
 import * as T from 'three'
 import {rng} from './draw.js'
-import {map,inside} from './layout.js'
+import {hillHeight,raisedKit} from './hill.js'
+import {map,inside,trackCenter} from './layout.js'
 
 export function garden(k,world,scene){
   const rand=rng(22),pick=arr=>arr[Math.floor(rand()*arr.length)],tau=Math.PI*2
   const {box,beam,stamp,label}=k
   const greens=[0x3b9464,0x74b347,0x519d52,0x91bc42,0x83b93d]
-  const pinks=[0xec6476,0xff8991,0xe74d69,0xffa099,0xce4467]
   const flowers=[0xfc5d66,0xff967e,0xffdf4e,0xfff3d0]
   const fronds=[],colors=[]
   function triangle(a,b,c,color){
@@ -15,7 +15,8 @@ export function garden(k,world,scene){
     for(let i=0;i<3;i++)colors.push(tint.r,tint.g,tint.b)
   }
   function palm(x,z,h){
-    world.post(x,z,.235,h)
+    const base=hillHeight(x,z),{stamp}=raisedKit(k,base)
+    world.post(x,z,.235,h+base)
     const lean=rand()-.5
     for(let i=0;i<10;i++){
       const y=h*i/10,r=.264-i*.008
@@ -26,7 +27,7 @@ export function garden(k,world,scene){
       const a=i*2.4,s=Math.sin(a),c=Math.cos(a)
       const up=i/18,extent=(2.7+rand()*1.5)*(1-.39*up)
       const tint=pick(up<.33?[0x27784b,0x377b41]:[0x68a633,0x529639,0x91b83c,0x81b64b])
-      const pt=(t,u,dy)=>[x+lean+t*extent*c-u*s,h+(3.6+up*2)*t-(5.65-2.4*up)*t*t+dy,z+t*extent*s+u*c]
+      const pt=(t,u,dy)=>[x+lean+t*extent*c-u*s,base+h+(3.6+up*2)*t-(5.65-2.4*up)*t*t+dy,z+t*extent*s+u*c]
       for(let j=0;j<14;j++){
         const t=j/14,half=.43*Math.pow(Math.sin(t*3.05),.59)
         const n=(j+1)/14
@@ -37,24 +38,26 @@ export function garden(k,world,scene){
       }
     }
   }
-  function tree(x,z,h,pink=false){
+  function tree(x,z,h){
+    const base=hillHeight(x,z),{stamp,beam}=raisedKit(k,base)
     const r=h*.036,shade=pick([0x37774d,0x4b9346,0x498047])
-    world.post(x,z,r,h)
+    world.post(x,z,r,h+base)
     stamp('cone',0x80533a,x,h*.32,z,r,h*.66,r)
     for(let j=0;j<5;j++){
       const a=j*tau/5+rand()*.5
       const u=x+Math.cos(a)*h*.22,v=z+Math.sin(a)*h*.22,y=h*(.64+rand()*.22)
       beam(0x795237,[x,h*.32,z],[u,y,v],r*.45)
-      stamp('crown',pink?0xbe4861:shade,u,y,v,h*.222,h*.217,h*.232,a)
+      stamp('crown',shade,u,y,v,h*.222,h*.217,h*.232,a)
       for(let i=0;i<3;i++){
         const size=h*(.128+rand()*.082)
-        stamp('crown',pink?pick(pinks):pick(greens),u+(rand()-.5)*h*.37,y+rand()*h*.19,v+(rand()-.5)*h*.36,size,size*.93,size*1.14,rand()*6)
+        stamp('crown',pick(greens),u+(rand()-.5)*h*.37,y+rand()*h*.19,v+(rand()-.5)*h*.36,size,size*.93,size*1.14,rand()*6)
       }
     }
-    stamp('crown',pick(pink?pinks:greens),x,h,z,h*.29,h*.235,h*.25)
+    stamp('crown',pick(greens),x,h,z,h*.29,h*.235,h*.25)
   }
   function planter(x,z,r,bloom=true){
-    world.post(x,z,r,.6)
+    const base=hillHeight(x,z),{stamp}=raisedKit(k,base)
+    world.post(x,z,r,.6+base)
     for(const [s,y,h,c] of [[1,.194,.42,0xd7b996],[1.05,.45,.11,0xffefd2],[.94,.51,.08,0x608e44]]){
       stamp('disc',c,x,y,z,r*s,h,r*s)
     }
@@ -66,6 +69,7 @@ export function garden(k,world,scene){
     }
   }
   function bench(x,z,angle){
+    const base=hillHeight(x,z),{box}=raisedKit(k,base)
     const at=(u,y,v)=>[x+u*Math.cos(angle)+v*Math.sin(angle),y,z-u*Math.sin(angle)+v*Math.cos(angle)]
     for(const j of [-1,0,1]){
       box(0xc97a3c,...at(0,.52,j*.165),2.48,.085,.141,angle)
@@ -76,10 +80,11 @@ export function garden(k,world,scene){
       box(0x2a5b62,...at(s*.98,.7,-.27),.105,.86,.087,angle)
     }
     const a=at(-1.2,0,0),b=at(1.2,0,0)
-    world.wall([a[0],a[2]],[b[0],b[2]],1.1)
+    world.wall([a[0],a[2]],[b[0],b[2]],1.1+base)
   }
   function lamp(x,z){
-    world.post(x,z,.155,4.7)
+    const base=hillHeight(x,z),{stamp}=raisedKit(k,base)
+    world.post(x,z,.155,4.7+base)
     stamp('cylinder',0x24485a,x,2.15,z,.077,4.3,.077)
     stamp('cylinder',0x264353,x,.32,z,.17,.65,.17)
     stamp('lamp',0xffe4a5,x,4.25,z,.222,.64,.222)
@@ -87,20 +92,15 @@ export function garden(k,world,scene){
     stamp('ball',0xd49a4a,x,4.84,z,.086,.15,.086)
   }
   // Hedges frame the view into the arc without blocking the avenue.
-  for(const [x,z,h] of [[-2,-30,8.4],[6,-32,8],[15,-28,8.6],[24,-22.5,8],[26,9.6,8.5],[20,14,7.8],[11,16,7.3],[1,-4,8],[-4,1,8.4],[-31,-18,7.5]]){
+  for(const [x,z,h] of [[-2,-30,8.4],[6,-32,8],[15,-28,8.6],[24,-22.5,8],[18,20,7.8],[5,18,7.3],[-31,-18,7.5]]){
     palm(x,z,h)
-    if(z!==-4&&z!==1)planter(x,z,1.67)
+    planter(x,z,1.67)
   }
-  for(const [x,z,h] of [[1,-31,6.3],[10,-32.8,6.2],[24,17,6],[1,4,5.8],[-6,-10,6.6],[-24,-6,6.4],[-15,-21,6.6],[39,31,6.3],[51,33,7.2],[-33,-20,6],[28,62,7],[41,85,7]]){
-    tree(x,z,h,true)
+  for(const [x,z,h] of [[1,-31,6.3],[10,-32.8,6.2],[22,22,6],[-3,14.5,5.8],[-10,-11,6.6],[-24,-6,6.4],[-15,-21,6.6],[39,31,6.3],[51,36,7.2],[-33,-20,6],[28,62,7],[41,85,7]]){
+    tree(x,z,h)
   }
-  for(const [x,z] of [[5,-25],[16,-21],[22,7],[13,9],[-10,-17],[32,26],[37,48],[-31,-27],[12,31],[25,61]])lamp(x,z)
-  for(const [x,z,a] of [[7.7,-26,.13],[18,-24,-.65],[22.8,10,-2.6],[11,12,-2.65],[-12,-3,1.55],[34,34,1.5],[25,56,1.5]])bench(x,z,a)
-  for(let i=0;i<145;i++){
-    const a=rand()*tau,r=6+rand()*2.55,x=1.9+Math.cos(a)*r,z=-.25+Math.sin(a)*r
-    stamp('crown',pick(greens),x,.71,z,.91,.48,.88,a)
-    for(let j=0;j<3;j++)stamp('leaf',pick(pinks),x+rand()-.5,1.1+rand()*.17,z+rand()-.5,.21,.17,.21,a,false)
-  }
+  for(const [x,z] of [[5,-25],[16,-21],[20,6],[14,10],[-10,-17],[32,26],[37,48],[-31,-27],[10.8,33],[25,61]])lamp(x,z)
+  for(const [x,z,a] of [[7.7,-26,.13],[18,-24,-.65],[19,10,-2.6],[11,12,-2.65],[-12,-3,1.55],[34,34,1.5],[25,56,1.5]])bench(x,z,a)
   for(let j=0;j<7;j++){
     const x=-15-j*4.5,z=-36-j*10
     for(const s of [-1,1]){
@@ -113,29 +113,37 @@ export function garden(k,world,scene){
     const x=55+j*10
     for(const z of [-8.8+(x-51)*.15,26.8+(x-53)*.144,63.5+(x-53)*.14]){
       if(x>96&&x<114)continue
-      tree(x,z,5+rand()*2.7,j%4===1)
+      tree(x,z,5+rand()*2.7)
       if(j%3===0)lamp(x+3,z)
     }
   }
-  for(let j=0;j<6;j++)tree(22+j*2.4,30+j*6,6.2+rand()*2,j%3===0)
+  for(let j=0;j<6;j++)tree(22+j*2.4,30+j*6,6.2+rand()*2)
   // Direction signs face pedestrians on both sides of the walk.
   function sign(x,z,rot){
-    world.post(x,z,.26,2.73)
+    const base=hillHeight(x,z),{stamp,box,label}=raisedKit(k,base)
+    world.post(x,z,.26,2.73+base)
     stamp('cylinder',0x304854,x,1.42,z,.094,2.84,.094)
     stamp('ball',0xffc55a,x,2.85,z,.123,.123,.123)
-    for(const [i,text] of ['←  田 径 场','教 学 区  →','图 书 馆  ↗'].entries()){
+    // Align the top board's local +X axis with the actual track centre.
+    const trackRot=Math.atan2(z-trackCenter.z,trackCenter.x-x)
+    const boards=[
+      [trackRot,'田 径 场  →','←  田 径 场'],
+      [rot,'←  教 学 区','教 学 区  →'],
+      [rot,'图 书 馆  ↗','图 书 馆  ↖']
+    ]
+    for(const [i,[angle,front,back]] of boards.entries()){
       const y=2.46-i*.45
-      box(i===0?0x147d7a:0x275766,x,y,z,2.12,.404,.144,rot)
-      for(const s of [-1,1])label(s>0?text:text.replace('←','→').replace(' →',' ←').replace('↗','↖'),x+s*.082*Math.sin(rot),y,z+s*.082*Math.cos(rot),1.89,.326,rot+(s<0?Math.PI:0))
+      box(i===0?0x147d7a:0x275766,x,y,z,2.12,.404,.144,angle)
+      for(const s of [-1,1])label(s>0?front:back,x+s*.1*Math.sin(angle),y,z+s*.1*Math.cos(angle),1.89,.326,angle+(s<0?Math.PI:0))
     }
   }
-  sign(1.4,-12.8,-2.4);sign(24,28,-2.7)
+  sign(9.5,-12.8,-2.4);sign(24,28,-2.7)
   for(const [x,z,r] of [[30,76,1.5],[36,71,1.7],[63,113,1.24],[68,124,1.5],[61,1.2,1.24],[92,6,1.24],[126,11,1.4],[-21,-31,1.8],[20,-28,1.73]]){
     planter(x,z,r)
   }
   for(const [x,z] of [[31,78],[37,72],[67,124],[61,111],[89,6.5],[124,10]])lamp(x,z)
   for(let i=0;i<32;i++){
-    tree(-178-rand()*5,-83+i*6.4,7+rand()*6,i%9===0)
+    tree(-178-rand()*5,-83+i*6.4,7+rand()*6)
     tree(-166+i*6.3,116+rand()*4,7+rand()*8)
   }
   for(let i=0;i<17;i++){

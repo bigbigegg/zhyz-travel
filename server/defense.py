@@ -290,6 +290,7 @@ class Battlefield:
     def __init__(self, campus, roads, posts, barriers, yaw, collision):
         self.campus, self.roads, self.posts, self.barriers = campus, roads, posts, barriers
         self.home, self.yaw, self.geometry = roads[0][-1], yaw, collision
+        self.terrain_height = getattr(collision, "terrain_height", None)
         self.depot = getattr(collision, "DEPOT", (-112.4, 2.18, -212.9))
         self.axes = tuple((math.cos(b[3]), math.sin(b[3])) for b in barriers)
         self.distances = tuple(map(lengths, roads))
@@ -327,7 +328,10 @@ def sample(distance, lane=0, arena=ATRIUM):
     i = min(len(road) - 2, bisect_right(points, distance) - 1)
     a, b = road[i : i + 2]
     t = (distance - points[i]) / (points[i + 1] - points[i])
-    return [round(v + (w - v) * t, 2) for v, w in zip(a, b)], math.atan2(b[0] - a[0], b[2] - a[2])
+    pos = [round(v + (w - v) * t, 2) for v, w in zip(a, b)]
+    if arena.terrain_height:
+        pos[1] = round(arena.terrain_height(pos[0], pos[2]), 3)
+    return pos, math.atan2(b[0] - a[0], b[2] - a[2])
 
 
 # Measured from the crystal along each cleared path. A rift starts partway
@@ -607,6 +611,14 @@ def march_speed(wave, left, pace, nearby):
     return min(cap, base * pace) * UNIT
 
 
+def route_floor(z):
+    # Flanking and pursuit take the monster off the centreline of sloped paths.
+    arena = field(z)
+    if arena.terrain_height:
+        return arena.terrain_height(z["x"], z["z"])
+    return sample(z["d"], z["lane"], arena)[0][1]
+
+
 def close_enough(z, pos, distance, walkable):
     # Compare feet to the route surface, even for hovering monsters. The
     # outdoor ground grid excludes the raised landing and the arch steps.
@@ -614,7 +626,7 @@ def close_enough(z, pos, distance, walkable):
     if "ground" in z:
         floor = z["y"] if "_stack" in z else z["ground"]
         return abs(y - floor) <= 1.25 and abs(y - z["y"]) <= 2.05
-    ground = sample(z["d"], z["lane"], field(z))[0][1]
+    ground = route_floor(z)
     if abs(y - ground) > 1.25 or abs(y - z["y"]) > 2.05:
         return False
     if ground > 0.4 and -226 <= depth <= -192 and -122 <= x <= -90:
@@ -825,7 +837,7 @@ def mob_health(z):
         # Final pose travels with the kill. No persistent corpse entities in the roster.
         floor = z.get("ground", z["y"])
         if "ground" not in z and (z["type"] in AIR or z["type"] == "leaper"):
-            floor = sample(z["d"], z["lane"], field(z))[0][1]
+            floor = route_floor(z)
         packet.append([z["type"], position(z), round(z["yaw"], 3), floor])
     return packet
 
@@ -1385,7 +1397,8 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
     origin = position(z)
     x, y, depth = origin
     previous = z.get("hunt")
-    ground = sample(z["d"], z["lane"], field(z))[0][1]
+    terrain = field(s).terrain_height
+    ground = route_floor(z)
     landing = ground > 1.8 and -226 <= depth <= -197 and -122 <= x <= -90
     if not home and not landing and not walkable(x, depth):
         return False
@@ -1396,6 +1409,15 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
         if landing:
             if not (-226 <= end[2] <= -197 and -122 <= end[0] <= -90):
                 return False
+        elif terrain:
+            prev = terrain(start[0], start[2])
+            for i in range(1, steps+1):
+                px = start[0] + (end[0]-start[0])*i/steps
+                pz = start[2] + (end[2]-start[2])*i/steps
+                floor = terrain(px, pz)
+                if not walkable(px, pz) or abs(floor-prev) > .43:
+                    return False
+                prev = floor
         elif not all(walkable(start[0]+(end[0]-start[0])*i/steps,
                               start[2]+(end[2]-start[2])*i/steps) for i in range(1,steps+1)):
             return False
@@ -1446,7 +1468,7 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
     dist = math.hypot(dx,dz)
     returning = "hunt" not in z
     if returning and dist <= step+.02:
-        z.update(x=target[0],z=target[2],resume=clock+2)
+        z.update(x=target[0],y=target[1],z=target[2],resume=clock+2)
         z.pop("anchor")
         return True
     if dist < .01:
@@ -1470,9 +1492,10 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
                 dz += az*push
         dist = max(.001, math.hypot(dx,dz))
     if step:
-        point = (x+step*dx/dist,y,depth+step*dz/dist)
+        px, pz = x+step*dx/dist, depth+step*dz/dist
+        point = (px, terrain(px, pz) + y-ground if terrain else y, pz)
         if returning or (clear(origin,point) and clear(point,home)):
-            z.update(x=point[0],z=point[2],velocity=step/max(.001,dt))
+            z.update(x=point[0],y=point[1],z=point[2],velocity=step/max(.001,dt))
         elif not returning:
             z.pop("hunt",None)
     return True
@@ -1481,10 +1504,20 @@ def pursuit(s, z, targets, dt, walkable, hunters, blows):
 def spread_plaza(z):
     # Fan out as the plaza opens up. Stay in the clear corridor in the arcades.
     left = remaining(z)
-    width = min(3.7, max(.5, 38-left), left*.38)
+    arena = field(z)
+    if arena is PLAZA:
+        # Stay between the arcade columns and clear of the statue until the sandbags.
+        width = min(2.6, max(.42, 13.65-left), left*.38)
+    else:
+        width = min(3.7, max(.5, 38-left), left*.38)
     side = (z["flank"] - 1.3) / 9.7 * width
     x, depth = z["x"]+side*math.cos(z["yaw"]), z["z"]-side*math.sin(z["yaw"])
-    if field(z).geometry.walkable(x, depth):
+    if arena.geometry.walkable(x, depth):
+        if arena.terrain_height:
+            floor = arena.terrain_height(x, depth)
+            if abs(floor-z["y"]) > .43:
+                return
+            z["y"] = floor
         z["x"], z["z"] = x, depth
 
 

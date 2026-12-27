@@ -14,7 +14,7 @@
   $("modeVersion").textContent = (deploy.env === "test" ? "测试服 · " : "") + "版本 " + (deploy.version || "开发版");
   const campuses = deploy.campuses;
   const topScore = Math.max(...Object.values(campuses).map(m => m.score || 0));
-  const spritePosition = {zhyz:"left",zh2z:"center",sysu:"right"};
+  const spritePosition = {zhyz:"left",sysu:"right"};
   const cards = Object.entries(campuses).map(([id,map],index) => {
     const label = document.createElement("label"), radio = document.createElement("input");
     radio.type = "radio";

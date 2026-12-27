@@ -3930,6 +3930,10 @@ return(s.fov!==q7||s.aspect!==i7)&&(s.aspect=i7,s.fov=q7,s.updateProjectionMatri
       }
       const inset = s.air ? 0.025 : r.stepUp;
       let floor = world.ground(next,inset);
+      // An airborne probe starts only 25 mm above the feet. A riser can
+      // cross this small interval between substeps, hiding its top face.
+      if (s.air && window.__campusMap?.groundHeight)
+        floor = Math.max(floor,window.__campusMap.groundHeight(next.x,next.z));
       if (platforms) floor = platforms.ground(next,p.y+inset,floor);
       if (!s.air && floor >= p.y-r.stepDown) {
         next.y = floor;
@@ -5008,7 +5012,8 @@ function startDefenseWalk(){
   // and match the ready-phase df_init pose before either rendering or joining.
   if(!prepareWalk("campus"))return;
   if(window.__campusMap){
-    const [[x,y,z],heading]=window.__campusMap.spawn;
+    const map=window.__campusMap;
+    const [[x,y,z],heading]=!inDefenseRoom()&&map.casualSpawn||map.spawn;
     u7={core:null,g:null,surface:null,level:-1,place:window.__campusMap.locationName(x,z),guide:null};
     document.body.classList.add("walking");
     c7.fov=70;c7.updateProjectionMatrix();R1([x,-z,y+.12]);
@@ -5144,8 +5149,9 @@ if(campusId!=="zhyz" && Object.hasOwn(window.__DEPLOY_CONFIG__.assets.maps,campu
     if(!p5.selectedIndex||!u7)return;
     const [label,x,z,degrees]=campusModule.places[p5.selectedIndex-1];
     const heading=Math.PI-degrees*Math.PI/180;
-    if(!window.__campusWorld?.teleportPlayer?.(x,z,.20,heading)){
-      R1([x,-z,.20]);c7.rotation.set(.08,heading-Math.PI,0,"YXZ");h2.motor.reset();
+    const height=(campusModule.groundHeight?.(x,z)??.08)+.12;
+    if(!window.__campusWorld?.teleportPlayer?.(x,z,height,heading)){
+      R1([x,-z,height]);c7.rotation.set(.08,heading-Math.PI,0,"YXZ");h2.motor.reset();
     }
     h2.root.position.copy(h2.motor.position);h2.root.rotation.y=heading;
     u7.place=label;p5.selectedIndex=0;p5.blur();ke(false);i1();Ie(true);be();

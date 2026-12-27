@@ -53,6 +53,7 @@ function baseMap(routes,config,large){
     fill(b.points,'#8aa6a6')
     stroke([...b.points,b.points[0]],'#ccded5',.55)
   }
+  map.detail?.(c,fill,stroke,large)
   c.restore()
   for(let x=-180;x<=240;x+=20)stroke([[x,-132],[x,168]],'#d6ffff18',.45)
   for(let z=-120;z<168;z+=20)stroke([[-180,z],[240,z]],'#d6ffff18',.45)

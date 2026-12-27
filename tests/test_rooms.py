@@ -142,7 +142,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await guest.receive_json(), ["room_hint", second, "classic", "zh2z"])
         await guest.send_json(["join", "队友", 1, second])
         cfg = (await self.read_until(guest, "df_init"))[-1][1]
-        self.assertEqual(cfg["roads"][0][-1], [21, .08, -6])
+        self.assertEqual(cfg["roads"][0][-1], [15.5, .08, -5.5])
         self.assertEqual(cfg["campus"], "zh2z")
         self.assertEqual(self.hub.rooms[first].mode_state["campus"], "zhyz")
 

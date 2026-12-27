@@ -6,14 +6,15 @@ import random
 class CampusWalk:
     def __init__(self, arena):
         self.surface = arena.geometry.geometry.surface
+        self.ground = arena.geometry.geometry.ground
         self.visible = arena.geometry.visible
         self.walkable = arena.geometry.walkable
-        self.spawn = arena.geometry.SPAWN[0]
+        self.spawn = getattr(arena.geometry, "CASUAL_SPAWN", arena.geometry.SPAWN[0])
         self.road_points = tuple(point for road in arena.geometry.ROADS for point in road)
 
     def height(self, x, z):
         y = self.surface(x, z)
-        return y if y is not None else .08
+        return y if y is not None else self.ground(x,z)
 
     def step(self, x, z, a, b):
         previous = self.surface(x, z)
@@ -31,7 +32,7 @@ class CampusWalk:
         angle = random.uniform(0, math.tau)
         r = random.uniform(inner, outer)
         x, z = center[0] + math.cos(angle)*r, center[2] + math.sin(angle)*r
-        return (x, .08, z) if self.walkable(x, z, .6) else None
+        return (x, self.ground(x,z), z) if self.walkable(x, z, .6) else None
 
     def spawn_around(self, players, zombies, minimum, aggro):
         # A shared meeting point for a new connection without a movement packet.

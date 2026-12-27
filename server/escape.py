@@ -85,6 +85,8 @@ def ground(arena, walkable, x, z):
         if -198 < z < -193 and abs(x + 100.4 - .38 * (z + 193)) < 3.3:
             return .06 + (-193 - z) * .42
         return .12 if walkable(x, z) else None
+    if arena.terrain_height:
+        return arena.geometry.geometry.surface(x, z)
     return arena.home[1] if walkable(x, z) else None
 
 

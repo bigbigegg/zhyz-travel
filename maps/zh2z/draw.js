@@ -30,8 +30,24 @@ export function paving(){
   tex.repeat.set(1/6.4,1/6.4)
   return new T.MeshLambertMaterial({map:tex})
 }
+function chainLinkMaterial(){
+  // One repeating diamond mesh texture for every fence panel and gate leaf.
+  const size=64,pixels=new Uint8Array(size*size*4).fill(255)
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const a=(x+y)%size,b=(x-y+size)%size
+    pixels[(y*size+x)*4+3]=Math.min(a,b,size-a,size-b)<3?255:0
+  }
+  const tex=new T.DataTexture(pixels,size,size)
+  tex.wrapS=tex.wrapT=T.RepeatWrapping
+  tex.repeat.set(14,21);tex.generateMipmaps=true
+  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true
+  return new T.MeshLambertMaterial({map:tex,transparent:true,depthWrite:false,side:T.DoubleSide})
+}
 export function kit(scene){
   const shapes = {
+    chainLink:new T.PlaneGeometry(),
+    canopy:new T.CylinderGeometry(1,1,1,24,1,true,Math.PI/2,Math.PI).rotateX(Math.PI/2),
+    dome:new T.SphereGeometry(1,36,12,0,Math.PI*2,0,Math.PI/2),
     box:new T.BoxGeometry(), window:new T.BoxGeometry(), lamp:new T.CylinderGeometry(1,1,1,12), ball:new T.SphereGeometry(1,10,7), crown:new T.DodecahedronGeometry(1,0),
     leaf:new T.IcosahedronGeometry(1,0), cylinder:new T.CylinderGeometry(1,1,1,10),
     disc:new T.CylinderGeometry(1,1,1,56), cone:new T.CylinderGeometry(.6,1,1,8)
@@ -70,7 +86,12 @@ export function kit(scene){
   function surface(points,c,y=0,height=0,shadow=true){
     const shape=new T.Shape(points.map(([x,z])=>new T.Vector2(x,-z)))
     const g=height?new T.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false}):new T.ShapeGeometry(shape)
-    g.rotateX(-Math.PI/2);g.translate(0,y,0)
+    g.rotateX(-Math.PI/2)
+    if(typeof y==='function'){
+      const p=g.attributes.position
+      for(let i=0;i<p.count;i++)p.setY(i,y(p.getX(i),p.getZ(i)))
+      g.computeVertexNormals()
+    }else g.translate(0,y,0)
     const m=mat(c),key=m.uuid+!!height+shadow
     if(!polys.has(key))polys.set(key,{m,shadow:!!height&&shadow,parts:[]})
     polys.get(key).parts.push(g)
@@ -84,12 +105,20 @@ export function kit(scene){
     }
     surface([...path,...inside.reverse()],c,y)
   }
-  function label(str,x,y,z,w,h,rot,c='#ffffff',bg='',font='Microsoft YaHei',weight=800){
-    const tex=canvasTexture(Math.max(128,Math.round(128*w/h)),128,(ctx,W,H)=>{
+  function label(str,x,y,z,w,h,rot,c='#ffffff',bg='',font='Microsoft YaHei',weight=800,vertical=false,raised=false){
+    const tex=canvasTexture(vertical?160:Math.max(128,Math.round(128*w/h)),vertical?128*str.length:128,(ctx,W,H)=>{
       if(bg){ctx.fillStyle=bg;ctx.fillRect(0,0,W,H)}
       ctx.fillStyle=c;ctx.textAlign='center';ctx.textBaseline='middle'
       ctx.font=weight+' 100px "'+font+'", sans-serif'
-      ctx.fillText(str,W*.5,H*.53,W*.95)
+      if(raised){
+        ctx.shadowColor='#493413';ctx.shadowBlur=5;ctx.shadowOffsetX=3;ctx.shadowOffsetY=5
+        const metal=ctx.createLinearGradient(28,0,W-28,0)
+        metal.addColorStop(0,'#bb8027');metal.addColorStop(.38,'#ffed9e')
+        metal.addColorStop(.68,c);metal.addColorStop(1,'#b4791a')
+        ctx.fillStyle=metal
+      }
+      if(vertical)[...str].forEach((char,i)=>ctx.fillText(char,W*.5,128*(i+.53),W*.95))
+      else ctx.fillText(str,W*.5,H*.53,W*.95)
     })
     const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}))
     mesh.position.set(x,y,z);mesh.rotation.y=rot;scene.add(mesh)
@@ -97,7 +126,10 @@ export function kit(scene){
   }
   function finish(){
     for(const {shape,shadow,parts} of batches.values()){
-      const mesh=new T.InstancedMesh(shapes[shape],['window','lamp'].includes(shape)?windows:white,parts.length)
+      const material=shape==='chainLink'?chainLinkMaterial():shape==='canopy'
+        ? new T.MeshLambertMaterial({transparent:true,opacity:.39,depthWrite:false,side:T.DoubleSide})
+        : ['window','lamp'].includes(shape)?windows:white
+      const mesh=new T.InstancedMesh(shapes[shape],material,parts.length)
       parts.forEach(([matrix,tint],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,tint)})
       mesh.castShadow=shadow;mesh.receiveShadow=true;scene.add(mesh)
     }
