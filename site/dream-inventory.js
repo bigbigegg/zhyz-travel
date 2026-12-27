@@ -6,19 +6,19 @@
   const flightHelp=buildingCount ? "校园内 "+buildingCount+" 栋独立建筑可整栋变成机器人起飞，可自定义全身造型，原址保持空地直到召回。" : "";
   const categories = [
     ["实体与物品","组合立体装饰、自定义待机 NPC 的造型，或生成感染者。单名 NPC 可放在房主身前约 4 米或魔杖命中点，成组角色放在指定楼层。",
-      "车的外形可以做成摆件，不能驾驶或拾取。背包与装备暂未开放。",
+      "独立物品可拾取、携带、掉落、放置和收走。普通摆件不能拾取，背包与装备暂未开放。",
       "在我身前 4 米放一名穿深蓝制服、戴大檐帽的保安，让我能看见他的造型。"],
     ["空间与区域","用魔法棒选定落点，搭桥、斜坡和浮岛。"+flightHelp,
       "可多栋同时起飞、分批追加、单栋或全部召回。变更前须清空相关楼内、楼顶与原址。不能任意拆楼、挖洞、传送或自由圈地。",
       "从我脚下向北搭一条长 12 米、宽 4 米、升高 3 米的玻璃斜坡。"],
-    ["事件与触发器","进入室内、走近角色或造物、选择选项或计时结束时触发动作。",
+    ["事件与触发器","进入室内、走近角色或造物、按住交互、选择选项、计时结束、阵营无人存活或回合起止时触发动作。",
       "进入楼层按已标注的室内空间判断。指向物体用于编辑，不能当作点击事件。",
       "在二饭堂门廊放一名保安，第一次有人走到他 4 米内时，让他说「欢迎回来」。"],
     ["时间与调度","设置一次倒计时、周期计时或取消计时。到时可以触发下一幕。",
       "不支持日历提醒、跨房定时或离线补刷。",
       "玩法开始十秒后，让天空飘起雪花。"],
-    ["行为与能力","造物可旋转、漂浮或短程来回走动。感染者会追逐同一房间内的玩家，接触时扣血，到期清理。同时最多 10 只。",
-      "普通 NPC 仍会待机。不能跨楼层追击，也没有玩家武器。",
+    ["行为与能力","造物可旋转、漂浮或短程来回走动。感染者会追逐同一房间内的玩家，接触时扣血，到期清理。同时最多 10 只。室外实体可按地标行进、往返或自动攻击敌对阵营，支持瞬时攻击或可躲避的飞行投射物，抵达和摧毁可触发规则。",
+      "普通 NPC 仍会待机。不能跨楼层追击，暂不支持玩家手动瞄准射击。",
       "厚德楼①一层生成5只丧尸，探索3间办公室，每60秒一批"],
     ["规则与逻辑","用条件控制分支，指定规则只执行一次或反复执行，设置不同结局。",
       "不能修改引擎重力、全局战斗或管理员权限。",
@@ -57,7 +57,10 @@
       case "wave.spawn": case "wave.clear": return 0;
       case "terrain.create": case "terrain.remove": case "building.transform": return 1;
       case "timer.start": case "timer.interval": case "timer.cancel": return 3;
-      case "finish": return 5;
+      case "item.create": case "entity.define": case "entity.spawn": case "entity.remove": return 0;
+      case "route.create": return 1;
+      case "interaction.create": case "entity.damage": case "faction.create": return 4;
+      case "round.next": case "finish": return 5;
       case "quest.start": case "quest.create": case "objective": return 6;
       case "add": case "set": return 7;
       case "atmosphere": case "voice.say": return 8;
@@ -118,7 +121,7 @@
         const text=describe(a);
         // A partial recall repacks the remaining transforms into fewer room.start rules.
         const flight=a.type==="building.transform";
-        const token=a.type+":"+(flight ? a.building : id ?? key+":"+order);
+        const token=a.type+":"+(flight ? a.building : a.type.startsWith("entity.") ? key+":"+order : id ?? key+":"+order);
         define("action:"+token,id ? categories[category][0]+"「"+(a.name || id)+"」" : text,flight ? a : [key,a,order]);
         if(a.type==="set" || a.type==="add") {
           variable(a.var,ref+" → "+text);
@@ -145,6 +148,8 @@
     });
     for(const {rule,ref,effects} of rules) {
       const link=ref+" → "+effects.join("；");
+      if(rule.interaction)groups[4].get("action:interaction.create:"+rule.interaction)?.refs.add(link);
+      if(rule.faction)groups[4].get("action:faction.create:"+rule.faction)?.refs.add(link);
       if(rule.timer)entry(3,"timer:"+rule.timer,rule.timer,"",link);
       if(rule.object)groups[0].get("action:object.create:"+rule.object)?.refs.add(link);
       if(rule.when==="npc.near") {
@@ -152,6 +157,8 @@
         groups[4].get("npc:"+rule.group)?.refs.add(link);
       }
       for(const a of rule.actions) {
+        if(a.item)groups[0].get("action:item.create:"+a.item)?.refs.add(link);
+        if(a.faction)groups[4].get("action:faction.create:"+a.faction)?.refs.add(link);
         if(a.type==="terrain.create")groups[1].get("action:terrain.create:"+a.origin)?.refs.add(link);
         if(a.type==="wave.clear")groups[0].get("action:wave.spawn:"+a.group)?.refs.add(link);
         if(a.type==="npc.remove")groups[0].get("action:npc.spawn:"+a.group)?.refs.add(link);

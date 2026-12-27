@@ -976,6 +976,7 @@ class DreamMode(HostedMode):
 
 HOSTED_MODES = (DefenseMode.id, DreamMode.id)
 DREAM_MAX_ROOMS = 10
+DREAM_CAPACITY = 10
 
 
 class CampusHub:
@@ -5427,6 +5428,10 @@ class CampusHub:
             if room.owner_deadline is None or time.monotonic() < room.owner_deadline:
                 return
             owner = players[0]
+        if room.runtime and room.owner_guest != owner.guest:
+            # Private design notes do not transfer with control of the room.
+            room.runtime.clear_editor()
+            room.runtime.forget()
         room.owner_id, room.owner_name = owner.id, owner.name
         room.owner_guest = owner.guest
         room.owner_deadline = None
@@ -5549,7 +5554,7 @@ class CampusHub:
                 room.visibility = "private"
             if dream:
                 room.runtime = runtime.RoomRuntime()
-            room.max_players = DEFENSE_CAPACITY
+            room.max_players = DREAM_CAPACITY if dream else DEFENSE_CAPACITY
             room.empty_since = now
             self.rooms[rid] = room
             player.last_room_create = now

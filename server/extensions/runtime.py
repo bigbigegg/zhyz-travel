@@ -7,7 +7,7 @@ import math
 import secrets
 import time
 
-from . import flight, walking, world
+from . import flight, memory, walking, world
 
 EVENTS = ("room.start", "player.enter", "player.leave", "player.move", "player.death",
           "zone.enter", "zone.leave", "building.enter", "npc.spawn", "quest.complete")
@@ -169,6 +169,7 @@ class Release:
     state: State
     paused: float = 0.
     run: int = 0
+    journal: memory.Journal = field(default_factory=memory.Journal)
 
 
 class RoomRuntime:
@@ -185,6 +186,8 @@ class RoomRuntime:
         self.history = deque(maxlen=10)
         self.draft = None
         self.dialogue = deque(maxlen=12)
+        self.draft_journal = memory.Journal()
+        self.brief = ""
         self.editor_epoch = 0
         self.choice = None
         self.choice_id = 0
@@ -217,6 +220,8 @@ class RoomRuntime:
             if "_start" in prop:
                 prop["_start"] += elapsed
         encounters.shift(state, elapsed)
+        if state.scene:
+            state.scene.shift(elapsed)
 
     def resume(self):
         if self.paused_at is not None:
@@ -238,11 +243,15 @@ class RoomRuntime:
         if event == "player.move":
             if not self.active or pos is None:
                 return
+            scene = getattr(self.active.state, "scene", None)
+            if scene and scene.session:
+                scene.session.move(pid,pos)
             self.moves[pid] = pos
         else:
             if event == "player.leave":
                 if self.draft and self.draft[0] == pid:
                     self.draft = None
+                    self.draft_journal = memory.Journal()
                 if self.change and self.change[0].id == pid:
                     self.change = None
                 if self.choice and self.choice[0] == pid:
@@ -280,7 +289,8 @@ class RoomRuntime:
         else:
             state = self._migrate(plan)
         run = self.active.run if resume else self.revision + 1
-        self._switch(Release(self.revision + 1, plan, state, run=run), players, resume=resume)
+        journal = self.draft_journal if self.draft and self.draft[2] is plan else memory.Journal()
+        self._switch(Release(self.revision + 1, plan, state, run=run, journal=journal), players, resume=resume)
 
     def replay(self, players):
         """Replay a completed SDK 2 game, preserving authored object placements."""
@@ -292,11 +302,27 @@ class RoomRuntime:
         fresh = logic.State(anchor=old.anchor, target=old.target, placements=old.placements.copy())
         logic.prepare_walks(self.active.plan, fresh)
         version = self.revision + 1
-        self._switch(Release(version, self.active.plan, fresh, run=version), players)
+        self._switch(Release(version, self.active.plan, fresh, run=version, journal=self.active.journal), players)
+
+    def journal(self):
+        if self.draft:
+            return self.draft_journal
+        return self.active.journal if self.active else memory.Journal()
+
+    def forget(self, *, include_brief=True):
+        """Erase private notes even from dormant versions that could be restored."""
+        self.dialogue.clear()
+        self.draft_journal = memory.Journal()
+        if include_brief:
+            self.brief = ""
+        for release in (*self.history, self.active):
+            if release:
+                release.journal = memory.Journal()
 
     def clear_editor(self):
         self.editor_epoch += 1
         self.draft = None
+        self.draft_journal = memory.Journal()
         self.dialogue.clear()
 
     def compatible(self, plan, target=None, placements=None):
@@ -354,7 +380,15 @@ class RoomRuntime:
         self.voices.clear()
         self.spoken.clear()
         self.active = release
+        if release and getattr(release.state, "scene", None) and release.state.scene.session:
+            session = release.state.scene.session
+            session.holds.clear()
+            session.await_release.clear()
+            session.offers.clear()
         self.draft = None
+        self.draft_journal = memory.Journal()
+        if rollback or not release or discard_failed:
+            self.dialogue.clear()
         self.choice = None
         self.choice_id += 1
         self.new_release = bool(release)
@@ -391,7 +425,7 @@ class RoomRuntime:
             state = target.state.copy()
             elapsed = time.monotonic() - target.paused
             self._shift(state, elapsed)
-        self._switch(Release(target.version, target.plan, state, run=target.run), players,
+        self._switch(Release(target.version, target.plan, state, run=target.run, journal=target.journal), players,
                      resume=resume and sdk2, rollback=True)
 
     def disable(self, players=(), *, discard_failed=False):
@@ -512,7 +546,8 @@ class RoomRuntime:
         from . import encounters, logic
         plan, old = self.active.plan, self.active.state
         now = time.monotonic()
-        due = any(end <= now for end in old.timers.values()) or any(
+        signals = old.scene and old.scene.events and not old.finished
+        due = signals or any(end <= now for end in old.timers.values()) or any(
             e["expires_at"] <= now for e in old.enemies.values())
         walking_near = bool(self.positions and not old.finished and old.routes and any(
             "_path" in old.props.get(key, {}) for key, _ in plan.near))
@@ -588,6 +623,8 @@ class RoomRuntime:
                 from . import logic
                 now = self.paused_at if self.paused_at is not None else time.monotonic()
                 out.update(logic.snapshot(live.plan, state, now), choiceId=self.choice_id)
+                if state.scene:
+                    out["scene"]["run"] = live.run
                 return out
             out.update(live.plan.summary(), started=state.started, spawned=state.spawned,
                        visited=sorted(state.visited), entries=[s["entry"] for s in live.plan.spaces])

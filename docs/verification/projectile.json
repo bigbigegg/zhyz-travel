@@ -1,0 +1,184 @@
+{
+  "sdk": "2",
+  "title": "广场防御塔",
+  "vars": {},
+  "rules": [
+    {
+      "when": "room.start",
+      "actions": [
+        {
+          "type": "faction.create",
+          "id": "塔方",
+          "color": "#C0392B",
+          "capacity": 0,
+          "enemies": [
+            "玩家方"
+          ]
+        },
+        {
+          "type": "faction.create",
+          "id": "玩家方",
+          "color": "#2E86DE",
+          "capacity": 1,
+          "home": "胜券广场",
+          "enemies": [
+            "塔方"
+          ]
+        },
+        {
+          "type": "entity.define",
+          "id": "防御塔",
+          "hp": 300,
+          "limit": 1,
+          "faction": "塔方",
+          "speed": 0.2,
+          "height": 6,
+          "attack": {
+            "range": 18,
+            "damage": 8,
+            "cooldown": 2,
+            "projectile": {
+              "speed": 12,
+              "radius": 0.8,
+              "color": "#FF5A36"
+            }
+          },
+          "appearance": {
+            "parts": [
+              {
+                "shape": "cylinder",
+                "at": [
+                  0,
+                  1.2,
+                  0
+                ],
+                "size": [
+                  3.2,
+                  2.4,
+                  3.2
+                ],
+                "color": "#4A4F57",
+                "finish": "metal"
+              },
+              {
+                "shape": "cylinder",
+                "at": [
+                  0,
+                  3.2,
+                  0
+                ],
+                "size": [
+                  2.2,
+                  1.8,
+                  2.2
+                ],
+                "color": "#6B7280",
+                "finish": "metal"
+              },
+              {
+                "shape": "box",
+                "at": [
+                  0,
+                  4.4,
+                  0
+                ],
+                "size": [
+                  2.6,
+                  1.2,
+                  2.6
+                ],
+                "color": "#3B4048",
+                "finish": "metal"
+              },
+              {
+                "shape": "cylinder",
+                "at": [
+                  0,
+                  5.1,
+                  0.9
+                ],
+                "size": [
+                  0.7,
+                  2.4,
+                  0.7
+                ],
+                "rotate": [
+                  90,
+                  0,
+                  0
+                ],
+                "color": "#2F3338",
+                "finish": "metal"
+              },
+              {
+                "shape": "cylinder",
+                "at": [
+                  0,
+                  5.1,
+                  2.1
+                ],
+                "size": [
+                  0.95,
+                  0.5,
+                  0.95
+                ],
+                "rotate": [
+                  90,
+                  0,
+                  0
+                ],
+                "color": "#1F2328",
+                "finish": "metal"
+              },
+              {
+                "shape": "sphere",
+                "at": [
+                  0,
+                  5.9,
+                  0
+                ],
+                "size": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "color": "#FF3B30",
+                "finish": "glow"
+              },
+              {
+                "shape": "box",
+                "at": [
+                  0,
+                  2.4,
+                  1.55
+                ],
+                "size": [
+                  1.4,
+                  0.8,
+                  0.2
+                ],
+                "color": "#FFB020",
+                "finish": "glow"
+              }
+            ]
+          }
+        },
+        {
+          "type": "entity.spawn",
+          "id": "防御塔",
+          "at": "胜券广场",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "when": "room.start",
+      "actions": [
+        {
+          "type": "objective",
+          "text": "靠近胜券广场的防御塔，躲开它发射的炮弹"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "sdk": "2",
+  "title": "校园快递挑战",
+  "vars": {},
+  "rules": [
+    {
+      "when": "room.start",
+      "actions": [
+        {
+          "type": "faction.create",
+          "id": "快递队",
+          "color": "#3FA7D6",
+          "capacity": 10,
+          "home": "胜券广场",
+          "enemies": []
+        },
+        {
+          "type": "item.create",
+          "id": "快递手册",
+          "at": "胜券广场"
+        },
+        {
+          "type": "interaction.create",
+          "id": "捡起快递手册",
+          "op": "take",
+          "seconds": 1,
+          "range": 3,
+          "item": "快递手册"
+        },
+        {
+          "type": "interaction.create",
+          "id": "放下快递手册",
+          "op": "place",
+          "seconds": 2,
+          "range": 3,
+          "item": "快递手册",
+          "at": "双塔棕榈道"
+        },
+        {
+          "type": "objective",
+          "text": "在胜券广场捡起快递手册，送到双塔棕榈道放下"
+        }
+      ]
+    },
+    {
+      "when": "interaction.complete",
+      "interaction": "捡起快递手册",
+      "actions": [
+        {
+          "type": "ui.broadcast",
+          "text": "快递手册已拿到，送往双塔棕榈道吧！"
+        }
+      ]
+    },
+    {
+      "when": "interaction.complete",
+      "interaction": "放下快递手册",
+      "actions": [
+        {
+          "type": "atmosphere",
+          "light": "normal",
+          "weather": "snow"
+        },
+        {
+          "type": "finish",
+          "text": "快递送达！校园飘起了雪，合作挑战完成。"
+        }
+      ]
+    }
+  ]
+}

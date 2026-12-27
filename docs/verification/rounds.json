@@ -1,0 +1,383 @@
+{
+  "sdk": "2",
+  "title": "核心攻防",
+  "vars": {
+    "进攻分": 0,
+    "防守分": 0,
+    "阶段": 0,
+    "部署": 0
+  },
+  "rules": [
+    {
+      "when": "room.start",
+      "actions": [
+        {
+          "type": "faction.create",
+          "id": "进攻方",
+          "color": "#E4572E",
+          "capacity": 5,
+          "home": "东门",
+          "enemies": [
+            "防守方"
+          ],
+          "attack": {
+            "range": 12,
+            "damage": 18,
+            "cooldown": 1
+          },
+          "respawn": false
+        },
+        {
+          "type": "faction.create",
+          "id": "防守方",
+          "color": "#2E86DE",
+          "capacity": 5,
+          "home": "西门",
+          "enemies": [
+            "进攻方"
+          ],
+          "attack": {
+            "range": 12,
+            "damage": 18,
+            "cooldown": 1
+          },
+          "respawn": false
+        },
+        {
+          "type": "item.create",
+          "id": "能量核心",
+          "faction": "进攻方"
+        },
+        {
+          "type": "interaction.create",
+          "id": "创美园部署",
+          "op": "place",
+          "seconds": 3,
+          "range": 4,
+          "item": "能量核心",
+          "at": "创美园",
+          "faction": "进攻方"
+        },
+        {
+          "type": "interaction.create",
+          "id": "中轴路部署",
+          "op": "place",
+          "seconds": 3,
+          "range": 4,
+          "item": "能量核心",
+          "at": "中轴路",
+          "faction": "进攻方"
+        },
+        {
+          "type": "interaction.create",
+          "id": "解除部署",
+          "op": "consume",
+          "seconds": 5,
+          "range": 4,
+          "item": "能量核心",
+          "faction": "防守方"
+        },
+        {
+          "type": "interaction.create",
+          "id": "拾取核心",
+          "op": "take",
+          "seconds": 1,
+          "range": 4,
+          "item": "能量核心",
+          "faction": "进攻方"
+        },
+        {
+          "type": "objective",
+          "text": "进攻方部署核心，防守方阻止或解除｜比分 {进攻分}:{防守分}"
+        }
+      ]
+    },
+    {
+      "when": "round.start",
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 0
+        },
+        {
+          "type": "set",
+          "var": "部署",
+          "value": 0
+        },
+        {
+          "type": "timer.start",
+          "timer": "回合",
+          "seconds": 120
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "第{进攻分}比{防守分}回合开始：进攻方带核心去创美园或中轴路部署。"
+        }
+      ]
+    },
+    {
+      "when": "interaction.complete",
+      "interaction": "创美园部署",
+      "if": [
+        {
+          "var": "阶段",
+          "op": "==",
+          "value": 0
+        }
+      ],
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 1
+        },
+        {
+          "type": "set",
+          "var": "部署",
+          "value": 1
+        },
+        {
+          "type": "timer.cancel",
+          "timer": "回合"
+        },
+        {
+          "type": "timer.start",
+          "timer": "触发",
+          "seconds": 40
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "核心已部署！40秒后触发，防守方快去原地按住5秒解除。"
+        }
+      ]
+    },
+    {
+      "when": "interaction.complete",
+      "interaction": "中轴路部署",
+      "if": [
+        {
+          "var": "阶段",
+          "op": "==",
+          "value": 0
+        }
+      ],
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 1
+        },
+        {
+          "type": "set",
+          "var": "部署",
+          "value": 1
+        },
+        {
+          "type": "timer.cancel",
+          "timer": "回合"
+        },
+        {
+          "type": "timer.start",
+          "timer": "触发",
+          "seconds": 40
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "核心已部署！40秒后触发，防守方快去原地按住5秒解除。"
+        }
+      ]
+    },
+    {
+      "when": "interaction.complete",
+      "interaction": "解除部署",
+      "if": [
+        {
+          "var": "阶段",
+          "op": "==",
+          "value": 1
+        }
+      ],
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 2
+        },
+        {
+          "type": "timer.cancel",
+          "timer": "触发"
+        },
+        {
+          "type": "add",
+          "var": "防守分",
+          "value": 1
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "防守方成功解除部署，本回合防守方胜。"
+        },
+        {
+          "type": "round.next"
+        }
+      ]
+    },
+    {
+      "when": "timer",
+      "timer": "回合",
+      "if": [
+        {
+          "var": "阶段",
+          "op": "==",
+          "value": 0
+        }
+      ],
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 2
+        },
+        {
+          "type": "add",
+          "var": "防守分",
+          "value": 1
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "120秒内未部署，防守方胜。"
+        },
+        {
+          "type": "round.next"
+        }
+      ]
+    },
+    {
+      "when": "timer",
+      "timer": "触发",
+      "if": [
+        {
+          "var": "阶段",
+          "op": "==",
+          "value": 1
+        }
+      ],
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 2
+        },
+        {
+          "type": "add",
+          "var": "进攻分",
+          "value": 1
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "核心触发！本回合进攻方胜。"
+        },
+        {
+          "type": "round.next"
+        }
+      ]
+    },
+    {
+      "when": "faction.empty",
+      "faction": "进攻方",
+      "if": [
+        {
+          "var": "阶段",
+          "op": "==",
+          "value": 0
+        }
+      ],
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 2
+        },
+        {
+          "type": "timer.cancel",
+          "timer": "回合"
+        },
+        {
+          "type": "add",
+          "var": "防守分",
+          "value": 1
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "进攻方全灭，防守方胜。"
+        },
+        {
+          "type": "round.next"
+        }
+      ]
+    },
+    {
+      "when": "faction.empty",
+      "faction": "防守方",
+      "actions": [
+        {
+          "type": "set",
+          "var": "阶段",
+          "value": 2
+        },
+        {
+          "type": "timer.cancel",
+          "timer": "回合"
+        },
+        {
+          "type": "timer.cancel",
+          "timer": "触发"
+        },
+        {
+          "type": "add",
+          "var": "进攻分",
+          "value": 1
+        },
+        {
+          "type": "ui.broadcast",
+          "text": "防守方全灭，进攻方得分。"
+        },
+        {
+          "type": "round.next"
+        }
+      ]
+    },
+    {
+      "when": "round.end",
+      "if": [
+        {
+          "var": "进攻分",
+          "op": ">=",
+          "value": 3
+        }
+      ],
+      "actions": [
+        {
+          "type": "finish",
+          "text": "进攻方以{进攻分}比{防守分}赢得比赛！"
+        }
+      ]
+    },
+    {
+      "when": "round.end",
+      "if": [
+        {
+          "var": "防守分",
+          "op": ">=",
+          "value": 3
+        }
+      ],
+      "actions": [
+        {
+          "type": "finish",
+          "text": "防守方以{防守分}比{进攻分}赢得比赛！"
+        }
+      ]
+    }
+  ]
+}

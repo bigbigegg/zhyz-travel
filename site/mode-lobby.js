@@ -193,7 +193,7 @@
     const emphasis = document.createElement("em");
     emphasis.textContent = dream ? "梦师" : escape ? "大逃亡" : "2126";
     $("lobbyTitle").replaceChildren(dream ? "造" : escape ? "生化" : "校园防线 ", emphasis);
-    $("lobbyTeam").textContent = dream ? "管理员专属" : (escape ? "限时生存" : "合作防守") + "　/　1 – 6 人";
+    $("lobbyTeam").textContent = dream ? "管理员专属　/　1 – 10 人" : (escape ? "限时生存" : "合作防守") + "　/　1 – 6 人";
     $("escapeRules").hidden = !escape;
     if (dream) return;
     for (const {map,tag,tip} of cards) {
@@ -474,7 +474,7 @@
     }
     for (const file of ["dream-guide", "dream-wand", "dream-terrain", "dream-model", "dream-actors", "dream-props",
                         "dream-panels", "dream-mech", "dream-cameras", "dream-debug", "dream-preview", "dream-inventory",
-                        "dream-studio", "dream-flight", "dream-world", "dream-host", "dream-voice"]) {
+                        "dream-studio", "dream-flight", "dream-world", "dream-interactions", "dream-entities", "dream-host", "dream-voice"]) {
       if (!dreamModules.has(file)) {
         dreamModules.set(file, new Promise((resolve, reject) => {
           const script = document.createElement("script");

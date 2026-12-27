@@ -10,7 +10,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import builder, combat, diagnostics, flight, logic, provider, speech, walking, world
+from . import builder, combat, diagnostics, flight, logic, memory, provider, speech, walking, world
 from .runtime import clean_text, fields
 
 LOG = logging.getLogger("campus")
@@ -136,6 +136,9 @@ async def joined(hub, room, player):
     rt = room.runtime
     rt.resume()
     rt.enqueue("player.enter", player.id)
+    game = getattr(rt.active.state, "scene", None) if rt.active else None
+    if game and not rt.active.state.finished:
+        game.assign(hub._room_players(room.id))
     config = provider.configured(player.local_client)
     initial = dict(rt.snapshot(), voiceEnabled=speech.configured(player.local_client))
     if config and getattr(hub, "dream_diagnostics", False):
@@ -260,6 +263,8 @@ def _preview_changes(before, after):
                 kind = action["type"]
                 if kind == "building.transform" and "appearance" in action:
                     result.setdefault((kind, action["building"]), []).append((index, action))
+                elif kind == "entity.define":
+                    result.setdefault((kind, action["id"]), []).append((index, action))
                 elif kind in ("object.create", "npc.spawn"):
                     key = action["id" if kind == "object.create" else "group"]
                     result.setdefault((kind, key), []).append((index, action))
@@ -274,7 +279,7 @@ def _preview_changes(before, after):
         actions = new[kind, key]
         if remaining == [a for _, a in actions]:
             continue
-        if kind != "building.transform":
+        if kind in ("object.create", "npc.spawn"):
             changes["changedProps" if kind == "object.create" else "changedGroups"].append(key)
         for index, action in actions:
             if action in remaining:
@@ -295,6 +300,8 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
     editing_draft = chat or isinstance(request, dict) and (
         "script" in request or request.get("model") is True or request.get("template") in ("takeoff", "recall", "walk"))
     base = draft[2] if draft and editing_draft else current
+    journal = rt.journal() if editing_draft else memory.Journal()
+    replace_work = False
     answer, suggestions = "", []
     target = draft[3] if draft else getattr(rt.active.state, "target", None) if rt.active else None
     previous = draft[4] if draft else getattr(rt.active.state, "placements", {}) if rt.active else {}
@@ -335,8 +342,15 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                          phase=room.mode_state.get("phase"), wave=room.mode_state.get("wave"),
                          editingDraft=bool(draft), voiceEnabled=speech.configured(player.local_client))
             private = {"entry", "entries", "approach", "instance", "choiceId", "terrain", "props", "npcLocations"}
+            private.add("scene")  # Exclude player IDs, routes and positions from model input.
             live = rt.snapshot()
             scene["live"] = {k: v for k, v in live.items() if k not in private}
+            if "scene" in live:
+                if activity := live["scene"].get("activity"):
+                    scene["live"]["activity"] = dict(
+                        round=activity["round"], running=activity["running"],
+                        items={k:v[0] for k,v in activity["items"].items()})
+                scene["live"]["entities"] = [[unit[1], unit[5]] for unit in live["scene"]["units"]]
             # The editing source already contains the entire flight geometry.
             # Keep timing and visible names in live without tripling model input.
             if live.get("buildingFlights"):
@@ -365,6 +379,8 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
             if actor_pose:
                 scene["view"] = _view_frame(actor_pose, base, previous, target)
             history = list(rt.dialogue)
+            replace_work = bool(conversation._replace_world(re.sub(r"\s+", "", text)))
+            recalled = (memory.Journal() if replace_work else journal).recall(text, rt.brief) if config else None
             if config and room.mode_id == "dream" and getattr(hub, "dream_diagnostics", False):
                 diagnostic = diagnostics.Report(
                     room=room.id, instance=rt.instance, revision=revision, turn=rt.turn,
@@ -385,12 +401,15 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                         context = dict(history=min(len(history), 12), players=scene["players"],
                                        here=scene["here"], target=scene.get("target"),
                                        source="draft" if draft else "live" if current else "new")
+                    if context is not None and recalled:
+                        context["memory"] = len(recalled["edits"]) + int(bool(recalled["origin"]))
+                        context["hasBrief"] = bool(rt.brief)
                     await reply(hub, player, "ext_progress", revision, stage, context)
 
             with provider.observe_output(diagnostic.observe if diagnostic else None):
                 answer, suggestions, script, clarify = await conversation.respond(
                     config, text, history, builder.source(base), scene, builder.validate,
-                    with_intent=True, progress=progress, diagnostic=diagnostic)
+                    with_intent=True, progress=progress, diagnostic=diagnostic, memory=recalled)
             if script is not None:
                 plan, report = builder.validate(script)
                 if isinstance(plan, logic.Plan):
@@ -433,8 +452,23 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                     raise ValueError("请先进入校园，选择小动物的散步地点")
                 anchor = (*pos, player.yaw / 1000) if pos is not None else (0, 0, 0, 0)
                 logic.prepare_walks(plan, logic.State(anchor=anchor, target=target, placements=placements))
+        if plan is not None:
+            if chat:
+                if replace_work:
+                    journal = memory.Journal()
+                journal = journal.record(rt.turn, text, None if replace_work else base, plan,
+                                         () if replace_work else history)
+            elif isinstance(request, dict) and "script" in request and not (
+                    getattr(plan, "world", None) and getattr(base, "world", None)
+                    and plan.world["worldId"] == base.world["worldId"]):
+                replace_work = True
+                journal = memory.Journal()
+            elif not editing_draft:
+                replace_work = True
         async with hub.lock:
             if valid():
+                if plan is not None and replace_work:
+                    rt.dialogue.clear()
                 if chat:
                     response = dict(role="assistant", content=answer)
                     if clarify:
@@ -446,10 +480,13 @@ async def prepare(hub, player, room, revision, request, chat=False, *, epoch):
                                            *([True] if clarify else []))
                 token = secrets.token_hex(12)
                 rt.draft = (player.id, token, plan, target, placements)
+                rt.draft_journal = journal
                 rt.draft_turn = rt.turn
                 summary = plan.summary()
                 if isinstance(plan, logic.Plan):
                     summary.update(_preview_changes(base, plan))
+                    if plan.definitions:
+                        summary["routeMeters"] = {k: round(r.length) for k,r in plan.definitions.routes.items()}
                 if getattr(plan, "world", None):
                     summary.update(compiled=plan.script)
                 summary.update(preserve=rt.compatible(plan, target, placements), answer=answer, suggestions=suggestions)
@@ -498,6 +535,16 @@ async def command(hub, player, data):
             if owner(hub, player, room):
                 _render_report(room, data)
             return
+        if data[0] == "ext_interact":
+            if (room and room.runtime and player.joined and hub._ai_access(player.admin_session_key)
+                    and len(data) == 4 and type(data[2]) is int
+                    and data[1:3] == [room.runtime.instance, room.runtime.revision]
+                    and combat.alive(room,player)):
+                live = room.runtime.active
+                game = getattr(live.state,"scene",None) if live and not live.state.finished else None
+                if game and game.session:
+                    game.session.input(game,player.id,player.position(),data[3],time.monotonic())
+            return
         if data[0] == "ext_choice":
             if (room and room.runtime and player.joined and hub._ai_access(player.admin_session_key)
                     and len(data) == 4 and type(data[2]) is int
@@ -512,8 +559,23 @@ async def command(hub, player, data):
             source = data[1] if len(data) > 1 and type(data[1]) is str and re.fullmatch("[0-9a-f]{24}", data[1]) else None
             return await reply(hub, player, "ext_error", "版本已变化，请重新预览", instance=source)
         cmd, _, revision, value = data
+        if cmd == "ext_memory":
+            if rt.busy:
+                return await reply(hub, player, "ext_error", "请等待当前创作完成")
+            if type(value) is dict and value.keys() == {"brief"}:
+                try:
+                    rt.brief = memory.brief(value["brief"])
+                except ValueError as exc:
+                    return await reply(hub, player, "ext_error", str(exc))
+            elif type(value) is dict and value.keys() == {"forget"} and value["forget"] is True:
+                rt.forget()
+            elif value is not None:
+                return await reply(hub, player, "ext_error", "请检查世界记忆操作")
+            view = rt.journal().view(rt.brief)
+            return await reply(hub, player, "ext_memory", rt.instance, rt.revision, view)
         if cmd == "ext_clear" and value is None:
             rt.clear_editor()
+            rt.forget(include_brief=False)
             return await reply(hub, player, "ext_cleared", revision)
         if cmd in ("ext_preview", "ext_chat"):
             model = cmd == "ext_chat" or isinstance(value, dict) and value.get("model") is True
@@ -576,7 +638,9 @@ async def _drain_moves(hub, player):
             player.dream_frame = None
             if (player.joined and hub.clients.get(player.ws) is player and hub.rooms.get(player.room_id) is room
                     and room.runtime.revision == revision and hub._ai_access(player.admin_session_key)):
-                await hub._send_bytes(player.ws, packet)
+                for part in packet if isinstance(packet, tuple) else (packet,):
+                    send = hub._send_text if isinstance(part, str) else hub._send_bytes
+                    await send(player.ws, part)
     finally:
         player.sending_dream_frame = False
 

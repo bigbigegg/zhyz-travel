@@ -50,11 +50,11 @@
   let targets=[], focus;
   const nextTarget=$("dreamNext");
   const approach=$("dreamApproach"), track=$("dreamTrack"), life=$("dreamLife"), wound=$("dreamWound");
-  let woundTimer, hp=null;
+  let woundTimer, selfId, hp=null;
   function drawLife(){
-    life.hidden=hp==null || !state?.maxEnemies || state.finished;
+    life.hidden=hp==null || !(state?.maxEnemies || state?.scene?.teams[selfId]) || state.finished;
     if(life.hidden)return;
-    life.querySelector("strong").textContent="生命 "+hp+" / 100　·　感染者 "+state.enemies+
+    life.querySelector("strong").textContent=!state.maxEnemies ? "生命 "+hp+" / 100" : "生命 "+hp+" / 100　·　感染者 "+state.enemies+
       (state.waves ? "　·　第 "+state.waves+" 波" : "");
     const bar=life.querySelector("em");
     bar.style.width=hp+"%";
@@ -386,7 +386,8 @@
     const option=state.options[Number(e.code.slice(-1))-5];
     if(option){e.preventDefault();e.stopImmediatePropagation();choose(option);}
   },true);
-  window.__roomDream={health,sync(next,socket) {
+  window.__roomDream={health,sync(next,socket,id) {
+    selfId=id;
     channel=socket;
     const previous=state;
     state=next?.sdk==="2" ? next : null;
@@ -394,7 +395,7 @@
     window.__dreamActors?.sync(state?.npcLocations || []);
     if(state===previous)return;
     navigation(previous);
-    if(!state?.maxEnemies)health(null);
+    if(!state?.maxEnemies && !state?.scene)health(null);
     else drawLife();
     received=performance.now();
     clearInterval(interval);
@@ -403,7 +404,7 @@
     atmosphere(state);
     task.hidden=pin.hidden=choices.hidden=true;
     if(!state)return;
-    task.hidden=!state.objective && !state.maxEnemies && !targets.length && !Object.keys(state.timers).length;
+    task.hidden=!state.objective && !state.scene && !state.maxEnemies && !targets.length && !Object.keys(state.timers).length;
     track.hidden=!state.questStatus;
     if(!track.hidden) {
       const n=state.visited.length;

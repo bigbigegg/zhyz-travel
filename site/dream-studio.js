@@ -28,7 +28,32 @@
     <div class="extColumns">
       <section id="extChat">
         <div class="extRow" style="flex-wrap:wrap"><strong id="extModeLabel"></strong>
-          <button id="extClear">清空对话</button>
+          <div class="extRow">
+            <button id="extMemory" aria-controls="extNotebook" aria-expanded="false">世界记忆</button>
+            <button id="extClear" title="清空对话和自动记录，保留手写设定">清空对话</button>
+          </div>
+        </div>
+        <div id="extNotebook" hidden>
+          <div class="extRow"><h3>世界记忆</h3><span id="extMemorySource"></span></div>
+          <p>仅房主可见。每次 AI 对话会参考手写设定、起始愿望和相关修改。当前要求优先。</p>
+          <div class="extRow"><label for="extBrief">长期设定</label><small id="extBriefLength"></small></div>
+          <textarea id="extBrief" rows="4" maxlength="480" autocomplete="off"
+            placeholder="写下想一直保留的设计原则、玩法偏好或世界观。"></textarea>
+          <div class="extRow">
+            <button id="extBriefSave">保存设定</button>
+            <button id="extJournalExport">导出手记</button>
+          </div>
+          <small>本房间回收、服务重启或换房主后失效。需要长期保存时请导出。请勿填写个人隐私。</small>
+          <section id="extOrigin"><h4>起始愿望</h4><p id="extOriginText"></p></section>
+          <div class="extRow"><h4 id="extJournalTitle">修改记录</h4>
+            <button id="extForget">忘记全部记忆</button>
+          </div>
+          <div id="extForgetBox" hidden>
+            <p>将清掉近期对话、设定和所有版本的自动记录。作品和草稿都会保留，回滚也无法找回记忆。</p>
+            <div class="extRow"><button id="extForgetConfirm">确认忘记</button><button id="extForgetCancel">取消</button></div>
+          </div>
+          <small>只记录产生有效改动的创作愿望，按版本保留最近 128 次。清空对话会移除自动记录，手写设定保留。</small>
+          <ol id="extJournal"></ol>
         </div>
         <div id="extScroll">
           <div id="extWelcome">
@@ -211,6 +236,24 @@
     #extModeLabel:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;
       box-shadow:0 0 12px #8ff6e4aa;border-radius:50%;margin:0 9px 2px 0}
     #extEditor #extClear{font-size:12px;background:transparent;padding:5px 10px}
+    #extEditor #extMemory{font-size:12px;padding:5px 10px;color:var(--mint)}
+    #extEditor #extMemory[aria-expanded=true]{background:#20504e}
+    #extEditor.readingMemory #extChat>:is(#extScroll,#extComposer,#extManual,#extFlightLive,#extRetry),
+    #extEditor.readingMemory #extClear{display:none}
+    #extNotebook{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 10px 12px 0;margin-top:12px;overscroll-behavior:contain}
+    #extNotebook .extRow{margin:12px 0 7px}
+    #extNotebook h4{margin:0;font-size:14px}
+    #extNotebook h3,#extNotebook label{color:var(--mint)}
+    #extNotebook small,#extNotebook p,#extMemorySource{color:var(--sub);font-size:13px}
+    #extEditor #extBrief{width:100%;box-sizing:border-box;resize:vertical;min-height:90px;background:#061924;
+      padding:11px;border:1px solid #4b787b;border-radius:9px;color:#f1fcff;font:inherit}
+    #extEditor #extBriefSave{background:var(--mint);color:#092f35}
+    #extEditor #extForget,#extEditor #extForgetConfirm{color:#ffc2ab}
+    #extOrigin,#extForgetBox{margin-top:16px;padding:14px;background:#183444;border-radius:10px}
+    #extNotebook #extOriginText{color:#e3fcf5;white-space:pre-wrap}
+    #extJournal{padding:0;list-style:none}
+    #extJournal li{padding:12px 0;border-top:1px solid var(--rim);white-space:pre-wrap}
+    #extJournal small{display:block;margin-top:4px}
     #extScroll,#extDraft{min-height:90px;overflow:auto;flex:1 1 auto;scrollbar-color:#51718666 transparent;overscroll-behavior:contain}
     #extScroll{margin-block:10px;padding-right:6px}
     #extWelcome{margin:clamp(12px,6vh,60px) 0 22px;max-width:35em}
@@ -519,6 +562,7 @@
   }
   function leave() {
     if(inventory.open())inventory.back();
+    closeMemory();
     window.__dreamGuide?.hide();
     panel.close();
     window.__gameMenu.resume();
@@ -528,13 +572,14 @@
       e.preventDefault();
       if (!e.repeat) {
         if (e.key === "Escape" && inventory.open()) inventory.back();
+        else if (e.key === "Escape" && notebook) closeMemory();
         else leave();
       }
     } else if (e.target === text && e.key === "Enter" && !e.shiftKey &&
                (mode.value !== "script" || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       if (!e.repeat) submit();
-    } else if (e.repeat && (e.key === "Enter" || e.code === "Space") && e.target !== text) {
+    } else if (e.repeat && (e.key === "Enter" || e.code === "Space") && e.target !== text && e.target !== $("extBrief")) {
       e.preventDefault();
     }
   }
@@ -594,7 +639,7 @@
     const sharing = $("extSharing"), diagnostics = chat && onlineChat && dreamDiagnostics;
     sharing.classList.toggle("diagnostics", diagnostics);
     if (chat && onlineChat) {
-      sharing.textContent = "模型会收到本轮原话、近期对话、脚本、地图目录、魔杖指向、场景和对局状态。" +
+      sharing.textContent = "模型会收到本轮原话、近期对话、世界记忆、脚本、地图目录、魔杖指向、场景和对局状态。" +
         (diagnostics ? "造梦师测试服已开启失败诊断。仅模型请求失败时，将上述内容和模型输出脱敏保存，最长 7 天。" : "") +
         "请勿输入密码或个人隐私。";
     } else if (chat) {
@@ -663,7 +708,9 @@
     inventory.sync(available() ? state : null);
     window.__dreamVoice?.sync(room, state);
     window.__dreamDebug?.sync(available() ? state.instance : null);
-    window.__roomDream?.sync(state, socket);
+    window.__roomDream?.sync(state, socket, selfId);
+    window.__dreamInteractions?.sync(state, socket);
+    window.__dreamEntities?.sync(state, selfId);
     window.__dreamHost?.sync(available() ? state.instance : null);
     $("dreamRooms").hidden = !state;
     $("extOpen").hidden = $("extHint").hidden = !available();
@@ -736,7 +783,7 @@
   }
   setInterval(guide, 150);
   const stages = {
-    ext_chat:"小愿正在整理你的愿望", ext_preview:"正在校验并模拟玩法", ext_publish:"正在发布到房间",
+    ext_memory:"正在同步世界记忆", ext_chat:"小愿正在整理你的愿望", ext_preview:"正在校验并模拟玩法", ext_publish:"正在发布到房间",
     ext_rollback:"正在恢复旧版本", ext_replay:"正在开始新一局", ext_disable:"正在停用玩法", ext_clear:"正在清空对话",
     request:"正在等待模型回复", received:"正在校验模型回复",
     repair:"正在请求模型修正回复", regenerate:"返回格式异常 · 正在自动重新生成一次", repaired:"正在重新校验"
@@ -783,6 +830,8 @@
       if (context.here) parts.push("所在位置 " + locationOf(context.here));
       if (context.target) parts.push("魔杖所指「" + context.target.label + "」");
       if (context.history) parts.push("最近 " + context.history + " 条消息");
+      if (context.hasBrief) parts.push("手写设定");
+      if (context.memory) parts.push(context.memory+" 条创作记录");
       if (context.source !== "new") parts.push(context.source === "draft" ? "未发布草稿" : "已发布玩法");
       recordStep("正在请求模型", "已将愿望发送给小愿，附带" + parts.join("、") + "。");
     } else if (next === "regenerate") {
@@ -796,7 +845,7 @@
   }
   function controls(busy) {
     for (const el of panel.querySelectorAll("button:not(#extClose):not(#extVoiceToggle),select,#extCapture")) el.disabled = busy;
-    text.readOnly = busy;
+    text.readOnly = $("extBrief").readOnly = busy;
     prompts();
     displayStatus();
     updateInput();
@@ -825,6 +874,7 @@
     finish(note, "", !!originalWish);
   }
   function resetEditor() {
+    closeMemory();
     panel.classList.remove("pointed");
     clearChat();
     finish("");
@@ -843,7 +893,7 @@
     if (!available() || pending) return;
     // Retain the unnormalized text only for this turn. Retries use submit() so
     // they respect the current wand target and the same one-request guard.
-    originalWish = cmd === "ext_chat" ? text.value : "";
+    if (cmd !== "ext_memory") originalWish = cmd === "ext_chat" ? text.value : "";
     if (!socket?.send(JSON.stringify([cmd, state.instance, state.revision, value]))) return fail("连接中断，请重试");
     pending = stage = cmd;
     failed = false;
@@ -918,12 +968,71 @@
   $("extRollback").onclick = () => send("ext_rollback", null);
   $("extReplay").onclick = () => { if(canReplay())send("ext_replay", null); };
   $("extDisable").onclick = () => send("ext_disable", null);
+  let notebook = null, memoryAction = "";
+  function closeMemory(){
+    notebook = null;
+    memoryAction = "";
+    panel.classList.remove("readingMemory");
+    $("extNotebook").hidden = $("extForgetBox").hidden = true;
+    $("extMemory").textContent = "世界记忆";
+    $("extMemory").setAttribute("aria-expanded","false");
+    $("extBrief").value = $("extOriginText").textContent = "";
+    $("extJournal").replaceChildren();
+  }
+  function showMemory(data){
+    notebook = data;
+    panel.classList.add("readingMemory");
+    $("extNotebook").hidden = false;
+    $("extForgetBox").hidden = true;
+    $("extMemory").setAttribute("aria-expanded","true");
+    $("extMemory").textContent = "返回对话";
+    $("extMemorySource").textContent = draft ? "当前草稿" : state.version ? "已发布 v"+state.version : "本房间";
+    $("extBrief").value = data.brief;
+    $("extBrief").oninput();
+    $("extOrigin").hidden = !data.origin;
+    $("extOriginText").textContent = data.origin?.request || "";
+    $("extJournalTitle").textContent = "修改记录 · "+data.edits.length;
+    $("extJournal").replaceChildren(...[...data.edits].reverse().map(e=>{
+      const row=document.createElement("li"), detail=document.createElement("small");
+      row.textContent=e.request;
+      detail.textContent="第 "+e.turn+" 次创作 · "+e.changes;
+      row.append(detail);
+      return row;
+    }));
+    $("extNotebook").scrollTop=0;
+  }
+  function memoryRequest(action, value){
+    if(pending || !available())return;
+    memoryAction=action;
+    send("ext_memory",value);
+  }
+  $("extMemory").onclick = () => notebook ? closeMemory() : memoryRequest("open",null);
+  $("extBrief").oninput = () => {
+    $("extBriefLength").textContent=$("extBrief").value.length+" / 480";
+  };
+  $("extBriefSave").onclick = () => memoryRequest("save",{brief:$("extBrief").value});
+  $("extForget").onclick = () => { $("extForgetBox").hidden=false; };
+  $("extForgetCancel").onclick = () => { $("extForgetBox").hidden=true; };
+  $("extForgetConfirm").onclick = () => memoryRequest("forget",{forget:true});
+  $("extJournalExport").onclick = () => {
+    if(!notebook)return;
+    const {origin,edits}=notebook;
+    const content=["OpenGameFramework · 世界记忆","长期设定",$("extBrief").value,
+      "起始愿望",origin?.request || "暂无","修改记录",
+      ...edits.map(e=>"第 "+e.turn+" 次创作　"+e.request+"\n"+e.changes)].join("\n\n");
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([content],{type:"text/plain;charset=utf-8"}));
+    link.download="世界记忆.txt";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
   $("extClear").onclick = () => send("ext_clear", null);
 
   const hooks = {"room.start":"玩法启用", "player.enter":"玩家加入", "player.leave":"玩家离开",
     "player.move":"玩家移动", "player.death":"玩家阵亡", "zone.enter":"进入房间",
     "zone.leave":"离开房间", "building.enter":"进入本层室内", "npc.spawn":"NPC 出现",
-    "quest.complete":"探索完成", "timer":"计时结束", "player.choice":"玩家选择","object.near":"靠近","npc.near":"靠近角色"};
+    "round.start":"回合开始","round.end":"回合结算","interaction.complete":"交互完成","faction.empty":"阵营无人存活",
+    "entity.destroyed":"实体被摧毁","entity.arrived":"实体抵达", "quest.complete":"探索完成", "timer":"计时结束", "player.choice":"玩家选择","object.near":"靠近","npc.near":"靠近角色"};
   const lights = {normal:"日光", night:"夜色", sunset:"黄昏", dream:"梦境"};
   const effects = {clear:"晴空", stars:"星雨", snow:"飘雪", rain:"下雨", fireflies:"萤火虫"};
   const particles = {heart:"爱心", star:"星形", diamond:"菱形", circle:"圆形", petal:"花瓣", polygon:"自绘"};
@@ -954,6 +1063,12 @@
     const place=kept ? "沿用原始定位点" : {here:"房主前方约 8 米",target:"魔杖命中点",fountain:"创美泉中心"}[a.origin];
     const offset=(a.offset || []).map((n,i)=>n ? (n<0 ? "西下北" : "东上南")[i]+Math.abs(n)+" 米" : "").filter(Boolean);
     return [place,...offset].join(" · ");
+  }
+  function attackText({attack}) {
+    if(!attack)return "";
+    const shot=attack.projectile;
+    return " · "+attack.range+" 米内每 "+attack.cooldown+" 秒攻击 "+attack.damage+" 点"+
+      (shot?" · 投射物 "+shot.speed+" 米/秒，命中半径 "+shot.radius+" 米":" · 瞬时命中");
   }
   function describe(a,keptOrigins) {
     switch (a.type) {
@@ -986,6 +1101,20 @@
       case "timer.start": return "开始计时「" + a.timer + "」" + a.seconds + " 秒";
       case "timer.interval": return "启动周期「" + a.timer + "」每 " + a.seconds + " 秒一次";
       case "timer.cancel": return "取消计时「" + a.timer + "」";
+      case "round.next": return "结算本轮，保留变量并等待下一轮";
+      case "item.create": return a.id+" · "+(a.at?"放在"+a.at:"交给"+a.faction+"一名成员")+" · 阵亡掉落";
+      case "interaction.create": return a.id+" · "+(a.faction||"所有人")+" · "+
+        ({take:"拾取",place:"放置",consume:"收走",use:"使用"})[a.op]+(a.item||"")+
+        (a.at?" · "+a.at:"")+" · "+a.range+" 米内按住 "+a.seconds+" 秒";
+      case "faction.create": return a.id+" · "+a.capacity+" 个席位"+(a.home?" · 出生于"+a.home:"")+
+        (a.respawn===false?" · 本轮不复活":"")+(a.enemies?" · 敌对 "+(a.enemies.join("、") || "无"):"")+attackText(a);
+      case "route.create": return a.id+" · "+a.stops.join(" → ");
+      case "entity.define": return a.id+" · "+(a.faction||"中立")+" · "+a.hp+" 生命 · 上限 "+a.limit+
+        (a.speed?" · "+a.speed+" 米/秒":"")+(a.lifetime?" · 存活 "+a.lifetime+" 秒":"")+attackText(a);
+      case "entity.spawn": return "生成 "+(a.count||1)+" 个"+a.id+" · "+(a.at||a.route)+
+        (a.reverse?" · 反向":"")+(a.patrol?" · 往返":"");
+      case "entity.damage": return a.id+" 每个扣 "+a.amount+" 生命";
+      case "entity.remove": return "移除全部"+a.id;
       case "wave.spawn": return locationOf(a)+" 尝试增援 "+a.count+" 名"+a.name+
         "，同时最多 "+a.maxAlive+" 名，存活 "+a.lifetimeSeconds+" 秒。同室追逐，接触扣 "+a.damage+" 血";
       case "wave.clear": return "清除感染者组「"+a.group+"」";
@@ -1012,11 +1141,11 @@
       if(a.type==="object.create" && a.name && a.id===rule.object)object=a.name;
       if(a.type==="npc.spawn" && a.name && a.group===rule.group)actor=a.name;
     }
-    const trigger=[rule.repeat ? "每次" : "首次",hooks[rule.when] || rule.when,
+    const trigger=[rule.when.startsWith("round.") ? "每次" : rule.repeat ? "每次" : "首次",hooks[rule.when] || rule.when,
       locationOf(script.sdk==="1" && /^(building|zone)\./.test(rule.when) ? {...script,zone:rule.zone} : rule),
       rule.when==="object.near" && "「"+object+"」"+rule.distance+" 米内",
-      rule.when==="npc.near" && "「"+actor+"」"+rule.distance+" 米内",rule.timer,choice].filter(Boolean).join(" ");
-    const conditions=(rule.if || []).map(c=>c.quest ?
+      rule.when==="npc.near" && "「"+actor+"」"+rule.distance+" 米内",rule.entity,rule.interaction,rule.faction,rule.timer,choice].filter(Boolean).join(" ");
+    const conditions=(rule.if || []).map(c=>c.alive ? c.alive+(c.value?"仍存活":"已全部消失") : c.quest ?
       ({inactive:"探索尚未开始",active:"探索进行中",complete:"探索已完成"})[c.quest] : c.var+" "+c.op+" "+c.value);
     return trigger+(conditions.length ? "，且 "+conditions.join("、") : "");
   }
@@ -1025,6 +1154,7 @@
     request:()=>available() && socket?.send(JSON.stringify(["ext_inventory",state.instance,state.revision,null])),
     fill(value) {
       if(!available() || pending)return;
+      closeMemory();
       mode.value=value===null ? "script" : "chat";
       text.value=value || "";
       mode.onchange();
@@ -1038,15 +1168,17 @@
     const props = changedProps || [], groups = changedGroups || [];
     const items = [];
     actions.forEach((action,index)=>{
+      const unit = action.type==="entity.define" && window.__dreamEntities?.preview(action,
+        actions.filter(a=>a.type==="faction.create"));
       const actor = action.type==="npc.spawn" && action.appearance;
       const flight = action.type==="building.transform" && action.appearance;
-      if (!flight && !actor && action.type!=="object.create") return;
+      if (!unit && !flight && !actor && action.type!=="object.create") return;
       let order = changedModels ? changedModels.indexOf(index) :
         flight ? -1 : actor ? groups.indexOf(action.group) : props.indexOf(action.id);
       if (!changedModels && actor && order>=0) order+=props.length;
-      const model = flight ? {kind:"flight",id:"flight_"+action.building,buildingName:wingName(action.building),
+      const model = unit || (flight ? {kind:"flight",id:"flight_"+action.building,buildingName:wingName(action.building),
         name:flight.name,parts:flight.parts} : actor ? {kind:"model",id:"npc_"+action.group,name:action.name || action.group,
-        height:actor.height,parts:actor.parts} : action;
+        height:actor.height,parts:actor.parts} : action);
       const priority=order>=0 || legacy ? (flight ? 0 : 1) : 2;
       items.push({model,order,priority,actor:!!actor});
     });
@@ -1104,6 +1236,12 @@
     if(source.format==="dream.world/v1")stats.unshift("世界 v"+source.version);
     if (objects.length) stats.push(new Set(objects.map(a=>a.id)).size+" 件造物");
     if (lines.length) stats.push(lines.length+" 句台词");
+    const teams=actions.filter(a=>a.type==="faction.create");
+    const types=actions.filter(a=>a.type==="entity.define");
+    if(teams.length)stats.push(teams.length+" 个阵营，共 "+teams.reduce((n,a)=>n+a.capacity,0)+" 个席位");
+    const interactions=actions.filter(a=>a.type==="interaction.create");
+    if(interactions.length)stats.push(interactions.length+" 种持续交互");
+    if(types.length)stats.push(types.length+" 种实体");
     if (summary.count) stats.push("最多 "+summary.count+" 名 NPC");
     if (summary.maxEnemies) stats.push("最多 "+summary.maxEnemies+" 名感染者");
     $("extStats").textContent = stats.join(" · ");
@@ -1122,7 +1260,8 @@
     for (const rule of rules) {
       const item = document.createElement("li");
       item.textContent = describeRule(rule,script) +
-        "\n" + rule.actions.map(a => "→ " + describe(a,summary.keptOrigins)).join("\n");
+        "\n" + rule.actions.map(a => "→ " + describe(a,summary.keptOrigins)+
+          (a.type==="route.create" && summary.routeMeters?.[a.id] ? " · 约 "+summary.routeMeters[a.id]+" 米" : "")).join("\n");
       list.append(item);
     }
     $("extScript").textContent = JSON.stringify(source, null, 2);
@@ -1131,7 +1270,7 @@
     $("extSidebar").scrollTop = 0;
     $("extMigration").textContent = !state.version ? "仅在当前房间生效" :
       "将替换当前玩法 v"+state.version+"。"+(summary.preserve ? "保留当前玩法进度。" :
-      "重新开始自定义玩法，保留玩家位置。");
+      teams.some(t=>t.home) ? "重新开始，按阵营分配出生点。" : "重新开始自定义玩法，保留玩家位置。");
     if(state.version && summary.preserve && actions.some(a=>a.type==="timer.interval" &&
         state.periods?.[a.timer] && state.periods[a.timer]!==a.seconds)) {
       $("extMigration").textContent += "周期按已走比例换算，不重刷首批。";
@@ -1154,7 +1293,25 @@
       const tag = message.at(-1);
       if (tag && typeof tag === "object" && Object.hasOwn(tag,"instance") && tag.instance !== state.instance) return;
     }
-    if (cmd === "ext_health") { window.__roomDream?.health?.(a,b,c); return; }
+    if (cmd === "ext_entities" && state?.scene && !state.finished && a === state.instance && b === state.revision) {
+      window.__dreamEntities?.frame(c);
+      return;
+    }
+    if (cmd === "ext_health") { window.__roomDream?.health?.(a,b,c); window.__dreamEntities?.health(a); return; }
+    if (cmd === "ext_memory") {
+      if(!available() || pending!=="ext_memory" || a!==state.instance || b!==state.revision)return;
+      if(memoryAction==="forget"){
+        timeline.replaceChildren();
+        ideas=[];
+        originalWish="";
+        clarifying=false;
+        draftTrace=null;
+      }
+      if(memoryAction)showMemory(c);
+      finish(memoryAction==="save" ? "设定已保存，下次 AI 对话会参考。" :
+        memoryAction==="forget" ? "记忆已清除，玩法和草稿保持不变。" : "", "", true);
+      return;
+    }
     if (cmd === "ext_inventory") {
       if(available())inventory.receive(a,b,c,detail);
       return;
@@ -1179,12 +1336,13 @@
       resetEditor();
       render();
     }
+    if (cmd === "ext_error" && pending==="ext_memory") return finish(a,"",true);
     if (cmd === "ext_error") return fail(a);
     if (a === state?.revision && available()) {
       if (cmd === "ext_progress" && pending === "ext_chat") progress(b, c);
       if (cmd === "ext_cleared" && pending === "ext_clear") {
         clearChat();
-        finish("已清空，当前房间的玩法保持不变");
+        finish("已清空对话与自动记录，保留手写设定和已发布玩法");
       }
       if (cmd === "ext_reply" && pending === "ext_chat") {
         text.value = "";
@@ -1229,6 +1387,7 @@
       const after = changed && available() ? window.__dreamDebug?.begin(room, state, a, socket) : null;
       state = a;
       if (changed) {
+        closeMemory();
         if (recovery) {
           recordStep("发布未完成", b.join("，"), draftTrace);
         } else if (pending === "ext_publish" && a.version) {

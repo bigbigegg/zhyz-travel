@@ -1,4 +1,5 @@
 """Room editor. Local exploration grammar, or opt-in OpenAI-compatible chat model."""
+import asyncio
 import json
 import re
 from copy import deepcopy
@@ -191,7 +192,7 @@ async def preview(request, current, *, local_client=False):
             raise ValueError("尚未配置模型服务")
     if len(json.dumps(script, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_SCRIPT_BYTES:
         raise ValueError("脚本过长，请将去除缩进后的 JSON 缩短至 48 KiB 内")
-    return validate(script)
+    return await asyncio.to_thread(validate, script)
 
 
 def validate(script):

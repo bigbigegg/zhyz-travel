@@ -128,7 +128,7 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         events = [reply[0] for reply in replies]
         self.assertNotIn("df_init", events)
         info = replies[events.index("room_info")]
-        self.assertEqual(info[1:6], [rid, "dream", "造梦师", 6, "测试"])
+        self.assertEqual(info[1:6], [rid, "dream", "造梦师", 10, "测试"])
         self.assertEqual(info[6:], replies[events.index("room_members")][2:4])
         init = replies[events.index("ext_init")]
         self.assertEqual(init[1], rid)
@@ -190,6 +190,106 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
         await self.last("pong", ws)
         async with self.hub.lock:
             await bridge.tick(self.hub, self.room)
+
+    async def test_round_inputs_and_player_custody(self):
+        peers = [self.host]
+        for _ in range(9):
+            peer = await self.connect(same_browser=True)
+            await self.join(peer,self.rid)
+            peers.append(peer)
+        script = json.loads((Path(__file__).parents[1]/"docs/verification/rounds.json").read_text())
+        await asyncio.to_thread(builder.validate, script)  # Cold map compilation can exceed the WS test timeout.
+        view = await self.publish({"script":script})
+        self.assertEqual(view["scene"]["activity"]["round"],1)
+        await self.tick()
+        members = self.hub._room_players(self.rid)
+        ids = [p.id for p in members]
+        def game():
+            return self.rt.active.state.scene
+
+        async def hold(ws, key, seconds):
+            for _ in range(seconds*5+1):
+                await self.send("ext_interact",dict(round=1,id=key),ws)
+                await ws.send_json(["ping",1])
+                await self.last("pong",ws)
+                await self.tick()
+                await asyncio.sleep(.2)
+            await self.send("ext_interact",dict(round=1,id=None),ws)
+            await self.tick()
+
+        x,z = game().defs.sites["中轴路"]
+        for ws in peers[:3]:
+            await self.move(ws,(x,.12,z))
+        self.assertEqual(game().session.items["能量核心"].holder,ids[0])
+        lives = self.room.mode_state["dream_health"]
+        lives[ids[0]].hp = 1
+        for pid in ids[:2]:
+            lives[pid].protected_until = 0
+        await self.tick()
+        self.assertEqual(lives[ids[0]].hp,0)
+        self.assertEqual(lives[ids[0]].revive_at,0)
+        self.assertEqual(game().session.items["能量核心"].state,"loose")
+        await self.move(peers[1],(x+30,.12,z))
+        await hold(peers[2],"拾取核心",1)
+        self.assertEqual(game().session.items["能量核心"].holder,ids[2])
+        await hold(peers[2],"中轴路部署",3)
+        self.assertEqual(lives[ids[0]].hp,0)
+        self.assertEqual(game().session.items["能量核心"].state,"placed")
+        self.assertEqual(set(self.rt.active.state.timers),{"触发"})
+        await self.move(peers[2],(x+30,.12,z))
+        await self.move(peers[1],(x,.12,z))
+        await hold(peers[1],"解除部署",5)
+        await self.tick()
+        self.assertEqual(game().session.number,2)
+        self.assertEqual(lives[ids[0]].hp,100)
+        self.assertEqual(self.rt.active.state.vars["防守分"],1)
+        self.assertEqual(game().session.items["能量核心"].holder,ids[0])
+        await self.send("ext_interact",dict(round=1,id="中轴路部署"))
+        await self.tick()
+        self.assertFalse(game().session.holds)
+        await peers[-1].send_json(["ping",1])
+        messages = await self.read_until(peers[-1],"pong")
+        states = [msg[2] for msg in messages if msg[0]=="ext_state"]
+        self.assertEqual(states[-1]["vars"]["防守分"],1)
+        self.assertEqual(states[-1]["scene"]["activity"]["round"],2)
+
+    async def test_entity_ten_seats_late_join_and_replay(self):
+        attack = dict(range=15, damage=25, cooldown=1)
+        script = dict(sdk="2", title="夺旗", vars={}, rules=[
+            dict(when="room.start", actions=[
+                dict(type="faction.create", id="甲", color="#112233", capacity=5, attack=attack),
+                dict(type="faction.create", id="乙", color="#bb0022", capacity=5, attack=attack),
+                dict(type="entity.define", id="旗帜", faction="乙", hp=25, limit=1),
+                dict(type="entity.spawn", id="旗帜", at="西门")]),
+            dict(when="entity.destroyed", entity="旗帜", actions=[dict(type="finish", text="夺旗成功")])])
+        first = await self.publish({"script": script})
+        self.assertEqual(len(first["scene"]["units"]), 1)
+        for _ in range(9):
+            other = await self.connect(same_browser=True)
+            init = await self.join(other, self.rid)
+            self.assertEqual(len(init["scene"]["teams"]), len(self.hub._room_players(self.rid)))
+        self.rt.active.state.scene.next_frame = 0
+        await self.tick()
+        frame = await self.last("ext_entities", other)
+        self.assertEqual(frame[1:4], [self.rid, self.rt.instance, self.rt.revision])
+        self.assertEqual(sorted(frame[4]["teams"].values()), sorted(["甲"]*5+["乙"]*5))
+        self.assertEqual(self.hub.rooms[0].extension_npcs, [])
+        self.room.mode_state["dream_health"][self.room.owner_id].protected_until = 0
+        _, _, x, z, *_ = first["scene"]["units"][0]
+        await self.move(self.host, (x, .12, z))
+        await self.tick()
+        final = (await self.last("ext_state"))[2]
+        self.assertTrue(final["finished"])
+        self.assertEqual(final["scene"]["units"], [])
+        self.assertEqual(final["objective"], "夺旗成功")
+        self.assertEqual((await self.last("ext_state", other))[2]["scene"], final["scene"])
+        self.rt.next_change = 0
+        await self.send("ext_replay")
+        await self.tick()
+        new = (await self.last("ext_state"))[2]
+        self.assertFalse(new["finished"])
+        self.assertEqual(new["scene"]["units"], first["scene"]["units"])
+        self.assertNotEqual(new["scene"]["run"], first["scene"]["run"])
 
     async def test_room_scope_and_late_join(self):
         other, peer = await self.connect(), await self.connect()
@@ -953,6 +1053,100 @@ class ExtensionSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(again[2]["vars"], {"来访": 2})
             self.assertEqual(again[3], ["来访2次"])
             self.assertIn(again[4:], ([], [[]]))
+
+    async def test_world_memory_is_private_recalled_and_versioned(self):
+        peer = await self.connect()
+        await self.join(peer, self.rid)
+        await self.move(self.host, [0,0,0])
+        target = dict(label="广场", point=[2,0,0], npc=None, terrain=None)
+        note = "保持童话氛围，角色不用武器"
+        await self.send("ext_memory", dict(brief=note), peer)
+        self.assertIn("房主", (await self.last("ext_error", peer))[2])
+        await self.send("ext_memory", dict(brief=note))
+        reply = await self.last("ext_memory")
+        self.assertEqual(reply[2:4], [self.rt.instance, 0])
+        self.assertEqual(reply[4], dict(brief=note, origin=None, edits=[]))
+        await self.send("ext_memory",dict(brief="x"*481))
+        await self.last("ext_error")
+        self.assertEqual(self.rt.brief,note)
+        contexts = []
+
+        async def model(config,messages):
+            ctx = json.loads(messages[1]["content"])
+            contexts.append(ctx)
+            if ctx["request"].startswith("问"):
+                return dict(answer="可以继续聊",suggestions=[],script=None)
+            return self.ramp_reply(4 if not ctx["current"] else 8)
+
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+             patch.object(bridge.provider, "complete", side_effect=model):
+            wish = "给萤火虫留一条归途，在这里建玻璃坡"
+            first = await self.chat(wish,target)
+            self.assertEqual(contexts[-1]["worldMemory"]["brief"],note)
+            self.assertNotIn(note,str(first))
+            await self.send("ext_publish",first[3])
+            await self.tick()
+            published = await self.last("ext_state")
+            self.assertNotIn(note,str(published))
+            self.assertNotIn(wish,str(published))
+            self.assertEqual(await self.last("ext_state",peer),published)
+            for i in range(8):
+                await self.chat(f"问候 {i}",event="ext_reply")
+            edit = await self.chat("把之前的坡加宽至八米")
+            ctx = contexts[-1]
+            self.assertEqual(len(ctx["history"]),12)
+            self.assertNotIn(wish,str(ctx["history"]))
+            self.assertEqual(ctx["worldMemory"]["origin"]["request"],wish)
+            self.assertEqual(ctx["current"],first[5])
+            self.assertEqual(self.rt.active.journal.edits,())
+            await self.send("ext_memory")
+            draft = (await self.last("ext_memory"))[4]
+            self.assertIn("4→8", draft["edits"][0]["changes"])
+            self.rt.next_change = 0
+            await self.send("ext_publish",edit[3])
+            await self.tick()
+            await self.last("ext_state")
+            self.assertEqual(len(self.rt.active.journal.edits),1)
+            self.rt.next_change = 0
+            await self.send("ext_rollback")
+            await self.tick()
+            await self.last("ext_state")
+            await self.chat("问最初的愿望是什么",event="ext_reply")
+            ctx = contexts[-1]
+            self.assertEqual(ctx["worldMemory"]["origin"]["request"],wish)
+            self.assertEqual(ctx["worldMemory"]["edits"],[])
+            self.assertEqual(ctx["history"],[])
+            self.assertEqual(ctx["current"],first[5])
+            await self.send("ext_clear")
+            await self.last("ext_cleared")
+            await self.send("ext_memory")
+            self.assertEqual((await self.last("ext_memory"))[4],dict(brief=note,origin=None,edits=[]))
+            await self.send("ext_memory",dict(forget=True))
+            await self.last("ext_memory")
+            await self.chat("问刚才",event="ext_reply")
+            self.assertNotIn("worldMemory",contexts[-1])
+            self.assertEqual(contexts[-1]["current"],first[5])
+
+    async def test_memory_erasure_and_failed_proposal_do_not_mutate_drafts(self):
+        await self.move(self.host, [0,0,0])
+        target = dict(label="广场", point=[2,0,0], npc=None, terrain=None)
+        with patch.object(bridge.provider, "configured", return_value=object()), \
+             patch.object(bridge.provider, "complete",side_effect=[
+                 self.ramp_reply(),self.ramp_reply(99),self.ramp_reply(99)]):
+            first = await self.chat("造一条玻璃坡",target)
+            remembered = self.rt.journal()
+            await self.chat("改成九十九米宽",event="ext_error")
+            self.assertIs(self.rt.journal(), remembered)
+            self.assertIsNotNone(remembered.origin)
+            await self.send("ext_memory",dict(forget=True))
+            await self.last("ext_memory")
+            self.assertIsNone(self.rt.journal().origin)
+            self.assertFalse(self.rt.dialogue)
+            self.assertEqual(self.rt.draft[1],first[3])
+            await self.send("ext_publish",first[3])
+            await self.tick()
+            await self.last("ext_state")
+            self.assertIsNone(self.rt.journal().origin)
 
     async def test_wand_chat_draft_followup_publish_and_clear(self):
         """Use the actual model HTTP adapter with local DeepSeek-compatible responses."""

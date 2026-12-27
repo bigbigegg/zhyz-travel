@@ -8,14 +8,15 @@ from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from . import encounters, flight, walking, world
+from . import encounters, entities as simulation, flight, interactions, navigation, walking, world
 
 REGIONS = ("building.enter", "zone.enter", "zone.leave")
 EVENTS = ("room.start", "player.enter", "player.leave", "player.death", *REGIONS,
-          "timer", "player.choice", "object.near", "npc.near", "quest.complete")
+          "timer", "player.choice", "object.near", "npc.near", "quest.complete", *simulation.EVENTS, *interactions.EVENTS)
 OPS = {"==": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
        "<": operator.lt, "<=": operator.le}
 ACTIONS = {
+    **simulation.ACTIONS,
     "building.transform": ("building", "form", "motion"),
     "set": ("var", "value"), "add": ("var", "value"),
     "timer.start": ("timer", "seconds"), "timer.cancel": ("timer",),
@@ -33,7 +34,7 @@ ACTIONS = {
     "object.create": ("id", "kind", "height", "origin"),
     "object.remove": ("id",),
 }
-OPTIONAL = {"npc.spawn": ("zone", "name", "appearance"), "objective": ("building", "floor", "zone"),
+OPTIONAL = {**simulation.OPTIONAL, "npc.spawn": ("zone", "name", "appearance"), "objective": ("building", "floor", "zone"),
             "object.create": ("offset", "name"), "atmosphere": ("particle",),
             "building.transform": ("appearance",)}
 MAX_NPCS = 30
@@ -354,6 +355,7 @@ class Plan:
     world: dict | None = None
     quest: dict | None = None
     max_enemies: int = 0
+    definitions: simulation.Definitions | None = None
     intervals: dict = field(default_factory=dict)
     flights: tuple[str, ...] = ()
     flight_appearances: dict[str, dict] = field(default_factory=dict)
@@ -434,7 +436,7 @@ class Plan:
         return structure(self) == structure(other)
 
 
-def compile_script(script):
+def compile_script(script, *, terrain=navigation.CAMPUS):
     _fields(script, ("sdk", "title", "vars", "rules"), ("maxActionsPerTick",))
     _integer(script.get("maxActionsPerTick", 384), 1, 384)
     variables, rules = script["vars"], script["rules"]
@@ -467,6 +469,11 @@ def compile_script(script):
             optional += ("zone",)
         elif event in ("timer", "player.choice"):
             required += ("timer" if event == "timer" else "choice",)
+        elif event in interactions.EVENTS:
+            if interactions.EVENTS[event]:
+                required += (interactions.EVENTS[event],)
+        elif event in simulation.EVENTS:
+            required += ("entity",)
         elif event == "object.near":
             required += ("object", "distance")
         elif event == "npc.near":
@@ -494,6 +501,11 @@ def compile_script(script):
                 if cond["quest"] not in ("active", "inactive", "complete"):
                     raise ValueError("未知的探索任务状态")
                 needs_quest = True
+                continue
+            if isinstance(cond, dict) and cond.keys() == {"alive", "value"}:
+                _identifier(cond["alive"])
+                if type(cond["value"]) is not bool:
+                    raise ValueError("alive 条件的 value 必须为布尔值")
                 continue
             _fields(cond, ("var", "op", "value"))
             if _identifier(cond["var"]) not in variables or type(cond["op"]) is not str or cond["op"] not in OPS:
@@ -679,12 +691,16 @@ def compile_script(script):
     if cleared - waves.keys() or waves.keys() & groups.keys():
         raise ValueError("请使用独立且已声明的感染者组名")
     max_enemies = sum(w["maxAlive"] for w in waves.values())
+    definitions = simulation.compile_definitions(rules, actions, model_costs, terrain)
+    reserved = definitions.capacity if definitions else 0
     if max_enemies > encounters.MAX_ALIVE:
         raise ValueError("所有组活跃感染者总数最多 10")
     if sum(model_costs.values()) > MAX_MODEL_PARTS:
         raise ValueError(f"房间内所有模型展开后最多 {MAX_MODEL_PARTS} 个部件（含机体、NPC 和造物）")
     if near:
         _validate_near(rules, actions, near)
+    if reserved and sum(groups.values()) + max_enemies + reserved > MAX_NPCS:
+        raise ValueError(f"实体 limit 之和 {reserved} 加上 NPC 和感染者 {sum(groups.values())+max_enemies} 超过 30，请降低 limit")
     if len(timers) > 8 or sum(groups.values()) + max_enemies > MAX_NPCS:
         raise ValueError("最多 8 个计时器，各组 NPC 总数最多 30")
     offsets, count = {}, 0
@@ -692,12 +708,12 @@ def compile_script(script):
         offsets[group] = count
         count += size
     # Copy only after strict depth and size validation. Action keys stay stable across text edits.
-    script, actions, quest = deepcopy((script, actions, quest))
+    script, actions, quest, definitions = deepcopy((script, actions, quest, definitions))
     # The plan owns the validated models. Keep only clocks in per-tick state.
     looks = {a["building"]: a["appearance"] for a in actions.values()
              if a["type"] == "building.transform" and "appearance" in a}
     return Plan(script, locations, handlers, actions, points, offsets, count, tuple(near),
-                quest=quest, max_enemies=max_enemies, intervals=intervals, flights=tuple(flights),
+                quest=quest, definitions=definitions, max_enemies=max_enemies, intervals=intervals, flights=tuple(flights),
                 flight_appearances=looks)
 
 
@@ -727,6 +743,7 @@ class State:
     routes: dict | None = None
     particle: dict | None = None
     atmosphere_key: tuple | None = None
+    scene: simulation.Scene | None = None
 
     def atmosphere(self, key, action):
         self.atmosphere_key = key
@@ -743,7 +760,8 @@ class State:
                      self.placements.copy(), {k: v.copy() for k, v in self.enemies.items()},
                      self.serial, self.waves, self.positions.copy(), self.visited.copy(), self.quest_status,
                      self.flight_started.copy(), self.routes.copy() if self.routes is not None else None,
-                     deepcopy(self.particle) if self.particle else None, self.atmosphere_key)
+                     deepcopy(self.particle) if self.particle else None, self.atmosphere_key,
+                     self.scene.copy() if self.scene else None)
 
 
 def migrate(old, new, state, now):
@@ -768,6 +786,8 @@ def dispatch(plan, state, events, now, *, voices=None):
         return []
     if state.routes is None:
         prepare_walks(plan, state)
+    if plan.definitions and not state.scene:
+        state.scene = simulation.Scene(plan.definitions)
     if not state.vars:
         state.vars.update(plan.script["vars"])
     if len(events) > 64:
@@ -779,6 +799,15 @@ def dispatch(plan, state, events, now, *, voices=None):
     clocks = [("timer", None, None, None, k) for _, k in due]
     # A last room visited at the deadline wins over reinforcement in this tick.
     pending = deque(list(events) + clocks if plan.quest else clocks + list(events))
+    if state.scene:
+        state.scene.expire(now)
+        # Resolve simultaneous signals by authored rule order, independent of
+        # which actor the simulation happened to update first.
+        def priority(signal):
+            return next((i for i in plan.handlers.get(signal[0], ())
+                         if plan.script["rules"][i].get(interactions.EVENTS.get(signal[0], "entity")) == signal[4]), len(plan.script["rules"]))
+        pending.extendleft(reversed(sorted(state.scene.events, key=priority)))
+        state.scene.events.clear()
     skip_entry = None
     while pending:
         event, building, floor, zone, key = pending.popleft()
@@ -810,7 +839,12 @@ def dispatch(plan, state, events, now, *, voices=None):
                 continue
             if event in ("object.near", "npc.near") and (near_name(rule), rule["distance"]) != key:
                 continue
-            if not all(state.quest_status == c["quest"] if "quest" in c else
+            if event in interactions.EVENTS and rule.get(interactions.EVENTS[event]) != key:
+                continue
+            if event in simulation.EVENTS and rule["entity"] != key:
+                continue
+            if not all(state.scene.alive(c["alive"]) == c["value"] if "alive" in c else
+                       state.quest_status == c["quest"] if "quest" in c else
                        OPS[c["op"]](state.vars[c["var"]], c["value"]) for c in rule.get("if", ())):
                 continue
             if not rule.get("repeat", False):
@@ -820,7 +854,24 @@ def dispatch(plan, state, events, now, *, voices=None):
                 raise ValueError("单次更新动作过多")
             for j, action in enumerate(rule["actions"]):
                 kind = action["type"]
-                if kind == "building.transform":
+                if kind in simulation.DEFINITIONS:
+                    continue  # Validated declarations are available to every rule.
+                if kind == "round.next":
+                    if not state.scene.session.running:
+                        break
+                    state.scene.session.reset(state.scene)
+                    state.timers.clear()
+                    state.options.clear()
+                    state.fired.intersection_update(plan.handlers.get("room.start", ()))
+                    # Settle scores now, even if a departure prevents another start.
+                    pending.clear()
+                    pending.append(("round.end", None, None, None, None))
+                    break
+                if kind in simulation.ACTIONS:
+                    notice = state.scene.apply(action, now)
+                    if notice and len(messages) < 8:
+                        messages.append(notice)
+                elif kind == "building.transform":
                     state.flight_started.setdefault(action["building"], now)
                 elif kind in ("set", "add"):
                     var = action["var"]
@@ -876,10 +927,20 @@ def dispatch(plan, state, events, now, *, voices=None):
                     state.objective = (i, j)
                     if kind == "finish":
                         state.finished = True
+                        if state.scene:
+                            state.scene.events.clear()
+                            state.scene.shots.clear()
+                            state.scene.projectiles.clear()
+                            state.scene.impacts.clear()
+                            if state.scene.session:
+                                state.scene.session.holds.clear()
+                                state.scene.session.offers.clear()
                         state.enemies.clear()
                         state.timers.clear()
                         state.options.clear()
                         return messages
+            if rule["actions"][-1]["type"] == "round.next":
+                break
         quest = plan.quest
         if event == "zone.enter" and quest and state.quest_status == "active":
             if ((building, floor) == (quest["building"], quest["floor"])
@@ -991,6 +1052,8 @@ def snapshot(plan, state, now):
                 terrain=[platform.copy() for platform in state.terrain.values()], overhead=overhead(state),
                 props=[walking.snapshot(_copy_prop(prop), now) for prop in state.props.values()],
                 light=state.light, weather=state.weather, options=[o.copy() for o in state.options])
+    if state.scene:
+        view["scene"] = state.scene.snapshot(now)
     if state.particle:
         view["particle"] = deepcopy(state.particle)
     if state.flight_started:
@@ -1088,6 +1151,8 @@ def simulate(plan, *, anchor=_UNPLACED, target=_UNPLACED, placements=None):
     result = dict(spawned=len(entities(plan, state)), finished=state.finished, fired=len(state.fired))
     if plan.quest:
         result.update(visited=len(state.visited), goal=plan.quest["count"], questStatus=state.quest_status)
+    if state.scene:
+        result["entities"] = len(state.scene.units)
     if plan.max_enemies:
         result.update(waves=state.waves, spawnedEnemies=state.serial)
     return result
