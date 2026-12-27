@@ -86,6 +86,8 @@ def position(prop, now):
 
 def snapshot(item, now):
     """Project a private copy at send time, stripping server clock values."""
+    if "animation" in item:
+        item["elapsedMs"] = max(0, int((now - item.pop("_start")) * 1000))
     if "_path" in item:
         item["x"], item["y"], item["z"] = position(item, now)
         path = item.pop("_path")

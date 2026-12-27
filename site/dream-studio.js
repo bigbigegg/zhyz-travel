@@ -1077,7 +1077,7 @@
         const motion = {spin:"自转",float:"上下浮动",floatSpin:"浮动并自转",walk:"来回走动"}[a.motion];
         const parts = a.parts?.reduce((n,p) => n+(p.radial || 1),0);
         return ["放置「"+(a.name || a.id)+"」 · "+objectPlace(a,keptOrigins), "高 "+a.height+" 米",
-          parts ? parts+" 个部件" : "便便 · "+colorLabel(a.color), motion, a.bubbles && "冒泡"].filter(Boolean).join(" · ");
+          parts ? parts+" 个部件" : "便便 · "+colorLabel(a.color), motion, a.animation && a.animation.tracks.length+" 个关节，"+window.__dreamModel.timing(a.animation), a.bubbles && "冒泡"].filter(Boolean).join(" · ");
       }
       case "object.remove": return "移除物体「" + a.id + "」";
       case "terrain.create": {

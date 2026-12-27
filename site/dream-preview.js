@@ -62,7 +62,7 @@
     return camera;
   }
 
-  function draw(canvas,item,angle) {
+  function draw(canvas,item,angle,time) {
     const kit=window.__campusMobKit;
     const renderer=window.__campusWorld?.dreamCaptureSource?.()?.renderer;
     if(!kit || !renderer || renderer.getContext().isContextLost())return false;
@@ -72,9 +72,10 @@
     const pixels=new Uint8Array(width*height*4);
     try {
       // The normalized span is just a camera scale. Flight bodies have no authored height.
-      const mesh=item.kind==="flight" ? window.__dreamModel.build(kit,{...item,fit:"span",height:5}).mesh :
-        item.kind==="poop" ? window.__dreamProps.sculpture(kit,item.height,item.color) :
-        window.__dreamModel.build(kit,item).mesh;
+      const {mesh,pose}=item.kind==="flight" ? window.__dreamModel.build(kit,{...item,fit:"span",height:5}) :
+        item.kind==="poop" ? {mesh:window.__dreamProps.sculpture(kit,item.height,item.color)} :
+        window.__dreamModel.build(kit,item);
+      pose?.(time);
       mesh.name="DreamProp-"+item.id;
       // The camera buttons refer to the sculpture, independent of room heading.
       scene.add(mesh);
@@ -126,6 +127,8 @@
       #extEditor #extModels button{padding:4px 7px;font-size:12px;min-width:27px}
       #extEditor #extModels header button{font-size:16px;line-height:1.05}
       #extEditor #extModels button[aria-pressed=true]{background:#216059;color:#c1fff2;border-color:#87f3d887}
+      #extModels label{display:flex;align-items:center;gap:10px;padding:4px 12px 12px;font-size:12px}
+      #extModels input[type=range]{flex:1;min-width:0;accent-color:var(--mint)}
       #extModels output{display:block;padding:12px;color:var(--sub);font-size:12px}
     `);
     const header=element("header"), title=element("strong"), nav=element("div"), counter=element("span");
@@ -153,9 +156,15 @@
     }));
     controls.append(...buttons);
     foot.append(stats,controls);
-    host.replaceChildren(css,header,canvas,note,foot);
+    const timeline=element("label"),scrub=element("input"),stamp=element("small");
+    scrub.type="range";scrub.min=0;scrub.max=1000;scrub.value=0;
+    scrub.setAttribute("aria-label","预览动作进度");
+    scrub.oninput=()=>render();
+    timeline.append("动作预览",scrub,stamp);
+    host.replaceChildren(css,header,canvas,note,foot,timeline);
     function switchItem(step) {
       index=(index+step+items.length)%items.length;
+      scrub.value=0;
       if(items[index].kind==="flight")view=1;
       render();
     }
@@ -170,7 +179,14 @@
       buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===view)));
       canvas.setAttribute("aria-label",label+" · "+views[view][0]+"预览");
       try {
-        canvas.hidden=!draw(canvas,item,flight && view===1 ? 62 : views[view][1]);
+        timeline.hidden=!item.animation;
+        const clip=item.animation, delay=clip?.delay??0;
+        const seconds=clip ? window.__dreamModel.duration(clip)+delay : 0;
+        const time=seconds*Number(scrub.value)/1000;
+        const beat=clip?.bpm ? " · "+((time-delay)*clip.bpm/60).toFixed(1)+" 拍" : "";
+        stamp.textContent=time.toFixed(2)+" / "+Number(seconds.toFixed(2))+" 秒"+(time<delay?" · 等待":beat);
+        if(clip)stats.textContent+=" · "+window.__dreamModel.timing(clip);
+        canvas.hidden=!draw(canvas,item,flight && view===1 ? 62 : views[view][1],time);
       } catch {
         canvas.hidden=true;
       }

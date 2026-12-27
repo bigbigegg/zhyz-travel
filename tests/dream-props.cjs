@@ -283,3 +283,64 @@ close(pet.position.x,x);
 sync([]);
 assert.equal(frames.size,0);
 console.log("Dream walk: shared piglet, diagonal gait, timed turns and late join passed");
+
+// A nested rigid arm on a rotating base. Use the live Three buffers for picking.
+const arm={...model,height:2,elapsedMs:1000,parts:[
+  {...part,at:[0,1,0],size:[.1,2,.1],joint:"base"},
+  {...part,at:[1,1,0],size:[.2,.2,.2],joint:"hand",finish:"glass"}],
+  animation:{seconds:2,tracks:[
+    {id:"hand",parent:"base",pivot:[0,1,0],keys:[[0,0,0,0],[1,0,0,90]]},
+    {id:"base",pivot:[0,0,0],keys:[[0,0,0,0],[1,0,0,90]]}]}};
+sync([arm]);
+const armMesh=kit.scene.children[0],hand=armMesh.children[0];
+const centerOf=m=>bounds(m).getCenter(new V());
+close(centerOf(armMesh).x,-1);
+close(centerOf(hand).x,-2);
+close(centerOf(hand).y,0);
+assert.equal(ray(-2,0)[0].object,hand);
+const posedHand=hand.geometry.attributes.position.array.slice();
+function poseAfter(dt) {
+  clock+=dt;
+  const fn=frames.get(frame);
+  frames.clear();
+  fn(clock);
+}
+poseAfter(1000);
+close(centerOf(hand).x,1);
+close(centerOf(hand).y,1);
+assert.equal(ray(-2,0).length,0);
+poseAfter(1000);
+assert.deepEqual(hand.geometry.attributes.position.array,posedHand,"rotation uses the rest mesh without drift");
+sync([{...arm,animation:{...arm.animation,loop:false},elapsedMs:0}]);
+poseAfter(2500);
+assert.equal(frames.size,0,"one-shot clip stops requesting renders");
+sync([]);
+assert.equal(kit.scene.children.length,0);
+console.log("Dream animation: parent transforms, glass, picking, late joins, loops and cleanup passed");
+
+const rhythm={beats:8,bpm:120,tracks:[
+  {id:"hand",pivot:[0,1,0],keys:[[0,0,0,0],[1,0,0,60],[2,0,0,0]],
+   limits:[[0,0],[0,0],[0,120]],blend:[[0,0,0,0],[.5,0,0,120],[0,0,0,0]]},
+  {id:"base",pivot:[0,0,0],keys:[[0,0,0,0],[1,0,0,0]]}]};
+const trio=[0,.5,1].map((delay,id)=>({...arm,id:"act"+id,elapsedMs:500,animation:{...rhythm,delay}}));
+assert.equal(window.__dreamModel.duration(rhythm),4);
+assert.equal(sync(trio),3);
+function checkHands(activeIndex){
+  for(const [i,mesh] of kit.scene.children.entries()){
+    const p=centerOf(mesh.children[0]);
+    close(p.x,i===activeIndex?0:1);
+    close(p.y,i===activeIndex?2:1);
+  }
+}
+checkHands(0);
+poseAfter(500);
+checkHands(1);
+poseAfter(500);
+checkHands(2);
+poseAfter(3000);
+checkHands(0);
+sync(trio.map(item=>({...item,elapsedMs:5500})));
+checkHands(2);
+sync([]);
+assert.equal(frames.size,0);
+console.log("Dream rhythm: blended poses, three offsets, shared beat, resync and loop passed");

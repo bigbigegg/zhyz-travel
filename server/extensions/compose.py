@@ -11,7 +11,7 @@ MAX_OPS = MAX_RULES * MAX_ACTIONS
 MAX_BATCH = 35
 # Branch-specific SDK fields plus model-only placement hints resolved by conversation.
 _EXTRA = {"npc.spawn": ("origin",),
-          "object.create": ("parts", "motion", "yaw", "bubbles", "color", "viewOffset", "relativeTo")}
+          "object.create": ("parts", "motion", "animation", "yaw", "bubbles", "color", "viewOffset", "relativeTo")}
 
 
 def _copy(value):

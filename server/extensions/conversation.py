@@ -77,7 +77,13 @@ suggestions 给0至3个不同的简短选项，每条80字内。script 是完整
 • 用魔法棒指着“它”要求开口，按 scene.target.object 关联已有造物的 id，用角色显示名作 name，保留外观和位置。靠近造物时说话用 object.near。靠近真实 NPC 欢迎时另写 {"when":"npc.near","group":"岗亭","distance":4,"actions":[{"type":"voice.say","name":"保安","voice":"male","text":"欢迎来到校园！"}]}，group 必须对应 npc.spawn，distance 整数1至30米，重复触发加 repeat=true。指向已有 NPC 按 scene.target.group 找原组。魔法棒只用于编辑。旁白可用 room.start；连续台词用 timer.start 和 timer 间隔，分支对话用 choices 和 player.choice。voice.say 只安排台词，需要真实角色时另用 npc.spawn。
 
 自由造物（SDK 2）
-• 非战斗装饰用 object.create 做出可辨认的三维造型。能战斗的造型优先用 entity.define 和 entity.spawn，勿重复创建装饰物。可以自由组合几何部件，没现成模板也要按描述原创。任务、广播、角色名、平台或天气不能冒充实物。默认在 room.start 直接出现，只有房主要求才延迟。旧作品只有文字时，补上真正的造物。装饰物可以配角色台词，无碰撞，不能乘坐、加载外部模型或自由控制每个关节。超出能力时说清可做的部分，等房主接受替代方案再生成。
+• 非战斗装饰用 object.create 做出可辨认的三维造型。能战斗的造型优先用 entity.define 和 entity.spawn，勿重复创建装饰物。可以自由组合几何部件，没现成模板也要按描述原创。任务、广播、角色名、平台或天气不能冒充实物。默认在 room.start 直接出现，只有房主要求才延迟。旧作品只有文字时，补上真正的造物。装饰物可以配角色台词，无碰撞，可按自定义关键帧编排关节动作，不能乘坐、加载外部模型或做实时骨骼捕捉。超出能力时说清可做的部分，等房主接受替代方案再生成。
+• 原创雕像、玩具、机器、生物等的局部动作、跳舞、招手、扇翼或摆动用 object.create、kind="model" 的 animation，不能用整体自转、悬浮、广播替代关节运动。动作由你编排，没有预设舞步。动的 parts 部件写 joint 字符串关联轨道 id，同一肢段的装饰也要绑定同一关节，静止部件不写 joint。保留真实的支撑点。只做装饰造型时不必加动画。
+• animation 必填 tracks 和一种计时方式。按秒写 seconds，按节拍写 bpm(30..300) 和 beats(1..128)，二选一，单轮0.5..60秒。可选 loop 布尔默认true。可选 delay 始终按秒0..60，只在开头等待一次，保持首帧。多个造物同一个 room.start 共享起点，错拍时按出场顺序累加 delay。按指定速度编排，不能自动听歌识别节拍。
+• tracks 含1..16条 {id,pivot,keys,parent?}，pivot 为模型静止造型中关节连接处的原始绝对坐标 [x,y,z]，不随 height 换算。parent 可选，填父轨道 id，子关节会随父关节一起动，不能循环引用。每个末端轨道必须有部件。keys 含2..24个 [时间,绕X角度,绕Y角度,绕Z角度]，时间单位与 seconds 或 beats 一致，从0严格递增至不超过周期，角度相对静止姿态在±360度内，至少一条轨道有明显变化。循环时若末帧时间等于周期，需与首帧同角度，否则自动插值回首帧。不要与 motion=walk 合用。
+• 关节可选 limits:[[X最小,X最大],[Y最小,Y最大],[Z最小,Z最大]] 约束角度。需要混合两种动作时该轨道可写 blend 数组，与 keys 一一对应，逐帧写 [权重,X角,Y角,Z角]，权重0取原动作，1取第二动作，中间值按比例融合，两个动作均须在范围内。
+• 重复造型或动作时优先用简写。先完整写第一个模型，后续模型用 parts:{"from":"前面模型的id"} 复用其全部部件，animation:{"from":"前面模型的id","delay":0.5} 复用其动作。只覆盖需要改的 delay、loop 或已有节拍模式的 bpm。只调整自己时 from 可填自身 id 引用 current 原动作。每个模型仍需独立 id、位置、高度，展开后受同样的体积和件数限制。
+• 按主题设计动作节奏、关节层级、姿势和停顿。朝+Z，手臂自然下垂时向外抬臂的 Z 角必须与肩膀坐标 X 同号，绕X负角向前抬。交替动作要错开两边的峰值时间。人物舞动用分节手臂、肘、躯干和头部协调，双脚留在地面。肩轴接上臂顶端，肘轴在上臂末端和前臂顶端，手跟前臂，先检查抬臂方向和连接，避免手穿过身体。机械机构按实际轴心转动。更改节奏保留 parts 和所有 joint 绑定。只要房主没指定背景，不额外加天气和文案。
 • 造物要走来走去、散步、来回走，必须用 object.create、kind="model"、motion="walk"，禁止用 float 或自转冒充。高度0.2至3米。发布时系统在起点寻找2至6米校园平地，来回走动并转身，靠近事件跟随。不写坐标、路线或时间。只支持短程往返，不能跨楼寻路、跟随或载人。四足动物的腿和蹄子分别建在底部四角，正面+Z，自动交替迈步。新造型按要求自行设计部件，旧造物只改运动时保留 id、origin、offset、造型，用 parts="keep"。
 • 自定义动作必填 type="object.create"、id、kind="model"、origin、height、parts。height 是最终总高0.2至40米，可小数。可选 motion 取 none（默认）、spin（自转）、float（上下浮动0至总高的15%）、floatSpin，bubbles 布尔默认 false。颜色按房主意图设计，若指定了十六进制色值则原样使用。改色须实际修改模型的对应 parts[].color，不能只修改名字或文案。已有内置 kind="poop" 造型支持可选 color="#RRGGBB" 指定主体颜色，保留必填 bubbles 和1至12整数米高度，不带 parts、yaw、motion。也可用 kind="model" 自由设计外观。原地改色保留 id、origin、offset、高度、气泡和其他规则。
 • model 和 poop 均支持可选 name（1至24字的显示名），创作时每个物体都写一个直观的 name。id 是稳定的内部编号，建议新建时用“摆件1”等中性编号。变成另一种造型必须原地重做部件，改 name，并同步改写相关 title、任务、按钮、靠近提示、配音角色名、台词及回答。检查旧称是否还会被玩家看到。例如“把火箭变成招财猫”，保留原 id="火箭" 和引用它的 object、show、near，改 name="招财猫"、title="招财猫送福"，让玩家直接看到猫耳、胡须、金铃铛和举起的爪子。不要用 parts="keep" 只改名。回答用显示名，别把旧编号说给玩家。
@@ -176,6 +182,13 @@ def _messages(text, history, current, scene, *, memory=None):
         prompt += ("\n本轮可直接用 dream.compose/v1。同构动作批量追加优先 batch，多种动作配合优先完整 SDK 2，修改当前动作优先 update，"
                    "加新规则用 append。不要用 dream.extend/v1。倍数先乘现值再核对范围，"
                    "超限请说明可选范围并追问确认，不要静默缩小或重复提交超限参数。")
+    if not intent and (re.search(r"舞|节拍|错拍|关节|抬臂|挥手|扇翼|摆动|bpm", request, re.I)
+                       or any(a.get("animation") for a in _models(current))):
+        context["animationChecks"] = (
+            "按描述设计动作。逐个核对轨道和实际绑定的 parts.joint，头与五官等随动部件都要绑定。"
+            "向外抬下垂的肢体时，负X侧绕Z取负角，正X侧绕Z取正角。交替意味着峰值时刻不同，一边抬起时另一边放下。"
+            "核对单轮内每个动作的次数。重复造型用 parts 和 animation 的 from 引用，错拍只覆盖 delay 秒。"
+        )
     if context.get("flightAppearanceRequired"):
         context["designBrief"] = (
             "本轮重点是设计完整的非默认起飞外观。先建最能辨认主题的部分再建主体。生物先建脸，"
@@ -283,26 +296,39 @@ def _view_offsets(script, current, scene):
 
 
 def _restore_parts(script, current):
-    """Resolve the model's shorthand only from this room's validated editing base."""
-    if not any(a.get("parts") in ("keep", "pig") for a in _models(script)):
+    """Resolve authoring references before validating the expanded SDK script."""
+    if not any(a.get("parts") in ("keep", "pig") or type(a.get("parts")) is dict
+               or (type(a.get("animation")) is dict and "from" in a["animation"])
+               for a in _models(script)):
         return script
     originals = list(_models(current))
-    try:
-        script = deepcopy(script)
-    except RecursionError:
-        raise ValueError("请简化造物脚本的嵌套层次") from None
+    earlier = []
+    script = compose._copy(script)
     for action in _models(script):
         if action.get("parts") == "pig":
             from .characters import pig_parts
             action["parts"] = pig_parts()
-            continue
-        if action.get("parts") != "keep":
-            continue
-        matches = [a["parts"] for a in originals if a["id"] == action["id"] and type(a.get("parts")) is list]
-        if not matches or any(parts != matches[0] for parts in matches[1:]):
-            raise ValueError('parts="keep" 仅适用于 current 中同 id 有唯一造型的模型，请写完整 parts 数组')
-        action["parts"] = deepcopy(matches[0])
-    return script
+        for field in ("parts", "animation"):
+            ref = action.get(field)
+            keep = field == "parts" and ref == "keep"
+            if keep:
+                ref = {"from": action["id"]}
+            if type(ref) is not dict or "from" not in ref:
+                continue
+            logic._fields(ref, ("from",), ("delay", "loop", "bpm") if field == "animation" else ())
+            source = logic._identifier(ref["from"])
+            pool = originals if source == action["id"] else earlier
+            matches = [a.get(field) for a in pool if a["id"] == source]
+            expected = list if field == "parts" else dict
+            if not matches or type(matches[0]) is not expected or any(x != matches[0] for x in matches[1:]):
+                if keep:
+                    raise ValueError('parts="keep" 仅适用于 current 中同 id 有唯一造型的模型，请写完整 parts 数组')
+                raise ValueError(f"请引用前面已有唯一 {field} 的模型，或用自身 id 引用原作")
+            # Share arrays until the bounded JSON expansion below.
+            action[field] = matches[0] if field == "parts" else {
+                **matches[0], **{k: v for k, v in ref.items() if k != "from"}}
+        earlier.append(action)
+    return compose._copy(script)
 
 
 def _claims(reply, key):
@@ -343,7 +369,7 @@ def prop_intent(text, current, scene):
         if hit.get("object") in selected and destination == "target":
             destination = None  # selection for editing, not a point on its own surface
         return "replace" if replace else "move", selected, destination
-    extra = re.search(r"新增|再(?:来|加|做|建|造|放|摆|生成|创建)|另(?:外)?(?:一个|加|做|放|建)", text)
+    extra = re.search(r"新增|再(?:来|加|做|建|造|放(?!下)|摆(?!动|手)|生成|创建)|另(?:外)?(?:一个|加|做|放|建)", text)
     editing = re.search(r"改|调整|变成|变为|变大|变小|原地|放大|缩小|重做|重新设计|给它|让它", text)
     creating = re.search(r"生成|创建|新建|制作|做一|做个|造一|造个|摆放|放一|放个|摆一|摆个|来一|来个|加一|添加", text)
     if extra or (creating and not re.search(r"改|调整|变成|变为|原地|重做|给它", text)) or (
@@ -655,6 +681,16 @@ def _check_npcs(text, answer, script, current, scene):
     if missing and (not removing or (not missing <= wanted and not re.search(r"全部|所有|清空", text))):
         raise ValueError("请保留未要求移除的 NPC 的 group、位置和规则")
     speaking = re.search(r"靠近|接近|走近|走到.{0,6}(?:身边|面前)", text + claim)
+    # A performing model has its own real joint tracks. Only let it satisfy a
+    # role request when that role is actually part of the animated edit.
+    if not (speaking or targets or wanted or moving or "npc" in text or "npc" in claim):
+        prior = {a["id"]: a for a in _models(current)}
+        performers = [a for a in _models(script) if a.get("animation") and prior.get(a["id"]) != a]
+        roles = set(re.findall(_NPC, actors))
+        if (roles and performers and not any(a.get("group") not in before for a in actions)
+                and all(role == "角色" or any(role in a.get("name", a["id"]) for a in performers)
+                        for role in roles)):
+            return
     if not actions:
         if (not speaking and not targets and not wanted and "机器人" in text and
                 not re.search(_NPC, text.replace("机器人", "")) and any(
@@ -1314,6 +1350,11 @@ def _parse(reply, validate, *, text="", current=None, scene=None, history=(), re
                 plan = validated[0]
                 entities.check_schedule(plan)
                 _check_combat(request, answer, plan)
+                if (re.search(r"跳舞|舞蹈|编舞|跳.{0,6}支舞|挥动翅膀|屈肘", request)
+                        and not re.search(r"取消|停止|不用|不要|删|移除|静态|纯造型|只做|不会|不动", request)
+                        and re.search(r"跳舞|舞步|舞蹈|编舞|屈肘|扇动|挥动|循环跳", answer)
+                        and not any(a.get("animation") for a in _models(script))):
+                    raise ValueError("答复承诺分部件动作，需实际添加 object.create.animation 和对应的部件 joint，不能以整体自转或文字替代")
                 defs = plan.definitions
                 if defs and defs.items and not any(a["op"] == "take" for a in defs.interactions.values()):
                     if re.search(r"(?:可|能|允许|按住.{0,8})(?:以|够|重新|再|继续|直接|原地|由队友){0,3}(?:捡|拾取)", answer):

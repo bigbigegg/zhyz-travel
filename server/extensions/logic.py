@@ -187,18 +187,119 @@ def _validate_prop(action):
         raise ValueError("不支持的模型动画")
     if action.get("motion") == "walk" and action["height"] > 3:
         raise ValueError("行走造物高度最多 3 米，请先缩小造物")
-    return _validate_parts(action["parts"])
+    animated = "animation" in action
+    cost = _validate_parts(action["parts"], articulated=animated)
+    if animated:
+        if action.get("motion") == "walk":
+            raise ValueError("自动步态和自编关节动画不能同时使用")
+        _validate_animation(action["animation"], action["parts"])
+    return cost
 
 
-def _validate_parts(parts, *, flight_model=False):
+def _track_moves(track, duration, loop):
+    keys = track["keys"]
+    if type(keys) is not list or not 2 <= len(keys) <= 24:
+        raise ValueError("每条轨道需 2 至 24 个关键帧")
+    limits = track.get("limits", [[-360, 360]] * 3)
+    if type(limits) is not list or len(limits) != 3:
+        raise ValueError("关节 limits 需按 XYZ 提供三组角度范围")
+    for pair in limits:
+        if type(pair) is not list or len(pair) != 2:
+            raise ValueError("关节角度范围为 [下限,上限]")
+        _number(pair[0], -360, 360)
+        _number(pair[1], pair[0], 360)
+    blend = track.get("blend")
+    if "blend" in track and (type(blend) is not list or len(blend) != len(keys)):
+        raise ValueError("blend 必须与 keys 逐帧对应")
+    poses = []
+    for i, frame in enumerate(keys):
+        if type(frame) is not list or len(frame) != 4:
+            raise ValueError("关键帧格式为 [时间,绕X度数,绕Y度数,绕Z度数]")
+        _number(frame[0], 0, duration)
+        if (not i and frame[0] != 0) or (i and frame[0] <= keys[i-1][0]):
+            raise ValueError("关键帧必须从 0 开始，时间严格递增")
+        angles = frame[1:]
+        for angle, (lo, hi) in zip(angles, limits):
+            _number(angle, lo, hi)
+        if blend:
+            other = blend[i]
+            if type(other) is not list or len(other) != 4:
+                raise ValueError("混合帧格式为 [权重,绕X度数,绕Y度数,绕Z度数]")
+            weight = other[0]
+            _number(weight, 0, 1)
+            for angle, (lo, hi) in zip(other[1:], limits):
+                _number(angle, lo, hi)
+            angles = [a*(1-weight) + b*weight for a, b in zip(angles, other[1:])]
+        poses.append(angles)
+    if loop and keys[-1][0] == duration and poses[-1] != poses[0]:
+        raise ValueError("循环动画末帧恰在周期结束时，角度需回到首帧，或省略末帧自动回到起点")
+    return any(pose != poses[0] for pose in poses[1:])
+
+
+def _validate_animation(clip, parts):
+    """A bounded rigid hierarchy in rest-pose model coordinates."""
+    _fields(clip, ("tracks",), ("seconds", "beats", "bpm", "loop", "delay"))
+    _number(clip.get("delay", 0), 0, 60)
+    if "seconds" in clip and not {"beats", "bpm"}.intersection(clip):
+        duration = seconds = clip["seconds"]
+    elif "seconds" not in clip and {"beats", "bpm"} <= clip.keys():
+        duration = clip["beats"]
+        _number(duration, 1, 128)
+        _number(clip["bpm"], 30, 300)
+        seconds = duration * 60 / clip["bpm"]
+    else:
+        raise ValueError("动画时长需选择 seconds 或同时填写 beats 和 bpm")
+    _number(seconds, .5, 60)
+    if type(clip.get("loop", True)) is not bool:
+        raise ValueError("动画 loop 只能为布尔值")
+    tracks = clip["tracks"]
+    if type(tracks) is not list or not 1 <= len(tracks) <= 16:
+        raise ValueError("一段动画需 1 至 16 个关节轨道")
+    # Reject remote pivots that could swing a tiny model across the whole map.
+    lo = [min(p["at"][i]-p["size"][i]/2 for p in parts) for i in range(3)]
+    hi = [max(p["at"][i]+p["size"][i]/2 for p in parts) for i in range(3)]
+    parents = {}
+    bound = {p["joint"] for p in parts if "joint" in p}
+    moving = False
+    for track in tracks:
+        _fields(track, ("id", "pivot", "keys"), ("parent", "limits", "blend"))
+        key = _identifier(track["id"])
+        if key in parents:
+            raise ValueError("动画关节 id 不可重复")
+        parents[key] = _identifier(track["parent"]) if "parent" in track else None
+        _vector(track["pivot"], -100, 100)
+        if any(v < a-(b-a) or v > b+(b-a) for v,a,b in zip(track["pivot"],lo,hi)):
+            raise ValueError("动画关节转轴离造型过远，请使用模型原始坐标")
+        moving |= _track_moves(track, duration, clip.get("loop", True))
+    if not moving:
+        raise ValueError("动画至少要有一个关节改变角度，请在首尾之间写出不同姿势，不能只填相同的起止角度")
+    for name in bound | set(parents):
+        path = set()
+        while name is not None:
+            if name not in parents:
+                raise ValueError(f"未声明的动画关节 {name}")
+            if name in path:
+                raise ValueError("动画关节的 parent 不能循环引用")
+            path.add(name)
+            name = parents[name]
+    unbound = parents.keys() - bound - set(parents.values())
+    if unbound:
+        raise ValueError("每个末端关节需用 parts 中的 joint 绑定部件，缺少绑定的关节为 " + "、".join(sorted(unbound)))
+
+
+def _validate_parts(parts, *, flight_model=False, articulated=False):
     if type(parts) is not list or not 1 <= len(parts) <= 32:
         raise ValueError("每个模型需要 1 至 32 个部件")
     optional = ("rotate", "finish", "radial")
+    if articulated:
+        optional += ("joint",)
     if flight_model:
         optional += ("mirrorX", "row")
     total = 0
     for part in parts:
         _fields(part, ("shape", "at", "size", "color"), optional)
+        if "joint" in part:
+            _identifier(part["joint"])
         if part["shape"] not in ("box", "sphere", "cylinder", "cone", "torus", "diamond"):
             raise ValueError("不支持的部件形状")
         if part.get("finish", "matte") not in ("matte", "metal", "glow", "glass"):
@@ -231,6 +332,8 @@ def _validate_parts(parts, *, flight_model=False):
 def _copy_prop(prop):
     # Copy the mutable vectors without expanding rows, mirrors or radial copies.
     result = prop.copy()
+    if "animation" in prop:
+        result["animation"] = deepcopy(prop["animation"])
     if "parts" in prop:
         result["parts"] = []
         for part in prop["parts"]:
@@ -300,6 +403,8 @@ def _create_prop(state, action, now):
             else:
                 yaw = math.degrees(math.atan2(pose[0]-x, pose[2]-z))
         prop.update(parts=action["parts"], yaw=yaw or 0, motion=action.get("motion", "none"))
+        if "animation" in action:
+            prop.update(animation=action["animation"], _start=now)
         if prop["motion"] == "walk" and key in state.routes:
             path, start = state.routes[key]
             prior = state.props.get(key, {})
@@ -316,7 +421,12 @@ def _create_prop(state, action, now):
 def refresh_props(plan, state, now=0):
     for key, action in plan.unique_props.items():
         if key in state.props:
+            previous = state.props[key]
             _create_prop(state, action, now)
+            # Changing the offset of a performer must preserve the ensemble clock.
+            if ("animation" in action and "animation" in previous and
+                    dict(previous["animation"], delay=0) == dict(action["animation"], delay=0)):
+                state.props[key]["_start"] = previous["_start"]
 
 
 def near_name(rule):
@@ -526,7 +636,7 @@ def compile_script(script, *, terrain=navigation.CAMPUS):
             if kind == "object.create":
                 if action.get("kind") == "model":
                     required += ("parts",)
-                    optional += ("yaw", "motion", "bubbles")
+                    optional += ("yaw", "motion", "bubbles", "animation")
                 else:
                     required += ("bubbles",)
                     optional += ("color",)

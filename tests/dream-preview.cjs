@@ -188,3 +188,18 @@ show([]);
 assert(host.hidden && !host.children.length);
 restored();
 console.log("Dream draft preview: three angles, selection, bounds, clear, recovery and disposal passed");
+
+const sample={...item,parts:[{...item.parts[0],joint:"rim"}],
+  animation:{bpm:120,beats:8,delay:1,tracks:[{id:"rim",pivot:[0,1,0],keys:[[0,0,0,0],[4,0,0,45]]}]}};
+show([sample]);
+const [, ,motionCanvas,,motionFoot,timeline]=host.children;
+assert(!motionCanvas.hidden && !timeline.hidden);
+assert.match(motionFoot.children[0].textContent,/120 BPM.*8 拍.*4 秒.*延迟 1 秒/);
+const [,slider,stamp]=timeline.children;
+assert.match(stamp.textContent,/等待/);
+slider.value=600;
+slider.oninput();
+assert.match(stamp.textContent,/3.00 \/ 5 秒.*4.0 拍/);
+assert(!motionCanvas.hidden);
+restored();
+show([]);

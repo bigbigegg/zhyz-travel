@@ -17,7 +17,7 @@
     ["时间与调度","设置一次倒计时、周期计时或取消计时。到时可以触发下一幕。",
       "不支持日历提醒、跨房定时或离线补刷。",
       "玩法开始十秒后，让天空飘起雪花。"],
-    ["行为与能力","造物可旋转、漂浮或短程来回走动。感染者会追逐同一房间内的玩家，接触时扣血，到期清理。同时最多 10 只。室外实体可按地标行进、往返或自动攻击敌对阵营，支持瞬时攻击或可躲避的飞行投射物，抵达和摧毁可触发规则。",
+    ["行为与能力","造物可旋转、漂浮、短程来回走动，也可用分组关节和关键帧编排动作。感染者会追逐同一房间内的玩家，接触时扣血，到期清理。同时最多 10 只。室外实体可按地标行进、往返或自动攻击敌对阵营，支持瞬时攻击或可躲避的飞行投射物，抵达和摧毁可触发规则。",
       "普通 NPC 仍会待机。不能跨楼层追击，暂不支持玩家手动瞄准射击。",
       "厚德楼①一层生成5只丧尸，探索3间办公室，每60秒一批"],
     ["规则与逻辑","用条件控制分支，指定规则只执行一次或反复执行，设置不同结局。",
@@ -139,6 +139,9 @@
           join(["原地待机",locationOf(a) || locationOf(script),a.appearance && "自定义造型 · 高 "+a.appearance.height+" 米"]),ref);
         if(a.type==="building.transform")
           entry(4,"flight:"+a.building,locationOf(a),"整栋变成机器人起飞 · "+tools.flightLook(a)+" · 原址保持空地直到召回",ref);
+        if(a.type==="object.create" && a.animation)
+          entry(4,"animation:"+a.id,a.name || a.id,join([a.animation.tracks.map(t=>t.id).join("、"),
+            window.__dreamModel.timing(a.animation)]),ref);
         if(a.type==="object.create" && a.motion && a.motion!=="none")
           entry(4,"motion:"+a.id,a.name || a.id,({float:"漂浮",spin:"旋转",floatSpin:"漂浮并旋转",walk:"来回走动"})[a.motion],ref);
         place(a,name);

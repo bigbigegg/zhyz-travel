@@ -144,7 +144,7 @@
         out.paints.push(color[0],color[1],color[2],finish);
       }
       if(out) {
-        out.solids.push({offset,end:out.positions.length/3,x:c*x+s*z,y,z:c*z-s*x,w,d});
+        out.solids.push({joint:part.joint,offset,end:out.positions.length/3,x:c*x+s*z,y,z:c*z-s*x,w,d});
         for(const index of indices)out.indices.push(offset+index);
       }
     }
@@ -244,6 +244,96 @@
     return result;
   }
 
+  function duration(clip){
+    return clip.seconds ?? clip.beats*60/clip.bpm;
+  }
+  function timing(clip){
+    const rhythm=clip.bpm ? clip.bpm+" BPM · "+clip.beats+" 拍 · " : "";
+    const wait=clip.delay ? " · 延迟 "+clip.delay+" 秒" : "";
+    return rhythm+Number(duration(clip).toFixed(3))+" 秒"+(clip.loop===false?"单次":"循环")+wait;
+  }
+
+  // Vertices are stored in two opacity batches. Transform rigid ranges from
+  // their original positions, so glass, shadows and wand picking stay in sync.
+  function rig(item,bounds,batches){
+    const {loop=true,tracks,delay=0,beats}=item.animation;
+    const seconds=duration(item.animation), end=beats??seconds;
+    const sy=item.height/(bounds.high-bounds.low);
+    const sx=Math.min(sy,2*item.height/Math.sqrt(bounds.radius2));
+    const joints=new Map(),order=[];
+    const root=batches[0][0];
+    for(const {id,parent,pivot:[x,y,z],keys,blend} of tracks){
+      // Both poses obey the joint limits. Mixing before smoothstep keeps
+      // every intermediate angle inside the same bounds.
+      const frames=keys.map(([time,a,b,c],i)=>{
+        const t=time/end*seconds;
+        if(!blend)return [t,a,b,c];
+        const [w,u,v,r]=blend[i];
+        return [t,a*(1-w)+u*w,b*(1-w)+v*w,c*(1-w)+r*w];
+      });
+      if(loop && frames.at(-1)[0]<seconds)frames.push([seconds,...frames[0].slice(1)]);
+      joints.set(id,{parent,frames,x:x*sx,y:(y-bounds.low)*sy,z:z*sx,
+        matrix:root.matrix.clone(),rotation:root.rotation.clone()});
+    }
+    function visit(j){
+      if(j.done)return;
+      if(j.visiting)throw new Error("Joint cycle");
+      j.visiting=true;
+      if(j.parent){
+        j.base=joints.get(j.parent);
+        visit(j.base);
+      }
+      j.done=true;
+      order.push(j);
+    }
+    for(const j of joints.values())visit(j);
+    const groups=batches.map(([mesh,out])=>{
+      const {geometry}=mesh,{position,normal}=geometry.attributes;
+      return {geometry,position,normal,p:position.array.slice(),n:normal.array.slice(),
+        spans:out.solids.filter(s=>s.joint).map(s=>[s.offset*3,s.end*3,joints.get(s.joint)])};
+    });
+    function update(j,t){
+      const {frames,x,y,z,rotation,matrix}=j;
+      let i=1;
+      while(i<frames.length-1 && t>frames[i][0])i++;
+      const a=frames[i-1], b=frames[i];
+      const u=Math.min(1,(t-a[0])/(b[0]-a[0])), f=u*u*(3-2*u);
+      rotation.set((a[1]+(b[1]-a[1])*f)*rad,(a[2]+(b[2]-a[2])*f)*rad,(a[3]+(b[3]-a[3])*f)*rad,"XYZ");
+      matrix.makeRotationFromEuler(rotation);
+      const m=matrix.elements;
+      // T(pivot) R T(-pivot) in the common rest frame, then the parent's motion.
+      matrix.setPosition(x-m[0]*x-m[4]*y-m[8]*z,y-m[1]*x-m[5]*y-m[9]*z,z-m[2]*x-m[6]*y-m[10]*z);
+      if(j.base)matrix.premultiply(j.base.matrix);
+    }
+    function apply({geometry,position,normal,p,n,spans}){
+      if(!spans.length)return;
+      const pos=position.array,norm=normal.array;
+      for(const [start,end,joint] of spans){
+        const m=joint.matrix.elements;
+        for(let i=start;i<end;i+=3){
+          const x=p[i],y=p[i+1],z=p[i+2],a=n[i],b=n[i+1],c=n[i+2];
+          for(let k=0;k<3;k++){
+            pos[i+k]=m[k]*x+m[k+4]*y+m[k+8]*z+m[k+12];
+            norm[i+k]=m[k]*a+m[k+4]*b+m[k+8]*c;
+          }
+        }
+      }
+      position.needsUpdate=normal.needsUpdate=true;
+      geometry.boundingSphere=geometry.boundingBox=null;
+    }
+    let previous;
+    return elapsed=>{
+      const local=Math.max(0,elapsed-delay);
+      const t=loop ? local%seconds : Math.min(seconds,local);
+      if(previous!==t){
+        for(const joint of order)update(joint,t);
+        for(const group of groups)apply(group);
+        previous=t;
+      }
+      return loop || t<seconds;
+    };
+  }
+
   function build(kit,item) {
     const opaque=batch(), glass=batch(), bounds={low:Infinity,high:-Infinity,radius2:0};
     if(item.fit==="span"){
@@ -271,7 +361,8 @@
     const body=opaque.indices.length ? mesh(kit,opaque,bounds,item,false) : null;
     const pane=glass.indices.length ? mesh(kit,glass,bounds,item,true) : null;
     if(body && pane)body.add(pane);
-    return {mesh:body||pane,glass:body && pane};
+    const pose=item.animation ? rig(item,bounds,[[body,opaque],[pane,glass]].filter(([m])=>m)) : null;
+    return {mesh:body||pane,glass:body && pane,pose};
   }
   // Fit the diagnostic cameras before the new mesh exists, without GPU allocations.
   function radius(item) {
@@ -284,5 +375,5 @@
     for(const part of parts)append(group,part,bounds);
     return mesh(kit,group,bounds,null,false);
   }
-  window.__dreamModel={cost,build,radius,rigid};
+  window.__dreamModel={cost,build,radius,rigid,duration,timing};
 })();

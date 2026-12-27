@@ -198,11 +198,15 @@
   function animate(now) {
     if(now-lastDraw>=33) {
       lastDraw=now;
+      let active=false;
       for(const item of props.values()) {
+        if(item.pose)item.playing=item.pose((now-item.started)/1000);
+        active ||= !!item.effect || item.motion!=="none" || !!item.playing;
         if(item.effect)item.effect.material.uniforms.time.value=now*.001;
         if(item.motion!=="none")pose(item,now*.001);
       }
       window.__campusRequestRender?.();
+      if(!active){frame=null;return;}
     }
     frame=window.requestAnimationFrame(animate);
   }
@@ -214,6 +218,7 @@
   function sync(array=[]) {
     const kit=window.__campusMobKit;
     const incoming=new Map();
+    const now=window.performance?.now() ?? lastDraw;
     let budget=192;
     for(const item of array) {
       if(!kit || !item || item.height<=0 || ![item.x,item.y,item.z,item.height].every(Number.isFinite))continue;
@@ -224,7 +229,7 @@
            !Number.isFinite(item.yaw??0) || !["none","float","spin","floatSpin","walk"].includes(item.motion??"none") ||
            (item.motion==="walk" && (!validWalk(item.walk) || item.height>3)))continue;
         budget-=cost;
-        key=(item.motion==="walk"?"walk:":"")+JSON.stringify(item.parts);
+        key=(item.motion==="walk"?"walk:":"")+JSON.stringify([item.parts,item.animation]);
       } else if(item.kind!=="poop")continue;
       incoming.set(item.id,{...item,key});
     }
@@ -242,10 +247,10 @@
       const {height,x,y,z,bubbles,key}=data;
       let item=props.get(id);
       if(!item) {
-        const {mesh,glass}=data.kind==="model" ? window.__dreamModel.build(kit,data) : {mesh:sculpture(kit,height,data.color)};
+        const {mesh,glass,pose:animateParts}=data.kind==="model" ? window.__dreamModel.build(kit,data) : {mesh:sculpture(kit,height,data.color)};
         mesh.name="DreamProp-"+id;
         kit.scene.add(mesh);
-        item={mesh,height,glass,key,color:data.color,motion:"none"};
+        item={mesh,height,glass,key,color:data.color,motion:"none",pose:animateParts};
         props.set(id,item);
         changed=true;
       }
@@ -266,11 +271,15 @@
         item.yaw=yaw;
         item.motion=motion;
         if(motion==="walk") {
-          const now=window.performance?.now() ?? lastDraw;
           item.route=data.walk;
           item.started=now-item.route.elapsedMs;
           walk(item,now);
         } else if(data.kind==="model")pose(item,lastDraw*.001);
+        changed=true;
+      }
+      if(item.pose){
+        item.started=now-(data.elapsedMs||0);
+        item.playing=item.pose((now-item.started)/1000);
         changed=true;
       }
       if(!!effect!==!!bubbles) {
@@ -279,7 +288,7 @@
         if(item.effect)mesh.add(item.effect);
         changed=true;
       }
-      animated ||= !!bubbles || motion!=="none";
+      animated ||= !!bubbles || motion!=="none" || !!item.playing;
     }
     if(animated && frame==null)frame=window.requestAnimationFrame(animate);
     if(!animated && frame!=null) {
