@@ -8,7 +8,7 @@ import data from './collision.json' with {type:'json'}
 
 let archive
 export async function download(){
-  const res=await fetch(window.__DEPLOY_CONFIG__?.ossUrls?.[bundle]||bundle)
+  const res=await fetch(window.__DEPLOY_CONFIG__?.assetUrls?.[bundle]||bundle)
   if(!res.ok)throw Error('浙大地图下载失败 '+res.status)
   const bytes=await (window.__campusLoad?.read(res,'campus')??res.arrayBuffer())
   archive=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()

@@ -33,7 +33,7 @@ const labels=[['图书馆',-55,27],['文科楼',64,81],['理科楼',-103,46],['�
   ['田径场',-32,-99],['体育馆',-32,-50],['至善湖',-80,0],['菊苑',53,-65],['梅苑',140,13]]
 export const radar=createRadar(data,labels,.233,-34,14)
 export async function download(){
-  const req=await fetch(window.__DEPLOY_CONFIG__.ossUrls?.[bundle.uri]||bundle.uri)
+  const req=await fetch(window.__DEPLOY_CONFIG__.assetUrls?.[bundle.uri]||bundle.uri)
   if(!req.ok)throw Error('广州大学地标下载失败 '+req.status)
   const bytes=await (window.__campusLoad?.read(req,'campus')??req.arrayBuffer())
   const all=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()

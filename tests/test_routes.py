@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import re
+import tempfile
 import unittest
 
 from server import app, defense as df
@@ -13,6 +14,18 @@ from server.defense_routes import ROADS, active_routes
 
 
 class RouteTests(unittest.TestCase):
+    def test_public_game_asset_config(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "assets.json"
+            self.assertEqual(app.load_asset_urls(path), {})
+            entries = {"/maps/demo.bin": "https://example.org/models/demo.bin"}
+            path.write_text(json.dumps(entries))
+            self.assertEqual(app.load_asset_urls(path), entries)
+            for invalid in ("http://example.org/file", "https://example.org/file?token=x"):
+                path.write_text(json.dumps({"/maps/demo.bin": invalid}))
+                with self.assertRaises(ValueError):
+                    app.load_asset_urls(path)
+
     def test_campus_reviews(self):
         for key, meta in df.CAMPUSES.items():
             self.assertTrue(8 <= meta["score"] <= 10, key)

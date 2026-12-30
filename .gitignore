@@ -27,3 +27,4 @@ site/maps/*-*.bin
 /maps/node_modules
 
 server/extensions.sqlite3*
+server/public_assets.json
