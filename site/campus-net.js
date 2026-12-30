@@ -67,6 +67,11 @@
           }
         };
         socket.onmessage = (event) => {
+          if (typeof event.data === "string" && event.data.startsWith('["public_result",')) {
+            const [,tag,value] = JSON.parse(event.data);
+            pending.get(tag)?.finish(value);
+            return;
+          }
           if (typeof event.data === "string" && event.data.indexOf('["restart"') === 0) {
             try {
               const payload = JSON.parse(event.data);
@@ -203,7 +208,41 @@
     if (event.persisted && window.__campusRoomId === 20) location.reload();
   });
 
+  // The lobby and the live game share the same transport.
+  let queryChannel, serial = 0;
+  const pending = new Map();
+  function query(topic, room = 0) {
+    if (!queryChannel || queryChannel.readyState === CLOSED) {
+      queryChannel = connect("query");
+      queryChannel.onopen = () => {
+        for (const item of pending.values()) item.send();
+      };
+      queryChannel.onclose = () => {
+        for (const item of pending.values()) item.finish(null);
+      };
+    }
+    const tag = serial = serial % 2147483647 + 1;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(null), 8000);
+      function finish(value) {
+        clearTimeout(timer);
+        pending.delete(tag);
+        if (value == null) reject(new Error("Game query unavailable"));
+        else resolve(value);
+      }
+      let sent = false;
+      function send() {
+        if (sent) return;
+        sent = true;
+        if (!queryChannel.send(JSON.stringify(["public_query",tag,topic,room]))) finish(null);
+      }
+      pending.set(tag,{finish,send});
+      if (queryChannel.readyState === OPEN) send();
+    });
+  }
+
   window.__campusNet = {
+    query,
     connect,
     rescue(...args) {
       return [...handles].find(h => h.role === "live")?.send(JSON.stringify(["rescue", ...args]));

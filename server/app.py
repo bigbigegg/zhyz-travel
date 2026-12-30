@@ -1609,11 +1609,15 @@ class CampusHub:
             await asyncio.sleep(10)
 
     async def api_schedule(self, request: web.Request) -> web.Response:
+        return web.json_response(self._public_schedule())
+
+    @staticmethod
+    def _public_schedule():
         try:
             sched = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
         except Exception:
             sched = {"periods": []}
-        return web.json_response(sched)
+        return sched
 
     @staticmethod
     def _load_chat_history() -> list[dict[str, Any]]:
@@ -2075,9 +2079,12 @@ class CampusHub:
         return web.json_response({"ok": True, "defenseMaxRooms": value})
 
     async def api_teams(self, request: web.Request) -> web.Response:
+        return web.json_response(self._public_teams(request.query.get("room")))
+
+    def _public_teams(self, room):
         max_n = self._team_max()
         try:
-            room_id = int(request.query.get("room", ROOM_DEFAULT_ID))
+            room_id = int(room)
         except (TypeError, ValueError):
             room_id = ROOM_DEFAULT_ID
         teams = []
@@ -2102,7 +2109,7 @@ class CampusHub:
                 "base": team.get("base"),
             })
         teams.sort(key=lambda x: (-x["score"], x["id"]))
-        return web.json_response({"ok": True, "teamMax": max_n, "teams": teams})
+        return {"ok": True, "teamMax": max_n, "teams": teams}
 
     def _zombie_config(self) -> dict[str, Any]:
         return _normalize_zombie_config(self.admin_config.get("zombieConfig")) or dict(ZOMBIE_DEFAULT_CONFIG)
@@ -4079,6 +4086,22 @@ class CampusHub:
             await bridge.command(self, player, data)
             return
 
+        if command == "public_query":
+            if len(data) != 4 or type(data[1]) is not int or not 0 < data[1] <= 2**31-1:
+                return
+            _, tag, topic, room_id = data
+            if topic == "rooms":
+                async with self.lock:
+                    result = self._public_rooms(player.guest)
+            elif topic == "teams" and type(room_id) is int:
+                result = self._public_teams(room_id)
+            elif topic == "schedule":
+                result = self._public_schedule()
+            else:
+                result = None
+            await self._send_text(player.ws, compact_json(["public_result", tag, result]))
+            return
+
         if command == "room_list":
             async with self.lock:
                 rooms = self._rooms_list_payload(player.guest, self._ai_access(player.admin_session_key))
@@ -5650,15 +5673,19 @@ class CampusHub:
     async def api_rooms(self, request: web.Request) -> web.Response:
         async with self.lock:
             allow_ai = self._ai_access(self._admin_session_key(request))
-            return web.json_response({
-                "ok": True,
-                "roomsEnabled": USER_ROOMS_ENABLED,
-                "defenseRoomsEnabled": True,
-                "defenseMaxRooms": self._defense_max_rooms(),
-                "canCreateAI": allow_ai,
-                "dreamMaxRooms": DREAM_MAX_ROOMS,
-                "rooms": self._rooms_list_payload(_defense_guest(request), allow_ai),
-            }, headers={"Cache-Control": "private, no-store"})
+            return web.json_response(self._public_rooms(_defense_guest(request), allow_ai),
+                                     headers={"Cache-Control": "private, no-store"})
+
+    def _public_rooms(self, guest: str, allow_ai: bool = False):
+        return {
+            "ok": True,
+            "roomsEnabled": USER_ROOMS_ENABLED,
+            "defenseRoomsEnabled": True,
+            "defenseMaxRooms": self._defense_max_rooms(),
+            "canCreateAI": allow_ai,
+            "dreamMaxRooms": DREAM_MAX_ROOMS,
+            "rooms": self._rooms_list_payload(guest, allow_ai),
+        }
 
     async def _handle_room_command(self, player: Player, data: list[Any]) -> None:
         """用户自建房指令（架构预留，受 USER_ROOMS_ENABLED 开关控制）。"""

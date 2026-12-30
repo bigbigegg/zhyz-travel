@@ -58,6 +58,22 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
 
+    async def test_public_socket_queries(self):
+        ws = await self.connect()
+        for tag, topic in enumerate(("rooms", "schedule", "teams", "admin"), 1):
+            await ws.send_json(["public_query", tag, topic, 0])
+            _, reply, value = (await self.read_until(ws, "public_result"))[-1]
+            self.assertEqual(reply, tag)
+            if topic == "rooms":
+                self.assertEqual({r["id"] for r in value["rooms"]}, set(await self.rooms()))
+            elif topic == "schedule":
+                self.assertIn("periods", value)
+            elif topic == "teams":
+                self.assertEqual(value["teams"], [])
+            else:
+                self.assertIsNone(value)
+        await ws.close()
+
     async def rooms(self):
         async with self.client.get("/api/rooms") as response:
             body = await response.json()
