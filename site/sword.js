@@ -151,6 +151,7 @@
 
   function select(kind) {
     if (window.__campusDream && kind !== "empty") return;
+    if (window.__campusRoomId === 20 && kind !== "empty") return;
     if (window.__defense?.active && kind !== "empty" && !(kind === "sword" && window.__defense.sword)) return;
     if (weapon === kind) return;
     cancel();

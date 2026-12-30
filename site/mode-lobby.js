@@ -246,6 +246,11 @@
   function paint() {
     const allowed = supported();
     $("dreamLogin").hidden = selected !== 4 || canCreateAI || lobby.hidden;
+    const crew = publicRooms.get(20);
+    const full = crew?.online >= 6 && current?.[1] !== 20;
+    $("rescueEnter").disabled = !allowed || full;
+    $("rescueEnter").querySelector("b").textContent = !allowed ? "电脑横屏" :
+      full ? "小队已满" : (crew?.online || 0) + "/6　加入 →";
     if (!promo.hidden) {
       promoEscape.disabled = promoGo.disabled = !allowed;
       promoCopy.hidden = allowed;
@@ -319,7 +324,7 @@
       canCreateAI = data.canCreateAI === true;
       dreamCard.hidden = promoDream.hidden = !canCreateAI;
       publicRooms = new Map(data.rooms.filter(r => r.modeId !== "defense" && r.modeId !== "dream").map(r => [r.id,r]));
-      drawTrip();
+      paint();
       rooms = data.rooms.filter(r => r.modeId === "defense" || (r.modeId === "dream" && canCreateAI)).sort((a,b) =>
         Number(b.id === invite) - Number(a.id === invite) || b.online - a.online);
       for (const el of modes.querySelectorAll("[data-online]")) {
@@ -376,12 +381,12 @@
   function setOnline() {
     // A saved solo preference must not strand a player in an offline private room.
     const toggle = $("mode");
-    if (window.__campusRoomId >= 100000 && toggle?.textContent === "加入联机") toggle.click();
+    if ((window.__campusRoomId === 20 || window.__campusRoomId >= 100000) && toggle?.textContent === "加入联机") toggle.click();
   }
   function start(id, dusk = false, campus = "zhyz", escape = false) {
     const dream = selected === 4, defense = id >= 100000 && !dream;
     if (defense && !supported()) return paint();
-    if ((started && (document.body.dataset.campus !== campus || (activeMode() === 3) !== escape ||
+    if ((started && ((window.__campusRoomId === 20) !== (id === 20) || document.body.dataset.campus !== campus || (activeMode() === 3) !== escape ||
         !!window.__campusDream !== dream)) ||
         !window.__campusTheme.select(dusk)) {
       // The scene's texture arrays are immutable. Rebuild once on a cross-theme transfer.
@@ -420,12 +425,13 @@
       if(osm)credits.append(" · ",$("credit").querySelector("a").cloneNode(true));
     }
     if ($("loadSize") && assets) $("loadSize").textContent = "本模式资源约 " +
-      mb(baseBytes() + (defense ? assets.extra : 0)) + " · 已缓存的资源会复用";
+      mb(baseBytes() + (id === 20 ? assets.rescue : defense ? assets.extra : 0)) + " · 已缓存的资源会复用";
     if (dream) {
       const coverTitle = document.querySelector("#cover .loading > strong");
       if (coverTitle) coverTitle.textContent = "造梦师";
     }
     window.__campusRoomId = id;
+    if (id === 20) window.initRescue();
     close();
     if (defense) window.__dfBrief.link(() => { selected = activeMode(); open(true); });
     if (!started) {
@@ -695,6 +701,7 @@
       resumeInvite = true;
       return open(true);
     }
+    if (query === 20 && supported()) return start(20);
     const destination = roomParam !== null && query >= 0 && tripCards.find(c => roomNumber(c.index,query%2) === query && Number.isInteger(query));
     if (destination && !kicked) {
       if (resume) return start(query,false,destination.id);
@@ -716,6 +723,7 @@
       }
     };
   });
+  $("rescueEnter").onclick = () => { if (supported()) start(20); };
   enter.onclick = () => {
     const choice = tripChoice();
     if (!choice || trip.hidden || enter.disabled || selected >= 2) return;

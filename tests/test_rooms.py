@@ -22,7 +22,7 @@ class RoomDefaultTests(unittest.TestCase):
 
 
 class RoomTests(unittest.IsolatedAsyncioTestCase):
-    system_rooms = {0, 1, *range(102, 100 + 2*len(app.defense.CAMPUSES))}
+    system_rooms = {0, 1, app.rescue.ROOM, *range(102, 100 + 2*len(app.defense.CAMPUSES))}
 
     async def asyncSetUp(self):
         hub = self.hub = object.__new__(app.CampusHub)
@@ -614,7 +614,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await (await self.client.post(base+"kick", json=target)).json())["ok"])
 
     async def test_admin_campus_history_and_legacy_coop(self):
-        for rid in (0, 103):
+        for rid in (0, 103, app.rescue.ROOM):
             ws = await self.connect()
             await ws.send_json(["join", "测试", 1, rid])
             await self.read_until(ws, "room_info")
@@ -624,22 +624,22 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             await self.join(ws, rid)
             self.hub.rooms[rid].escape = escape
         counts = self.hub._online_by_campus()
-        self.assertEqual(counts[""], [1, 1, 1, 1])
-        self.assertEqual(counts["zh2z"], [0, 1, 0, 0])
+        self.assertEqual(counts[""], [1, 1, 1, 1, 1])
+        self.assertEqual(counts["zh2z"], [0, 1, 0, 0, 0])
         history = app.online_history
         url = "/api/admin/online-history?range=1h&campus="
         with tempfile.TemporaryDirectory() as tmp, patch.object(history, "FILE", Path(tmp) / "stats.sqlite3"), \
                 patch.object(self.hub, "_admin_session", return_value={"username": "test"}):
             now = int(time.time())
             history.record(now - 120, (3, 2, 6))
-            history.record(now - 60, (1, 1, 2), counts)
+            history.record(now - 60, (1, 1, 3), counts)
             points = (await (await self.client.get(url)).json())["points"]
-            self.assertEqual(points[0][1:], [3, 2, None, None, 6])
-            self.assertEqual(points[1][1:], [1, 1, 1, 1, 0])
+            self.assertEqual(points[0][1:], [3, 2, None, None, 0, 6])
+            self.assertEqual(points[1][1:], [1, 1, 1, 1, 1, 0])
             self.assertEqual(points[-1][1:], points[1][1:])
             points = (await (await self.client.get(url+"zh2z")).json())["points"]
             self.assertEqual(len(points), 2)
-            self.assertEqual(points[0][1:], [0, 1, 0, 0, 0])
+            self.assertEqual(points[0][1:], [0, 1, 0, 0, 0, 0])
             self.assertEqual((await self.client.get(url+"invalid")).status, 400)
             response = await self.client.get("/api/admin/players")
             self.assertEqual({p["mode"] for p in (await response.json())["players"]}, set(history.MODES))

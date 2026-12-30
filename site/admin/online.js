@@ -1,11 +1,11 @@
-// Draw the five series from the same samples. Never bridge missing intervals.
+// Draw the series from the same samples. Never bridge missing intervals.
 window.createOnlineChart = function(api, showView) {
   "use strict";
   const $ = id => document.getElementById(id);
   const range = $("historyRange"), form = $("historyDates"), chart = $("historyChart");
   const legend = $("historyLegend"), note = $("historyNote"), stamp = $("historyStamp");
-  const colors = ["#234170","#078975","#9761cb","#ce701a","#3973e4"];
-  const labels = ["总在线","自由漫游","僵尸模式","校园防线","生化大逃亡"];
+  const colors = ["#234170","#078975","#9761cb","#ce701a","#3973e4","#e54838"];
+  const labels = ["总在线","自由漫游","僵尸模式","校园防线","生化大逃亡","烈焰救援"];
   const visible = labels.map(()=>true);
   let data, selected, request = 0, timer;
   const keys = labels.map((name,i)=>{
@@ -29,7 +29,7 @@ window.createOnlineChart = function(api, showView) {
     return (date?pad(d.getMonth()+1)+"/"+pad(d.getDate())+" ":"")+pad(d.getHours())+":"+pad(d.getMinutes());
   }
   const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
-  const values=([,a,b,c,d,old=0])=>[a+b+(c??0)+(d??0)+old,a,b,c,d];
+  const values=([,a,b,c,d,e=0,old=0])=>[a+b+(c??0)+(d??0)+e+old,a,b,c,d,e];
   const left=32, top=13, bottom=171;
   function draw() {
     if(!data || !chart.clientWidth)return;
@@ -53,7 +53,7 @@ window.createOnlineChart = function(api, showView) {
       nodes.push(`<text x="${x(ts)}" y="193" text-anchor="${i===0?'start':i===ticks?'end':'middle'}">${time(ts,dates).split(" ")[0]}</text>`);
     }
     const gap=i=>i===0 || points[i][0]-points[i-1][0]>interval*2.1;
-    for(const k of [0,1,2,3,4]){
+    for(const k of labels.keys()){
       if(!visible[k])continue;
       const path=[];
       points.forEach(([ts],i)=>{
@@ -63,7 +63,7 @@ window.createOnlineChart = function(api, showView) {
         path.push((begin?"M":"L")+px.toFixed(1)+" "+py.toFixed(1));
         if(begin&&(i===points.length-1||gap(i+1)||counts[i+1][k]==null))nodes.push(`<circle cx="${px}" cy="${py}" r="3" fill="${colors[k]}"/>`);
       });
-      nodes.push(`<path d="${path.join(' ')}" fill="none" stroke="${colors[k]}" stroke-width="${k?1.8:2.8}" stroke-linejoin="round" stroke-dasharray="${['none','none','6 3','2 3','9 3'][k]}"/>`);
+      nodes.push(`<path d="${path.join(' ')}" fill="none" stroke="${colors[k]}" stroke-width="${k?1.8:2.8}" stroke-linejoin="round" stroke-dasharray="${['none','none','6 3','2 3','9 3','4 2'][k]}"/>`);
     }
     if(points.length){
       const index=selected??points.length-1;

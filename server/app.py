@@ -41,10 +41,10 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import stairs, defense, online_history, horde, casual
+    from . import stairs, defense, online_history, horde, casual, rescue
     from .extensions import bridge, captures, combat, diagnostics, runtime, voice
 else:
-    import stairs, defense, online_history, horde, casual
+    import stairs, defense, online_history, horde, casual, rescue
     from extensions import bridge, captures, combat, diagnostics, runtime, voice
 
 from aiohttp import WSMsgType, web
@@ -979,6 +979,33 @@ DREAM_MAX_ROOMS = 10
 DREAM_CAPACITY = 10
 
 
+class RescueMode(GameMode):
+    id = "rescue"
+    name = "烈焰救援"
+    allow_teams = allow_items = allow_coins = allow_npcs = False
+
+    async def on_join(self, hub, room, player):
+        rescue.reset_player(player)
+        room.mode_state["next_send"] = 0
+        await hub._send_text(player.ws, compact_json(["incident", rescue.FIRES, rescue.GATES,
+                            rescue.SEATS, rescue.SAFE, rescue.TRUCK_X, rescue.PARK]))
+
+    async def on_leave(self, hub, room, player):
+        rescue.release(room.mode_state, player.id)
+        if not hub._room_players(room.id):
+            room.empty_since = time.monotonic()
+            room.mode_state = rescue.fresh()
+
+    async def tick(self, hub, room, now, dt):
+        players = hub._room_players(room.id)
+        s = room.mode_state
+        rescue.advance(s, players, now, dt)
+        if now >= s["next_send"]:
+            s["next_send"] = now + (.09 if s["driver"] else .19 if s["phase"] == "active" else 1)
+            await hub.broadcast_fun(rescue.packet(s, players), room_id=room.id)
+        return b""
+
+
 class CampusHub:
     _defense_guest = staticmethod(_defense_guest)
     restart_at: float | None = None
@@ -1061,6 +1088,12 @@ class CampusHub:
                 if mode is JiangshiMode:
                     room.max_players = JIANGSHI_MAX_PLAYERS
                 self.rooms[room.id] = room
+        self.modes["rescue"] = RescueMode()
+        room = Room(rescue.ROOM, RescueMode.name, RescueMode.id)
+        room.max_players = 6
+        room.empty_since = time.monotonic()
+        room.mode_state = rescue.fresh()
+        self.rooms[room.id] = room
         self._load_room_state()
         log("rooms initialized: %s, zombies restored: %s", len(self.rooms),
             sum(len(r.zombies) for r in self.rooms.values()))
@@ -1825,16 +1858,16 @@ class CampusHub:
         return counts
 
     def _online_counts(self):
-        free, zombie, defense_count, escape_count = self._online_by_campus()[""]
-        return free, zombie, defense_count + escape_count
+        free, zombie, defense_count, escape_count, crew = self._online_by_campus()[""]
+        return free, zombie, defense_count + escape_count + crew
 
     async def online_history_loop(self):
         while True:
             try:
                 samples = self._online_by_campus()
-                free, zombie, defense_count, escape_count = samples[""]
+                free, zombie, defense_count, escape_count, crew = samples[""]
                 await asyncio.to_thread(online_history.record, int(time.time()),
-                                        (free, zombie, defense_count + escape_count), samples)
+                                        (free, zombie, defense_count + escape_count + crew), samples)
             except Exception as exc:
                 log("online history sample failed: %r", exc)
             await asyncio.sleep(online_history.PERIOD)
@@ -4122,7 +4155,7 @@ class CampusHub:
                 player.color, player.uniform = color, uniform
                 player.room_id = room_id
                 player.hp = 100
-                player.weapon = "empty" if mode.id in HOSTED_MODES else "sword"
+                player.weapon = "empty" if mode.id in HOSTED_MODES or mode.id == "rescue" else "sword"
                 player.charge_start = None
                 player.mode_stats = {}
                 player.joined = True
@@ -4159,6 +4192,17 @@ class CampusHub:
                 if mode.id != DefenseMode.id:
                     await mode.on_join(self, room, player)
             return
+
+        if player.joined and player.room_id == rescue.ROOM:
+            if command == "rescue":
+                async with self.lock:
+                    if player.joined and player.room_id == rescue.ROOM:
+                        room = self.rooms[rescue.ROOM]
+                        rescue.command(room.mode_state, self._room_players(room.id), player, data[1:], time.monotonic())
+                return
+            if command in ("throw", "basketball", "rocket", "gas", "equip", "wave", "sword",
+                           "car", "spray", "hp", "laser", "shield", "kill", "sword_charge"):
+                return
 
         if command == "coin_who":
             player_id = data[1] if len(data) > 1 else ""
@@ -5226,6 +5270,8 @@ class CampusHub:
             player = self.find_by_name(name)
             if player is None:
                 return web.json_response({"ok": False, "error": "not_joined"}, status=404)
+            if player.room_id == rescue.ROOM:
+                return web.json_response({"ok": False, "error": "disabled"}, status=400)
             now = time.monotonic()
             if now - player.last_fire < 1.2:
                 return web.json_response(
@@ -5268,6 +5314,8 @@ class CampusHub:
             player = self.find_by_name(name)
             if player is None:
                 return web.json_response({"ok": False, "error": "not_joined"}, status=404)
+            if player.room_id == rescue.ROOM:
+                return web.json_response({"ok": False, "error": "disabled"}, status=400)
             if self._room_of(player).mode_id in HOSTED_MODES:
                 return web.json_response({"ok": False, "error": "disabled"}, status=400)
             # 鞭炮限流：0.5 秒一个，避免瞬间大量事件导致卡顿。
@@ -5324,6 +5372,8 @@ class CampusHub:
             player = self.find_by_name(name)
             if player is None:
                 return web.json_response({"ok": False, "error": "not_joined"}, status=404)
+            if player.room_id == rescue.ROOM:
+                return web.json_response({"ok": False, "error": "disabled"}, status=400)
             result = await self._apply_spray_locked(player, active, start, target, via_ws=False)
             return web.json_response(
                 {
@@ -5759,6 +5809,7 @@ def game_assets():
             maps[campus]["bytes"] += meta["modelBytes"]
     return {
         "maps": maps,
+        "rescue": (SITE_DIR / "rescue-art.js").stat().st_size,
         "base": sum((SITE_DIR / name).stat().st_size for name in shared),
         "models": {Path(name).stem.split("-")[0]: (SITE_DIR / name).stat().st_size for name in models},
         "extra": len(bundle) + sum((SITE_DIR / name).stat().st_size for name in extra),

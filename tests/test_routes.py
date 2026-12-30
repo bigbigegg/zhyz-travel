@@ -56,6 +56,8 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(dream, {site / (name + ".js") for name in re.findall(r'"(dream-[a-z]+)"', lobby)})
         self.assertNotRegex(entry, r'src=["\x27]/?dream-')
         shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense") and p not in dream)
+        shared.remove(site / "rescue-art.js")
+        self.assertEqual(assets["rescue"], (site / "rescue-art.js").stat().st_size)
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
 
     def test_zhyz_model_matches_preallocated_buffer_and_snapshot(self):

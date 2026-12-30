@@ -602,6 +602,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 <script defer src="campus-tailor.js"></script>
 <script defer src="lookdev.js"></script>
 <script defer src="theme.js"></script>
+<script defer src="rescue.js"></script>
 <script defer src="mode-lobby.js"></script>
 <script defer src="touch-camera.js"></script>
 <script defer src="keybindings.js"></script>
@@ -966,6 +967,10 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
       <span class="mode-opt-head"><b>校园防线 2126</b><em class="mode-new-tag mode-hot">推荐</em><span class="mode-online" data-online="2"></span></span>
       <span class="mode-desc">架设炮塔，守住三路进攻。</span>
     </button>
+    <button id="rescueEnter" type="button">
+      <svg width="38" height="44" viewBox="0 0 40 48" aria-hidden="true"><path fill="#ff974c" d="M16 1Q34 10 29 23L36 16Q46 41 21 47Q-7 44 4 18L10 25Q18 18 16 1"/><path fill="#fff1bb" d="M21 24Q38 42 20 46Q7 42 15 32L18 36Z"/></svg>
+      <strong>烈焰救援</strong><span>珠海一中　/　消防车出勤 · 灭火搜救</span><b>接警 →</b>
+    </button>
     </div>
     <div id="packSizes" hidden>
       <div><b>一中合作模式约 <span data-size="total"></span></b><span>选图时可查看各校资源大小</span></div>
@@ -1324,6 +1329,10 @@ body.mode-defense #campusLive #look .bottom{display:none}
 #modeSelectModal #modeTitle{font:950 clamp(19px,4vw,32px)/1.22 system-ui;letter-spacing:-.05em}
 #modeSelectModal .mode-news{background:#f5efe2;color:#665635;padding:9px 14px;font-size:13px}
 #modeSelectModal .mode-news b{color:#986121}
+#modeSelectModal #rescueEnter{display:flex;grid-column:1/-1;align-items:center;gap:15px;padding:12px 22px;border:0;border-radius:14px;color:#fff;background:linear-gradient(108deg,#832d22,#452638 48%,#192939);font:600 14px system-ui;cursor:pointer}
+#rescueEnter strong{font-size:21px}#rescueEnter span{color:#ffdfca}#rescueEnter b{margin-left:auto;color:#ffcc87}
+#rescueEnter:disabled{filter:grayscale(1);opacity:.68}#rescueEnter:hover{filter:brightness(1.18)}
+@media(max-width:630px){#modeSelectModal #rescueEnter{gap:6px;padding:8px;font-size:12px}#rescueEnter strong{font-size:16px}#rescueEnter span{display:none}}
 .mode-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 #modeSelectModal .mode-board .mode-opt{position:relative;overflow:hidden;background:#173452;color:#fff;
  border:0;box-shadow:inset 0 -4px #0001;border-radius:19px;padding:18px;gap:7px;transition:transform .18s}
