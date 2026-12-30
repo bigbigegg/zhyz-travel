@@ -10,8 +10,9 @@ window.__initRenderQuality = function (renderer, redraw) {
   } catch {} // 禁止读取显卡信息时仍可按连续渲染的帧间隔调整。
   const byId = id => document.getElementById(id);
   const profiles = ["autoQuality", "fullQuality", "fastMotion"];
-  let mode = 0, level = light ? 1 : 0, last = 0, elapsed = 0, count = 0, fast = 0;
-  let idleFrames = 0, watching = false;
+  let rescue = window.__campusRoomId === 20;
+  let mode = 0, level = rescue ? 3 : light ? 1 : 0, last = 0, elapsed = 0, count = 0, fast = 0;
+  let idleFrames = 0, watching = false, constrained = false;
   // 同一帧允许多个模块请求绘制。按浏览器帧计空闲，长帧不会被当作玩家停下。
   function watchIdle() {
     if (++idleFrames < 3) requestAnimationFrame(watchIdle);
@@ -23,7 +24,8 @@ window.__initRenderQuality = function (renderer, redraw) {
   // Start the largest campus conservatively. Auto quality can extend the
   // view as soon as the browser has measured sustained frame headroom.
   window.addEventListener("campus-enter", () => {
-    if (!mode && document.body.dataset.campus === "zju") {
+    rescue = window.__campusRoomId === 20;
+    if (!mode && (rescue || document.body.dataset.campus === "zju")) {
       level = 3;
       apply();
     }
@@ -38,11 +40,11 @@ window.__initRenderQuality = function (renderer, redraw) {
     const base = Math.min(dpr, touch ? 1.25 : 1.65);
     // 为大屏设置像素预算，避免窗口拖到 Retina 屏幕后继续沿用旧 DPR。
     siegeActive = !!window.__defense?.active;
-    const combat = siegeActive && level >= 2;
-    const budget = combat ? (level === 3 ? 660000 : 1100000) : level === 1 ? 2400000 : 1550000;
+    const combat = (siegeActive || rescue) && level >= 2;
+    const budget = constrained && rescue && level===3 ? 460000 : combat ? (level === 3 ? 660000 : 1100000) : level === 1 ? 2400000 : 1550000;
     const cap = combat && level === 3 ? .82 : level === 1 ? 1.22 : 1;
     document.body?.classList.toggle("siege-low", combat);
-    const next = !level ? base : Math.min(base, Math.max(.75, Math.min(
+    const next = !level ? base : Math.min(base, Math.max(rescue ? .54 : .75, Math.min(
       cap, Math.sqrt(budget / Math.max(1, width * height))
     )));
     if (next !== ratio) {
@@ -59,6 +61,7 @@ window.__initRenderQuality = function (renderer, redraw) {
   for (const [index, id] of profiles.entries()) {
     byId(id).onclick = () => {
       mode = index;
+      constrained=false;
       level = mode === 2 ? 2 : mode === 1 ? 0 : light ? 1 : 0;
       for (const [i, key] of profiles.entries()) {
         byId(key).classList.toggle("active", mode === i);
@@ -75,12 +78,12 @@ window.__initRenderQuality = function (renderer, redraw) {
   });
   apply();
   return {
-    shadowSize: light ? 1536 : touch ? 2048 : 3072,
+    get shadowSize(){return rescue ? 1024 : light ? 1536 : touch ? 2048 : 3072},
     // 仅在持续严重掉帧时缩短步行远景。全景、剖视、自由飞行和战斗判定保持原样。
     view(camera, fog, walking, night, tier) {
       const near = walking && tier === 3;
       // Keep the longest sight line (110 m plus the camera offset) visible.
-      const far = near ? 165 : walking && siegeActive && tier === 2 ? 215 : 4500;
+      const far = near && rescue ? (constrained ? 79 : 112) : near ? 165 : walking && siegeActive && tier === 2 ? 215 : 4500;
       if (camera.far !== far) {
         camera.far = far;
         camera.updateProjectionMatrix();
@@ -96,7 +99,7 @@ window.__initRenderQuality = function (renderer, redraw) {
       }
       // 分层查看和原画不裁剪远处的家具。自动高清只省略远处室内摆设。
       if (section || mode === 1) return -1;
-      if (!mode && active && !document.hidden) {
+      if (!mode && (active || rescue) && !document.hidden) {
         idleFrames = 0;
         if (!watching) {
           watching = true;
@@ -105,7 +108,10 @@ window.__initRenderQuality = function (renderer, redraw) {
         const now = document.timeline?.currentTime ?? performance.now();
         const dt = now - last;
         if (dt >= 4) {
-          if (!last || dt > 1200) reset();
+          if (!last || dt > 1200) {
+            if(last && rescue && level<3){level=3;apply()}
+            reset();
+          }
           else {
             elapsed += dt;
             count++;
@@ -113,13 +119,17 @@ window.__initRenderQuality = function (renderer, redraw) {
           last = now;
           if (elapsed >= 1600 && count >= 5) {
             const fps = count * 1000 / elapsed;
-            const previous = level;
+            const previous = level, wasConstrained=constrained;
+            if(rescue && level===3){
+              if(fps<20)constrained=true;
+              else if(fps>32)constrained=false;
+            }
             // 降档需要一整段持续低帧，恢复需三段，防止反复重建帧缓冲。
             fast = fps > (level === 3 ? 36 : 53) ? fast + 1 : 0;
             if (fps < (level === 0 ? 41 : level === 1 ? 30 : 23)) level = Math.min(3, level + 1);
             else if (fast >= 3) level = Math.max(0, level - 1);
             count = elapsed = 0;
-            if (level !== previous) {
+            if (level !== previous || constrained!==wasConstrained) {
               reset();
               apply();
             }

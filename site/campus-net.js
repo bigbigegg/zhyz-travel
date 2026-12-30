@@ -80,6 +80,10 @@
           if (typeof event.data === "string" && /^\["(?:room_info|room_hint|room_created|room_members|room_kicked|room_error|error)"/.test(event.data)) {
             window.dispatchEvent(new CustomEvent("campus-room-reply", {detail:JSON.parse(event.data)}));
           }
+          if (window.__campusRoomId === 20 && typeof event.data === "string" &&
+              /^\["(?:self|incident|rescue|error)"/.test(event.data)) {
+            window.dispatchEvent(new CustomEvent("rescue-event", {detail:JSON.parse(event.data)}));
+          }
           for (const h of [...handles]) {
             if (h.__closed) continue;
             try {
@@ -191,8 +195,19 @@
     return handle;
   }
 
+  // A page kept in the back/forward cache can otherwise hold a crew seat.
+  window.addEventListener("pagehide", () => {
+    if (window.__campusRoomId === 20 && socket?.readyState === OPEN) socket.send('["leave"]');
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && window.__campusRoomId === 20) location.reload();
+  });
+
   window.__campusNet = {
     connect,
+    rescue(...args) {
+      return [...handles].find(h => h.role === "live")?.send(JSON.stringify(["rescue", ...args]));
+    },
     // 游戏已经启动时复用其 live 句柄，切房时不要额外建立会在关闭时发 leave 的句柄。
     switchRoom(id, name, color, uniform) {
       const live = [...handles].find(h => h.role === "live" && h.readyState === OPEN);

@@ -72,6 +72,12 @@
       <div class="lookKits" role="group" aria-label="服装">
         ${choices.map(([id, name]) => `<button type="button" data-kit="${id}"${id===featured ? ' data-featured' : ''}><i></i><span>${name}</span></button>`).join("")}
       </div>`;
+    const rescue=window.__campusRoomId===20;
+    if(rescue){
+      host.querySelector(".lookKits").remove();
+      host.querySelector(".lookSwatches + b").textContent="出勤装备 · 消防服和呼吸器";
+      host.querySelector("[data-shuffle]").textContent="随机肤色";
+    }
     const colors = host.querySelectorAll("[data-color]");
     const outfits = host.querySelectorAll("[data-kit]");
     for(const button of outfits){
@@ -92,7 +98,7 @@
     }
     colors.forEach((el, color) => el.onclick = () => select({...selected, color}));
     outfits.forEach(el => el.onclick = () => select({...selected, uniform: el.dataset.kit}));
-    host.querySelector("[data-shuffle]").onclick = () => select(shuffle(selected));
+    host.querySelector("[data-shuffle]").onclick = () => select(rescue ? {...selected,color:(selected.color+1+Math.floor(Math.random()*(skins.length-1)))%skins.length} : shuffle(selected));
     select(initial, false);
     return {value: () => selected, select};
   }

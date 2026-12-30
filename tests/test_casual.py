@@ -50,7 +50,8 @@ class CasualTests(unittest.IsolatedAsyncioTestCase):
                 await self.player(room.id)
         count = len(defense.CAMPUSES)
         self.assertEqual(self.hub._online_counts(), (count, count, 0))
-        self.assertEqual(len(self.hub.rooms), 2*count)
+        await self.player(app.rescue.ROOM)
+        self.assertEqual(len(self.hub.rooms), 2*count + 1)
         self.assertTrue(all(r["online"] == 1 for r in self.hub._rooms_list_payload()))
 
     async def test_npc_movement_pause_and_damage(self):

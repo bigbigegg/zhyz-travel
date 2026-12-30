@@ -111,7 +111,7 @@
     for (const code of movement) window.dispatchEvent(new KeyboardEvent("keyup",{code}));
     movement.clear();
     menu.querySelector("header small").textContent = battle ? (window.__defense.escape ? "生化大逃亡" : "校园防线 2126") :
-      (window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId % 2 === 1 ? "僵尸模式 · " : "自由漫游 · ") +
+      (window.__campusRoomId === 20 ? "烈焰救援 · " : window.__campusRoom?.modeId === "jiangshi" || window.__campusRoomId % 2 === 1 ? "僵尸模式 · " : "自由漫游 · ") +
       (window.__DEPLOY_CONFIG__?.campuses?.[document.body.dataset.campus]?.name || "珠海一中");
     menu.querySelector("header > span").hidden = !battle;
     menu.querySelector("header strong").textContent = battle ? $("dfRoomName").textContent : "";
@@ -120,7 +120,7 @@
     $("dfMenuNote").textContent = battle ? "联机战斗仍在继续，返回主页将退出当前房间。" : "返回主页将退出当前游戏，重新选择模式。";
     $("dfContinue").querySelector("span").textContent = battle ? "继续战斗" : "继续游戏";
     $("dfPerspective").hidden = !document.body.classList.contains("walking") || !!window.__defense?.mounted;
-    $("dfPerspective").querySelector("span").textContent = window.__campusWorld.firstPerson ? "切换至第三人称" : "切换至第一人称";
+    $("dfPerspective").querySelector("span").textContent = window.__rescueVehicle?.mounted ? (window.__rescueVehicle.chase?"切换至驾驶舱":"切换至跟车视角") : window.__campusWorld.firstPerson ? "切换至第三人称" : "切换至第一人称";
     $("dfPerspective").querySelector("kbd").textContent = window.__keyLabel?.("KeyC") || "C";
     if (battle) window.__defenseMenu.prepare();
     menu.showModal();

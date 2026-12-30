@@ -50,6 +50,8 @@ class RouteTests(unittest.TestCase):
         shared = [site / "index.html", site / "maps/awakening-blue-v3.webp", site / "mob-marker.svg",
                   *site.glob("large/*.glb"), *audio.glob("action-*.wav"), *audio.glob("jianyue-*.m4a")]
         shared.extend(p for p in site.glob("*.js") if not p.name.startswith("defense"))
+        shared.remove(site / "rescue-art.js")
+        self.assertEqual(assets["rescue"], (site / "rescue-art.js").stat().st_size)
         self.assertEqual(assets["base"], sum(p.stat().st_size for p in shared))
 
     def test_zhyz_model_matches_preallocated_buffer_and_snapshot(self):
