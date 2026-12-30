@@ -22,7 +22,6 @@ import asyncio
 import base64
 import hashlib
 import os
-import ipaddress
 import json
 import logging
 import math
@@ -49,7 +48,7 @@ from aiohttp import WSMsgType, web
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE_DIR = ROOT / "site"
-OSS_URLS_FILE = Path(__file__).resolve().with_name("oss_urls.json")
+ASSET_URLS_FILE = Path(__file__).resolve().with_name("public_assets.json")
 SCHEDULE_FILE = Path(__file__).resolve().with_name("schedule.json")
 VERSION_FILE = Path(__file__).resolve().with_name("version.txt")
 TEST_SERVER_MARKER = Path(__file__).resolve().with_name("TEST_SERVER")  # 测试服标记文件（不进 Git）
@@ -113,41 +112,24 @@ def _game_version() -> str:
     except Exception:
         pass
     return ""
-TOUR_ASSET_PATTERN = re.compile(r"^/tour-[0-9A-Za-z]+\.js$")
 
 
-def load_public_asset_urls() -> dict[str, str]:
-    """本地大资源路径 -> OSS 签名 URL；互联网访问时重定向过去，局域网/本地仍直出。"""
-    urls: dict[str, str] = {}
-    try:
-        raw = json.loads(OSS_URLS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return urls
-    if isinstance(raw, dict):
-        for key, value in raw.items():
-            if isinstance(key, str) and isinstance(value, str) and key.startswith("/"):
-                urls[key] = value
-    return urls
+# Only public, non-expiring asset links belong in the shipped manifest.
+def load_asset_urls(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    for key, url in entries.items():
+        if not key.startswith(("/local-assets/", "/maps/")) or not re.fullmatch(
+            r"https://[a-zA-Z0-9.-]+/[^?#\s]+", url
+        ):
+            raise ValueError(f"Invalid public asset mapping for {key}")
+    return entries
 
 
-PUBLIC_ASSET_URLS = load_public_asset_urls()
-TOUR_ASSET_URL = next((url for path, url in PUBLIC_ASSET_URLS.items() if TOUR_ASSET_PATTERN.match(path)), None)
+PUBLIC_ASSET_URLS = load_asset_urls(ASSET_URLS_FILE)
 
 
-def is_local_or_lan_client(request: web.Request) -> bool:
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    raw_ip = forwarded.split(",")[0].strip() if forwarded else (request.remote or "")
-    if raw_ip.startswith("[") and "]" in raw_ip:
-        raw_ip = raw_ip[1:raw_ip.index("]")]
-    if "%" in raw_ip:
-        raw_ip = raw_ip.split("%", 1)[0]
-    try:
-        ip = ipaddress.ip_address(raw_ip)
-    except ValueError:
-        return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
 MAX_PLAYERS = 40
 # Colors 8 and 9 remain reserved for legacy yellow + uniform presets.
 PLAYER_UNIFORMS = ("polo", "track", "zh2z", "zhongshan", "coast", "arch", "lake", "palm", "loop")
@@ -5717,8 +5699,8 @@ async def defense_script(request: web.Request) -> web.Response:
 
 
 async def deploy_config(_: web.Request) -> web.Response:
-    """运行期本地配置（OSS 签名地址等），不进 Git 仓库。"""
-    payload = {"ossUrls": PUBLIC_ASSET_URLS, "version": _game_version(), "env": _server_env(),
+    """游戏版本、资源清单及公开下载地址。"""
+    payload = {"assetUrls": PUBLIC_ASSET_URLS, "version": _game_version(), "env": _server_env(),
                "assets": game_assets(), "campuses": defense.CAMPUSES}
     return web.Response(
         text="window.__DEPLOY_CONFIG__=" + json.dumps(payload, ensure_ascii=False) + ";",
@@ -5780,23 +5762,13 @@ def make_app() -> web.Application:
     hub = CampusHub()
 
     @web.middleware
-    async def big_assets_via_oss(request: web.Request, handler: Any) -> web.StreamResponse:
-        if request.method in ("GET", "HEAD"):
-            target = PUBLIC_ASSET_URLS.get(request.path)
-            if target is None and TOUR_ASSET_URL and TOUR_ASSET_PATTERN.match(request.path):
-                target = TOUR_ASSET_URL
-            if target and not is_local_or_lan_client(request):
-                raise web.HTTPFound(target)
-        return await handler(request)
-
-    @web.middleware
     async def no_cache_for_code(request: web.Request, handler: Any) -> web.StreamResponse:
         response = await handler(request)
         if request.path in ("/", "/admin/console.css") or request.path.endswith((".html", ".js")):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
-    app = web.Application(middlewares=[big_assets_via_oss, no_cache_for_code])
+    app = web.Application(middlewares=[no_cache_for_code])
     app["hub"] = hub
     app.router.add_get("/", index)
     app.router.add_get("/deploy-config.js", deploy_config)

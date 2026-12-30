@@ -4,7 +4,7 @@
   const bytes = 3219836;
   let dusk = false, started = false;
   const path = "/local-assets/dusk-a6a4b6e67b1b8bef.pack";
-  const url = window.__DEPLOY_CONFIG__?.ossUrls?.[path];
+  const url = window.__DEPLOY_CONFIG__?.assetUrls?.[path];
   async function prepare() {
     started = true;
     if (!dusk) return;

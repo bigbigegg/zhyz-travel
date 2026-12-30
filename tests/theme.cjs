@@ -20,7 +20,7 @@ async function test() {
     let loaded=0;
     const window = {
       __campusEntry:Promise.resolve(),
-      __DEPLOY_CONFIG__:{ossUrls:{"/local-assets/dusk-a6a4b6e67b1b8bef.pack":"https://example.invalid/pack"}},
+      __DEPLOY_CONFIG__:{assetUrls:{"/local-assets/dusk-a6a4b6e67b1b8bef.pack":"https://example.invalid/pack"}},
       __campusLookDevLoadPbrPacks:async()=>{loaded++}
     };
     const fetch = async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(3219836)});

@@ -25,3 +25,4 @@ server/online.sqlite3*
 maps/node_modules/
 site/maps/*-*.bin
 /maps/node_modules
+server/public_assets.json

@@ -615,7 +615,7 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
 <script>
 (function () {
   var DEPLOY = window.__DEPLOY_CONFIG__ || {};
-  var OSS_URLS = DEPLOY.ossUrls || {};
+  var assetUrls = DEPLOY.assetUrls || {};
   var gvEl = document.getElementById("gameVersionValue");
   if (gvEl) gvEl.textContent = DEPLOY.version || "—";
   window.__campusEnv = DEPLOY.env || "prod";
@@ -636,42 +636,24 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     }, 800);
   })();
 
-  var TOUR_FILE = "tour-3c5557f5aaed.js";
-  function isLocalOrLanHost(raw) {
-    var host = String(raw || "").toLowerCase().replace(/^\[|\]$/g, "");
-    if (!host) return true;
-    if (host === "localhost" || host === "::1" || host === "0.0.0.0") return true;
-    if (host.slice(-6) === ".local" || host.slice(-10) === ".localhost" || host.slice(-4) === ".lan") return true;
-    if (host.indexOf(":") !== -1) {
-      return host === "::1" || host.indexOf("fe80:") === 0 || host.indexOf("fc") === 0 || host.indexOf("fd") === 0;
-    }
-    var m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (!m) return false;
-    var a = +m[1], b = +m[2];
-    return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || a === 0;
-  }
-  var local = isLocalOrLanHost(location.hostname);
   var actionPath = "/audio/action-c93247f6d3a11eb3.wav";
-  var actionRemote = !local && OSS_URLS["/local-assets/action-c93247f6d3a11eb3.wav"];
   // 仅在确认进入后启动下载，切换选项和 URL 预选房间都不会触发加载。
   window.__campusEntry = new Promise(function(resolve) {
     window.addEventListener("campus-enter", resolve, {once:true});
   });
   window.__campusActionReady = window.__campusEntry.then(function(){
-    return Promise.all([window.__campusActionAudio?.preload(actionRemote, actionPath),
+    return Promise.all([window.__campusActionAudio?.preload(null, actionPath),
       window.__campusRoomId>=100000 && window.__campusActionAudio?.loadGuns(),
       window.__campusRoomId>=100000 && window.__dfBrief?.preload()]);
   });
   var cover = document.getElementById("cover");
   var carMeta = document.querySelector('meta[name="car-model"]');
-  if (!local) {
-    var campusRemote = OSS_URLS["/local-assets/campus-fffea98764ad63f8.glb"];
-    var carRemote = OSS_URLS["/local-assets/car-benchi.glb"];
-    if (cover && campusRemote) cover.dataset.model = campusRemote;
-    if (carMeta && carRemote) carMeta.setAttribute("content", carRemote);
+  if (cover && assetUrls[cover.dataset.model]) {
+    cover.dataset.model = assetUrls[cover.dataset.model];
+    cover.dataset.gzip = "1";
   }
-  var iceRemote = OSS_URLS["/local-assets/ice-shield.glb"];
-  window.__campusIceUrl = (!local && iceRemote) ? iceRemote : "/local-assets/ice-shield.glb";
+  if (carMeta && assetUrls[carMeta.content.split("?")[0]]) carMeta.content = assetUrls[carMeta.content.split("?")[0]];
+  window.__campusIceUrl = assetUrls["/local-assets/ice-shield.glb"] || "/local-assets/ice-shield.glb";
   // ── 大资源预加载清单（>1MB 的模型/音频必须在此注册，启动时统一下载）──
   // 新增大资源步骤：1) 放 site/large/ 2) app.py 加路由 3) 此处加预取 4) tour.js boot 加 await
   window.__campusIcePrefetch = window.__campusEntry.then(function(){
@@ -680,11 +662,9 @@ body.touchMode #tourBox.map-only.map-expanded{display:flex!important;flex-direct
     if(!r.ok) throw Error("ice GLB HTTP "+r.status);
     return window.__campusLoad?.read(r,"ice") ?? r.arrayBuffer();
   }).then(function(buf){ window.__campusIceBuffer = buf; return buf; }).catch(function(e){ window.__campusLoad?.skip("ice");console.warn("ice prefetch failed",e); return null; });
-  var tourRemote = OSS_URLS["/" + TOUR_FILE];
-  var tourUrl = local || !tourRemote ? TOUR_FILE : tourRemote;
-  document.write('<script defer src="' + tourUrl + '"><\/script>');
 })();
 </script>
+<script defer src="tour-3c5557f5aaed.js"></script>
 <script defer src="health.js"></script><script defer src="firecracker.js"></script><script defer src="rocket.js"></script><script defer src="basketball.js"></script><script defer src="gas.js"></script><script defer src="status-hud.js"></script><script defer src="coin.js"></script><script defer src="car-mode.js"></script><script defer src="speed-control.js"></script><script defer src="ice-shield.js"></script><script defer src="laser-eyes.js"></script><script defer src="team.js"></script><script defer src="zombie.js"></script><script defer src="sword.js"></script><script defer src="touch-props.js"></script><script defer src="memory-control.js"></script><script defer src="school-bell.js"></script><script defer src="name-prompt.js"></script><script>
 (() => {
   // 右上角半透明小地图：只显示地图；点击放大到约 80% 屏幕，点空白处或 × 缩回。

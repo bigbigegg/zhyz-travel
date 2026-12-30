@@ -31,7 +31,7 @@ export const radar=createRadar(plan,markers,.23,30,17)
 
 let source
 export async function download(){
-  const response=await fetch(window.__DEPLOY_CONFIG__.ossUrls?.[town.uri]||town.uri)
+  const response=await fetch(window.__DEPLOY_CONFIG__.assetUrls?.[town.uri]||town.uri)
   if(!response.ok)throw Error('华工大学城地图下载失败 '+response.status)
   const bytes=await (window.__campusLoad?.read(response,'campus')??response.arrayBuffer())
   if(bytes.byteLength!==town.total)throw Error('华工地图分包大小异常')

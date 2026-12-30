@@ -31,7 +31,7 @@ export function radar(ctx,player,yaw,config,state,large){
 const uri='/maps/sysu-c277e5868457350e.bin'
 let source
 export async function download(){
-  const response=await fetch(window.__DEPLOY_CONFIG__.ossUrls?.[uri]||uri)
+  const response=await fetch(window.__DEPLOY_CONFIG__.assetUrls?.[uri]||uri)
   if(!response.ok)throw Error('中大珠海地图下载失败 '+response.status)
   const bytes=await (window.__campusLoad?.read(response,'campus')??response.arrayBuffer())
   source=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
